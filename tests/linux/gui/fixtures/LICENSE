@@ -1,0 +1,19 @@
+CC0 1.0 Universal (CC0 1.0) Public Domain Dedication
+=====================================================
+
+The file `e5_gdi_demo.c` in this directory (and the `e5_gdi_demo.exe` built from it) is dedicated to
+the public domain. To the extent possible under law, the author has waived all copyright and related
+or neighboring rights to this work.
+
+You can copy, modify, distribute and perform the work, even for commercial purposes, all without
+asking permission.
+
+Full text of the dedication: https://creativecommons.org/publicdomain/zero/1.0/legalcode
+
+No warranty is given: the work is provided "as is", and the author disclaims all liability for any
+use of it.
+
+Note on the compiled binary: it is produced by the zig 0.17.1 toolchain and links the mingw-w64 C
+runtime, both of which carry their own permissive licences (MIT / ZPL / BSD-style). See
+https://ziglang.org and https://www.mingw-w64.org for their terms; nothing in this dedication
+purports to relicense them.

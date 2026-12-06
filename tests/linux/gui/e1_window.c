@@ -15,7 +15,8 @@ static LRESULT __stdcall wndproc(HWND h, u32 m, WPARAM wp, LPARAM lp) {
         struct { void *hdc, *fErase; RECT rc; u32 rest[10]; } ps;
         HDC dc = BeginPaint(h, &ps);
         RECT a = {0, 0, 200, 40}, b = {0, 40, 200, 80}, c = {0, 80, 200, 120};
-        HBRUSH red = CreateSolidBrush(0xcc2020), green = CreateSolidBrush(0x20b040), blue = CreateSolidBrush(0x2040d0);
+        /* COLORREF, as on Windows: 0x00BBGGRR, so 0x0000cc is RGB(0xcc,0,0) - pure red */
+        HBRUSH red = CreateSolidBrush(0x0000cc), green = CreateSolidBrush(0x40b020), blue = CreateSolidBrush(0xd04020);
         FillRect(dc, &a, red); FillRect(dc, &b, green); FillRect(dc, &c, blue);
         DeleteObject(red); DeleteObject(green); DeleteObject(blue);
         SetBkMode(dc, 1);

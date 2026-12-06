@@ -610,6 +610,9 @@ K(FlsFree, int, uint32_t i) { if (i < 128) g_flsu[i] = 0; return i < 128; }
 K(FlsGetValue, void *, uint32_t i) { err(0); return i < 128 ? g_flsv[i] : 0; }
 K(FlsSetValue, int, uint32_t i, void *v) { if (i >= 128) return 0; g_flsv[i] = v; return 1; }
 K(GetACP, uint32_t, void) { return 65001; }
+/* every "ANSI" code page the runtime reports is 65001, so no byte is a DBCS lead byte - the mingw
+ * CRT asks before it decides how to walk a path */
+K(IsDBCSLeadByte, int, uint8_t c) { (void)c; return 0; }
 K(GetOEMCP, uint32_t, void) { return 65001; }
 K(GetConsoleCP, uint32_t, void) { return 65001; }
 K(GetConsoleOutputCP, uint32_t, void) { return 65001; }

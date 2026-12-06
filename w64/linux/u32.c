@@ -237,17 +237,45 @@ U(RegisterClassExW, uint16_t, const uint8_t *c) {
 U(RegisterClassA, uint16_t, const uint8_t *c) {   /* WNDCLASS (not EX): same fields but no cbSize/hIconSm */
     if (!c) return 0;
     uint32_t style; memcpy(&style, c, 4);
-    void *proc; memcpy(&proc, c + 4, 8);
-    void *inst; memcpy(&inst, c + 20, 8);
-    void *icon; memcpy(&icon, c + 28, 8);
-    void *cur; memcpy(&cur, c + 36, 8);
-    void *bk; memcpy(&bk, c + 44, 8);
-    void *mn; memcpy(&mn, c + 52, 8);
-    const char *cls; memcpy(&cls, c + 60, 8);
+    void *proc; memcpy(&proc, c + 8, 8);
+    void *inst; memcpy(&inst, c + 24, 8);
+    void *icon; memcpy(&icon, c + 32, 8);
+    void *cur; memcpy(&cur, c + 40, 8);
+    void *bk; memcpy(&bk, c + 48, 8);
+    void *mn; memcpy(&mn, c + 56, 8);
+    const char *cls; memcpy(&cls, c + 64, 8);
     uint16_t n[128]; u16_from_a(n, cls, 128);
     return (uint16_t)reg_cls(n, (wndproc)proc, style, 0, 0, inst, icon, cur, bk, mn, 0);
 }
-U(RegisterClassW, uint16_t, const uint8_t *c) { return w_user32_RegisterClassA(c); }
+/* x64 has 8-byte pointers, so the layout of these two is style at 0 and the window procedure at 8;
+ * the 32-bit offsets (proc at 4, name at 60/64-minus-4) belong to a 32-bit build and are what an
+ * EXE linked for 64-bit never has. */
+U(RegisterClassW, uint16_t, const uint8_t *c) {
+    if (!c) return 0;
+    uint32_t style; memcpy(&style, c, 4);
+    void *proc; memcpy(&proc, c + 8, 8);
+    void *inst; memcpy(&inst, c + 24, 8);
+    void *icon; memcpy(&icon, c + 32, 8);
+    void *cur; memcpy(&cur, c + 40, 8);
+    void *bk; memcpy(&bk, c + 48, 8);
+    void *mn; memcpy(&mn, c + 56, 8);
+    const uint16_t *cls; memcpy(&cls, c + 64, 8);
+    return (uint16_t)reg_cls(cls, (wndproc)proc, style, 0, 0, inst, icon, cur, bk, mn, 0);
+}
+/* WNDCLASSEXA: WNDCLASSEXW with char* names. Same offsets, cbSize first. */
+U(RegisterClassExA, uint16_t, const uint8_t *c) {
+    if (!c || *(const uint32_t *)c < 48) return 0;
+    uint32_t style; memcpy(&style, c + 4, 4);
+    void *proc; memcpy(&proc, c + 8, 8);
+    void *inst; memcpy(&inst, c + 24, 8);
+    void *icon; memcpy(&icon, c + 32, 8);
+    void *cur; memcpy(&cur, c + 40, 8);
+    void *bk; memcpy(&bk, c + 48, 8);
+    void *mn; memcpy(&mn, c + 56, 8);
+    const char *cls; memcpy(&cls, c + 64, 8);
+    uint16_t n[128]; u16_from_a(n, cls, 128);
+    return (uint16_t)reg_cls(n, (wndproc)proc, style, 0, 0, inst, icon, cur, bk, mn, 0);
+}
 U(UnregisterClassW, int, const uint16_t *n, void *inst) { int i = cls_find(n); if (i >= 0) g_cls[i].used = 0; return 1; }
 U(UnregisterClassA, int, const char *n, void *inst) { uint16_t b[128]; u16_from_a(b, n, 128); return w_user32_UnregisterClassW(b, inst); }
 
@@ -290,6 +318,10 @@ U(GetWindowDC, void *, void *h) { return w_user32_GetDC(h); }
 U(GetDCEx, void *, void *h, void *r, uint32_t f) { return w_user32_GetDC(h); }
 U(ReleaseDC, int, void *h, gdc *d) { (void)h; lg_dc_free(d); return 1; }
 U(WindowFromDC, void *, gdc *d) { (void)d; return 0; }
+
+/* FillRect is USER32's export on Windows even though it is GDI work (the same is true of FrameRect,
+ * DrawText and InvertRect) - a program that calls it links against user32, so g32.c publishes the
+ * same function a second time under that DLL; the record is built there, where the body lives. */
 
 U(BeginPaint, void *, void *h, uint8_t *ps) {
     lgwin *w = lg_win(h); if (!w || !ps) return 0;

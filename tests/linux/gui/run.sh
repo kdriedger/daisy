@@ -10,7 +10,7 @@ set -u
 cd "$(dirname "$0")/../../.." || exit 1
 B=build/linux/gui; X=build/win; PY="python3 -I"
 mkdir -p $B $X
-IMPL="e1 e2 e3 e4"                   # a milestone is only green when its section below exists
+IMPL="e1 e2 e3 e4 e5"                # a milestone is only green when its section below exists
 want="${*:-$IMPL}"
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
@@ -41,8 +41,8 @@ if sel e1; then
     elif ! printf '%s\n' "$out" | grep -q 'e1 client 200 x 120'; then bad "e1: client size"
     else
         $PY tests/linux/gui/pngcheck.py "$B/e1.png" 200x120 \
-            count:0,0,200,40,cc2020,7000 solid:0,40,200,80,20b040 solid:0,80,200,120,2040d0 \
-            ink:0,0,200,40,cc2020,60 \
+            count:0,0,200,40,cc0000,7000 solid:0,40,200,80,20b040 solid:0,80,200,120,2040d0 \
+            ink:0,0,200,40,cc0000,60 \
             && ok "e1: three FillRect bands and TextOut glyphs, read back from the PNG" \
             || bad "e1: the captured frame does not match what WM_PAINT drew"
     fi
@@ -97,6 +97,34 @@ if sel e4; then
     e4_lane none "e4: with no pad, every call says not-connected and bad arguments stay a separate error"
     e4_lane pad "e4: a described pad reaches the Xbox mask, Y-up thumbs and byte-wide triggers" \
         "DAISY_XINPUT_VIRTUAL=a,b,start,du,lb,guide,lx:32000,ly:-12000,rx:-32768,lt:32767,rt:16384"
+fi
+
+# ---- e5: a third-party Win32 program, built by another toolchain ------------------------------
+# The exe is committed (tests/linux/gui/fixtures/), compiled by zig 0.17.1 for
+# x86_64-windows-gnu against mingw-w64's own <windows.h> and CRT: different compiler, different
+# headers, a real import table, WinMainCRTStartup as the entry. Nothing here rebuilds it - that is
+# the point - so this is the one lane that starts from a binary this repo did not produce.
+if sel e5; then
+    echo "== e5 foreign exe"
+    exe=tests/linux/gui/fixtures/e5_gdi_demo.exe
+    rm -f "$B/e5.png"
+    out=$(env SDL_VIDEODRIVER=offscreen DAISY_EVENTS="400:close" DAISY_SHOT="$PWD/$B/e5.png" \
+        timeout 120 tools/gui_run.sh "$exe" 2>&1); rc=$?
+    printf '%s\n' "$out" | tail -5
+    if [ ! -f "$exe" ]; then bad "e5: $exe is not in the tree"
+    elif [ $rc -ne 0 ]; then bad "e5: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'e5 ok'; then bad "e5: the program did not report ok"
+    elif printf '%s\n' "$out" | grep -q 'MISSING'; then bad "e5: a function it imports is still a stub"
+    elif [ ! -s "$B/e5.png" ]; then bad "e5: no frame was captured"
+    else
+        $PY tests/linux/gui/pngcheck.py "$B/e5.png" 240x160 \
+            solid:120,0,240,30,c81e28 solid:0,30,240,60,1e9e4a solid:0,60,240,90,2050c8 \
+            ink:0,0,120,30,c81e28,40 \
+            count:20,93,220,98,ff00ff,300 count:140,110,220,140,f0a000,2000 \
+            diff:10,100,110,150,ffffff,80 \
+            && ok "e5: a mingw-built GUI exe paints its bands, frames, ellipse and 3px line as native ELF" \
+            || bad "e5: the captured frame is not what its WM_PAINT drew"
+    fi
 fi
 
 exit $fails

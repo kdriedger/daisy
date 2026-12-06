@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 
 #define RING_FRAMES (48000 * 4)
 #define MAX_FRAMES 8192
@@ -19,6 +20,41 @@ static pthread_mutex_t g_mx = PTHREAD_MUTEX_INITIALIZER;
 static void (*g_tap)(int16_t *, int);
 
 static const char *au_driver(void) { const char *d = getenv("SDL_AUDIODRIVER"); return d && *d ? d : "default"; }
+
+/* case-insensitive substring, so DAISY_AUDIO_DEVICE=hdmi finds "Built-in Audio HDMI" without
+ * dragging in strcasestr's _GNU_SOURCE */
+static int ci_has(const char *hay, const char *needle) {
+    if (!hay || !needle || !*needle) return 0;
+    for (; *hay; hay++) {
+        int i = 0;
+        while (needle[i] && hay[i] && tolower((unsigned char)hay[i]) == tolower((unsigned char)needle[i])) i++;
+        if (!needle[i]) return 1;
+    }
+    return 0;
+}
+
+/* DAISY_AUDIO_DEVICE=name picks one of the machine's playback devices by name; anything that
+ * matches nothing (or the variable being unset) leaves it at the default device, which is what a
+ * desktop program gets on Windows too. */
+static SDL_AudioDeviceID au_device(void) {
+    const char *want = getenv("DAISY_AUDIO_DEVICE");
+    if (!want || !*want) return SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
+    int n = 0; SDL_AudioDeviceID *ids = SDL_GetAudioPlaybackDevices(&n);
+    SDL_AudioDeviceID pick = SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
+    for (int i = 0; ids && i < n; i++) {
+        const char *nm = SDL_GetAudioDeviceName(ids[i]);
+        if (ci_has(nm, want)) {
+            fprintf(stderr, "audio: device %u \"%s\" matches \"%s\"\n", (unsigned)ids[i], nm, want);
+            pick = ids[i]; break;
+        }
+    }
+    if (pick == SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK && ids) {
+        fprintf(stderr, "audio: no playback device matches \"%s\"; using the default. Available:\n", want);
+        for (int i = 0; i < n; i++) fprintf(stderr, "audio:   \"%s\"\n", SDL_GetAudioDeviceName(ids[i]));
+    }
+    if (ids) SDL_free(ids);
+    return pick;
+}
 
 static uint32_t wfx_tag(const uint8_t *f) { return f ? *(const uint16_t *)f : 0; }
 
@@ -77,7 +113,7 @@ int au_open(const uint8_t *wfx) {
     g_bpf = g_ch * (bits / 8);
     memcpy(g_wfx, wfx, 18);
     if (!SDL_WasInit(SDL_INIT_AUDIO) && !SDL_InitSubSystem(SDL_INIT_AUDIO)) { fprintf(stderr, "audio: SDL_Init failed: %s\n", SDL_GetError()); return -1; }
-    g_st = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, au_get, 0);
+    g_st = SDL_OpenAudioDeviceStream(au_device(), &spec, au_get, 0);
     if (!g_st) { fprintf(stderr, "audio: no output device (%s): %s\n", au_driver(), SDL_GetError()); return -1; }
     g_ring = calloc(RING_FRAMES * g_ch, sizeof(int16_t));
     if (!g_ring) return -1;

@@ -39,9 +39,17 @@ static gobj *obj_of(void *h) {
 static void obj_del(gobj *o) {
     for (int i = 0; i < g_nobj; i++) if (g_objs[i] == o) { g_objs[i] = g_objs[--g_nobj]; free(o->px); free(o); return; }
 }
-void *lg_brush(uint32_t color) { return (void *)(uintptr_t)(0x1000000u | (color & 0xffffff)); }
-uint32_t lg_color(void *b) { uintptr_t v = (uintptr_t)b; return (v & 0xff000000) == 0x1000000 ? (uint32_t)(v & 0xffffff) : 0xffffffffu; }
-void *lg_pen(uint32_t color, int width) { return (void *)(uintptr_t)(0x2000000u | (color & 0xffffff) | ((uint32_t)(width > 0 && width < 16 ? width : 1) << 24)); }
+/* COLORREF is 0x00BBGGRR - the RGB() macro puts red in the low byte - while a client pixel here is
+ * 0x00RRGGBB. Every Win32 call that takes a colour takes a COLORREF, so the swap belongs here, once,
+ * at the boundary: a program that paints RGB(0xc8,0x1e,0x28) must come out red, not blue. */
+static uint32_t ref_rgb(uint32_t cref) { return ((cref & 0xff) << 16) | (cref & 0xff00) | ((cref >> 16) & 0xff); }
+/* brush and pen handles are tagged values, not allocations: the top nibble says which, a pen keeps
+ * its width in the byte below it, and the colour is in the low 24 bits. The tag has to live in the
+ * nibble and not in the byte, or a 3-pixel pen (width in bits 24-27) reads as neither brush nor pen
+ * and SelectObject quietly keeps the old one - which is how a thick line came out black. */
+void *lg_brush(uint32_t color) { return (void *)(uintptr_t)(0x10000000u | ref_rgb(color & 0xffffff)); }
+uint32_t lg_color(void *b) { uintptr_t v = (uintptr_t)b; return (v & 0xf0000000u) == 0x10000000u ? (uint32_t)(v & 0xffffff) : 0xffffffffu; }
+void *lg_pen(uint32_t color, int width) { return (void *)(uintptr_t)(0x20000000u | ref_rgb(color & 0xffffff) | ((uint32_t)(width > 0 && width < 16 ? width : 1) << 24)); }
 static uint32_t pen_color(void *p) { return (uint32_t)((uintptr_t)p & 0xffffff); }
 static int pen_width(void *p) { int w = (int)(((uintptr_t)p >> 24) & 0xf); return w ? w : 1; }
 
@@ -242,9 +250,9 @@ G(GetDeviceCaps, int, gdc *d, int i) {
 }
 G(SelectObject, void *, gdc *d, void *h) {
     if (!d || d->magic != DCM) return 0;
-    if ((uintptr_t)h & 0xff000000u) {
-        if (((uintptr_t)h & 0xff000000u) == 0x1000000u) { void *o = d->br; d->br = h; return o ? o : lg_brush(0xffffff); }
-        if (((uintptr_t)h & 0xff000000u) == 0x2000000u) { void *o = d->pen; d->pen = h; return o ? o : lg_pen(0, 1); }
+    if ((uintptr_t)h & 0xf0000000u) {
+        if (((uintptr_t)h & 0xf0000000u) == 0x10000000u) { void *o = d->br; d->br = h; return o ? o : lg_brush(0xffffff); }
+        if (((uintptr_t)h & 0xf0000000u) == 0x20000000u) { void *o = d->pen; d->pen = h; return o ? o : lg_pen(0, 1); }
     }
     gobj *o = obj_of(h); if (!o) return 0;
     switch (o->kind) {
@@ -262,10 +270,10 @@ G(GetViewportOrgEx, int, gdc *d, int32_t *p) { if (d) { p[0] = d->ox; p[1] = d->
 
 G(SetBkMode, int, gdc *d, int m) { if (d) { int o = d->bkmode; d->bkmode = m; return o; } return 0; }
 G(GetBkMode, int, gdc *d) { return d ? d->bkmode : 0; }
-G(SetTextColor, uint32_t, gdc *d, uint32_t c) { if (!d) return 0; uint32_t o = d->text; d->text = c & 0xffffff; return o; }
-G(GetTextColor, uint32_t, gdc *d) { return d ? d->text : 0; }
-G(SetBkColor, uint32_t, gdc *d, uint32_t c) { if (!d) return 0; uint32_t o = d->bk; d->bk = c & 0xffffff; return o; }
-G(GetBkColor, uint32_t, gdc *d) { return d ? d->bk : 0; }
+G(SetTextColor, uint32_t, gdc *d, uint32_t c) { if (!d) return 0; uint32_t o = d->text; d->text = ref_rgb(c & 0xffffff); return ref_rgb(o); }
+G(GetTextColor, uint32_t, gdc *d) { return d ? ref_rgb(d->text) : 0; }
+G(SetBkColor, uint32_t, gdc *d, uint32_t c) { if (!d) return 0; uint32_t o = d->bk; d->bk = ref_rgb(c & 0xffffff); return ref_rgb(o); }
+G(GetBkColor, uint32_t, gdc *d) { return d ? ref_rgb(d->bk) : 0; }
 G(SetTextAlign, uint32_t, gdc *d, uint32_t a) { if (!d) return 0; uint32_t o = (uint32_t)d->align; d->align = (int)a; return o; }
 G(GetTextAlign, uint32_t, gdc *d) { return d ? (uint32_t)d->align : 0; }
 
@@ -326,6 +334,8 @@ G(FillRect, int, gdc *d, const int32_t *r, void *b) {
     uint32_t c = lg_color(b); if (c == 0xffffffffu) c = 0;
     return lg_fill_rect(d, r[0], r[1], r[2] - r[0], r[3] - r[1], c);
 }
+/* the same function, under the DLL a Windows program actually imports it from */
+W64ALIAS(gdi32, user32, FillRect)
 G(FrameRect, int, gdc *d, const int32_t *r, void *b) {
     if (!d || !r) return 0; uint32_t c = lg_color(b);
     int x0 = r[0], y0 = r[1], w = r[2] - r[0], h = r[3] - r[1];
@@ -366,8 +376,12 @@ G(LineTo, int, gdc *d, int x, int y) {
     d->x = x; d->y = y; d->dirty = 1; return 1;
 }
 G(Polyline, int, gdc *d, const int32_t *p, int n) { for (int i = 0; i + 1 < n; i++) { w_gdi32_MoveToEx(d, p[2*i], p[2*i+1], 0); w_gdi32_LineTo(d, p[2*i+2], p[2*i+3]); } return 1; }
-G(SetPixel, uint32_t, gdc *d, int x, int y, uint32_t c) { setp(d, x, y, c & 0xffffff); if (d) d->dirty = 1; return c & 0xffffff; }
-G(GetPixel, uint32_t, gdc *d, int x, int y) { return d && in_box(d, x, y) ? d->px[(size_t)y * d->W + x] : 0xffffffff; }
+G(SetPixel, uint32_t, gdc *d, int x, int y, uint32_t c) {
+    if (!d || !in_box(d, x, y)) return 0xffffffffu;
+    uint32_t i = (uint32_t)y * d->W + x, o = d->px[i];
+    d->px[i] = ref_rgb(c & 0xffffff); d->dirty = 1; return ref_rgb(o);
+}
+G(GetPixel, uint32_t, gdc *d, int x, int y) { return d && in_box(d, x, y) ? ref_rgb(d->px[(size_t)y * d->W + x]) : 0xffffffff; }
 G(PatBlt, int, gdc *d, int x, int y, int w, int h, uint32_t rop) {
     if (!d) return 0;
     uint32_t c = rop == 0xaa0029 ? lg_color(d->br) : rop == 0x005a0049 ? 0 : 0xffffff;

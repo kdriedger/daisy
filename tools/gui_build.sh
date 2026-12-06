@@ -40,5 +40,8 @@ done
 name=$(basename "$out" .exe)
 clang -target x86_64-pc-windows-msvc -fdeclspec -fms-extensions -O1 -ffreestanding -fno-stack-protector \
       -Wno-unused-command-line-argument -I tests/linux/gui -c "$src" -o "$B/$name.obj"
-lld-link /nologo /nodefaultlib /entry:mainCRTStartup /subsystem:console /out:"$out" "$B/$name.obj" "${libs[@]}" /force:multiple
+# subsystem 2 (WINDOWS): these are GUI programs, and the subsystem field is how tools/linux_run.sh
+# decides which runtime layer to link them against. The entry stays mainCRTStartup, which the
+# /entry: below pins, so nothing about startup changes.
+lld-link /nologo /nodefaultlib /entry:mainCRTStartup /subsystem:windows /out:"$out" "$B/$name.obj" "${libs[@]}" /force:multiple
 echo "built $out"
