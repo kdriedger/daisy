@@ -33,6 +33,7 @@ EX u64 teb_stack(void) { return __readgsqword(0x08); }
 EX int tls_add(int n) { tv += n; return tv; }
 EX big make_big(double a, float b, int c, u64 d, double e, int f) { big r = {a * e, b + c, (double)d, f}; return r; }
 EX double apply(double (*cb)(double, int), int n) { double s = 0; for (int i = 0; i < n; i++) s += cb(s, i); return s; }
+EX double cb_calc(double s, int i) { return s * 0.5 + i; }  /* the host hands this Windows pointer back through apply */
 /* every destination register, flags must survive the rewritten read */
 EX u64 gs_regs(void);
 __asm__(".text\n.globl gs_regs\ngs_regs:\n"

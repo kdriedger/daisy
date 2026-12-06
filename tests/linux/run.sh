@@ -28,11 +28,14 @@ if [ -f $Z ]; then
   clang -target x86_64-pc-windows-msvc -O1 -fno-stack-protector -c tests/w64/probe.c -o $B/probe.obj || exit 1
   lld-link /dll /nodefaultlib /entry:DllMain /include:_tls_used /export:gs_regs /delayload:zlib1.dll /out:$B/probe.dll $B/probe.obj $B/zlib1.lib || exit 1
   $PY pe2mac/pe64.py build $B/probe.dll probe $B/probe --base 0x210000000 --elf || exit 1
-  if clang -no-pie -Wl,-Ttext=0x400000 -o $B/zlibtest tests/linux/zlibtest.c $W64SRC w64/seh.s $B/zlib1.s $B/probe.s \
-      $W64FLAGS -I. -fuse-ld=lld -lpthread -lz -lcrypto -lm -ldl \
-      $(cat $B/zlib1.flags $B/probe.flags) 2> $B/zlibtest.err; then
+  # one full linker script: program sections low (32-bit relocs hold), images at their
+  # conversion-time bases; a bare -Ttext lets lld put crt1/.got above the images and every
+  # 32-bit reloc from crt1/crtbegin overflows
+  python3 -I tools/lds_gen.py $B/daisy.lds $B/zlib1.s $B/zlib1.flags $B/probe.s $B/probe.flags || exit 1
+  if clang -no-pie -Wl,-T,$B/daisy.lds -o $B/zlibtest tests/linux/zlibtest.c $W64SRC w64/seh.s $B/zlib1.s $B/probe.s \
+      $W64FLAGS -I. -fuse-ld=lld -lpthread -lz -lcrypto -lm -ldl 2> $B/zlibtest.err; then
     echo "== zlib1 + probe"; W64_MISSING=1 $B/zlibtest 2>&1 | grep -v "^w64: missing"
-    rc=${pipestatus[1]}; [ $rc -ne 0 ] && { echo "FAIL  zlibtest rc $rc"; tail -5 $B/zlibtest.err; fails=1; }
+    rc=${PIPESTATUS[0]}; [ $rc -ne 0 ] && { echo "FAIL  zlibtest rc $rc"; tail -5 $B/zlibtest.err; fails=1; }
   else
     echo "FAIL  link"; head -20 $B/zlibtest.err; fails=1
   fi
