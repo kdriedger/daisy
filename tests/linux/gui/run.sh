@@ -5,27 +5,30 @@
 # import libraries, no C runtime of its own) converted to a native Linux ELF and run against the
 # SDL3 platform layer. SDL_VIDEODRIVER=offscreen / SDL_AUDIODRIVER=disk mean no display and no
 # sound card are needed: the same code path a desktop takes, with the frame and the PCM captured
-# to files that pngcheck.py / cmp judge instead of eyes and ears.
+# to files that pngcheck.py / pcmcheck.py judge instead of eyes and ears.
 set -u
 cd "$(dirname "$0")/../../.." || exit 1
 B=build/linux/gui; X=build/win; PY="python3 -I"
 mkdir -p $B $X
-want="${*:-e1 e2 e3 e4 e5}"
+IMPL="e1 e2 e3"                      # a milestone is only green when its section below exists
+want="${*:-$IMPL}"
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
 ok()  { echo "ok   $*"; }
 bad() { echo "FAIL  $*"; fails=1; }
+for m in $want; do case " $IMPL " in *" $m "*) ;; *) bad "$m: no such milestone in $0";; esac; done
 
 # a test program: build the PE, run it headless, keep its output in $B/<name>.log
-# gui_exe <name> <source> <events> <seconds>  -> prints the log, returns the program's exit code
+# gui_exe <name> <source> <events> <seconds> [VAR=VALUE ...]  -> prints the log, returns its exit code
 gui_exe() {
-    local n=$1 src=$2 ev=$3 secs=$4
+    local n=$1 src=$2 ev=$3 secs=$4; shift 4
     tools/gui_build.sh "$src" "$X/$n.exe" > "$B/$n.build" 2>&1 || { echo "FAIL  $n: build"; tail -5 "$B/$n.build"; return 90; }
     rm -f "$B/$n.png"
-    SDL_VIDEODRIVER=offscreen DAISY_EVENTS="$ev" DAISY_SHOT="$B/$n.png" \
-        timeout "$secs" tools/gui_run.sh "$X/$n.exe" > "$B/$n.log" 2>&1
+    local rc
+    env SDL_VIDEODRIVER=offscreen DAISY_EVENTS="$ev" DAISY_SHOT="$B/$n.png" "$@" \
+        timeout "$secs" tools/gui_run.sh "$X/$n.exe" > "$B/$n.log" 2>&1; rc=$?
     cat "$B/$n.log"
-    return $?
+    return $rc
 }
 
 # ---- e1: a GDI window, a message loop, pixels ---------------------------------------------------
@@ -56,6 +59,25 @@ if sel e2; then
     else
         printf '%s\n' "$out" | grep -q '^  FAIL' && bad "e2: a check failed" \
             || ok "e2: keydown/keyup, WM_CHAR, motion, buttons, GetAsyncKeyState, GetCursorPos"
+    fi
+fi
+
+# ---- e3: sound ------------------------------------------------------------------------------
+if sel e3; then
+    echo "== e3 sound"
+    rm -f "$B/e3.raw"
+    out=$(gui_exe e3 tests/linux/gui/e3_audio.c "" 180 \
+        "SDL_AUDIODRIVER=disk" "SDL_AUDIO_DISK_OUTPUT_FILE=$PWD/$B/e3.raw"); rc=$?
+    printf '%s\n' "$out" | grep -E '^(e3|  ) ' | tail -20
+    ch=$(printf '%s\n' "$out" | sed -n 's/.*device takes \([0-9]*\) ch.*/\1/p' | tail -1)
+    if [ $rc -ne 0 ]; then bad "e3: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'e3 ok'; then bad "e3: the program reported failed checks"
+    elif [ -z "$ch" ]; then bad "e3: the audio device never opened (no format line)"
+    elif [ ! -s "$B/e3.raw" ]; then bad "e3: nothing was written to $B/e3.raw"
+    else
+        $PY tests/linux/gui/pcmcheck.py "$B/e3.raw" "$ch" \
+            && ok "e3: both sawtooths, byte for byte, in order, in $B/e3.raw" \
+            || bad "e3: the captured PCM is not what the program wrote"
     fi
 fi
 

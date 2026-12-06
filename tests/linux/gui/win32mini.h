@@ -66,6 +66,60 @@ DECL(msvcrt, int, puts, const char *);
 DECL(msvcrt, int, fflush, void *);
 DECL(msvcrt, int, sprintf, char *, const char *, ...);
 
+/* ---- audio (e3 onwards) ---- */
+#pragma pack(push, 1)
+typedef struct { u16 tag, channels; u32 rate, avg; u16 align, bits, cb; } WAVEFORMATEX;   /* 18 bytes on the wire: nBlockAlign is a WORD */
+#pragma pack(pop)
+typedef struct { void *data; u32 len, recorded; u64 user; u32 flags, loops; void *next; u64 reserved; } WAVEHDR;
+typedef struct { u32 type; u32 u[2]; } MMTIME;
+typedef void *HWAVEOUT;
+
+#define WAVE_MAPPER 0xffffffff
+#define CALLBACK_FUNCTION 0x00030000
+#define WHDR_DONE 0x1
+#define WHDR_PREPARED 0x2
+#define WHDR_INQUEUE 0x10
+
+DECL(winmm, u32, waveOutOpen, HWAVEOUT *, u32, const WAVEFORMATEX *, u64, u64, u32);
+DECL(winmm, u32, waveOutPrepareHeader, HWAVEOUT, WAVEHDR *, u32);
+DECL(winmm, u32, waveOutWrite, HWAVEOUT, WAVEHDR *, u32);
+DECL(winmm, u32, waveOutUnprepareHeader, HWAVEOUT, WAVEHDR *, u32);
+DECL(winmm, u32, waveOutReset, HWAVEOUT);
+DECL(winmm, u32, waveOutClose, HWAVEOUT);
+DECL(winmm, u32, waveOutGetPosition, HWAVEOUT, MMTIME *, u32);
+DECL(winmm, u32, waveOutGetNumDevs, void);
+
+/* DirectSound is COM: the object's first word is its vtable, and every method is called by index.
+ * These are the indices of the interfaces the runtime builds (see w64/linux/dsnd.c). */
+typedef u64 (*DSFN)(void *, u64, u64, u64, u64, u64, u64, u64);
+static inline u64 ds_call(void *o, int i, u64 a, u64 b, u64 c, u64 d) {
+    void **vt = *(void ***)o;
+    return ((DSFN)vt[i])(o, a, b, c, d, 0, 0, 0);
+}
+static inline u64 ds_call7(void *o, int i, u64 a, u64 b, u64 c, u64 d, u64 e, u64 f, u64 g) {
+    void **vt = *(void ***)o;
+    return ((DSFN)vt[i])(o, a, b, c, d, e, f, g);
+}
+#define IDS_Release 2
+#define IDSB_Release 2
+#define IDS_CreateSoundBuffer 3
+#define IDS_SetCooperativeLevel 6
+#define IDSB_GetCurrentPosition 4
+#define IDSB_GetStatus 9
+#define IDSB_Lock 11
+#define IDSB_Play 12
+#define IDSB_SetCurrentPosition 13
+#define IDSB_SetVolume 15
+#define IDSB_Stop 18
+#define IDSB_Unlock 19
+#define DSBCAPS_CTRLVOLUME 0x80
+#define DSBCAPS_CTRLPAN 0x40
+#define DSBCAPS_CTRLFREQUENCY 0x20
+#define DSBCAPS_LOCHARDWARE 0x4
+#define DSBPLAY_LOOPING 0x1
+
+DECL(dsound, i32, DirectSoundCreate8, const void *, void **, void *);
+
 #define WM_CREATE 0x1
 #define WM_DESTROY 0x2
 #define WM_CLOSE 0x10
