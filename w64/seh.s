@@ -3,7 +3,7 @@
     movq %rax,0x78(%rcx); movq %rcx,0x80(%rcx); movq %rdx,0x88(%rcx); movq %rbx,0x90(%rcx); movq %rbp,0xa0(%rcx)
     movq %rsi,0xa8(%rcx); movq %rdi,0xb0(%rcx); movq %r8,0xb8(%rcx); movq %r9,0xc0(%rcx); movq %r10,0xc8(%rcx); movq %r11,0xd0(%rcx)
     movq %r12,0xd8(%rcx); movq %r13,0xe0(%rcx); movq %r14,0xe8(%rcx); movq %r15,0xf0(%rcx)
-    fxsave64 0x100(%rcx); stmxcsr 0x34(%rcx); movl $$0x10000f,0x30(%rcx); movl $$0x202,0x44(%rcx)
+    fxsave64 0x100(%rcx); stmxcsr 0x34(%rcx); movl $0x10000f,0x30(%rcx); movl $0x202,0x44(%rcx)
 .endm
 .text
 .globl w64_RtlCaptureContext, w64_RaiseException, w64_RtlUnwindEx, w64_restore, w64_call_handler, w64_tramp_ret, w64_setjmp, w64_longjmp, w64_fault_entry
@@ -11,7 +11,7 @@ w64_RtlCaptureContext:
     SAVE
     leaq 8(%rsp),%rax; movq %rax,0x98(%rcx); movq (%rsp),%rax; movq %rax,0xf8(%rcx); movq 0x78(%rcx),%rax; ret
 .macro ENTER         # capture the Windows caller in a CONTEXT at (%rsp); integer arguments saved at 0x500
-    subq $$0x558,%rsp
+    subq $0x558,%rsp
     movq %rcx,0x500(%rsp); movq %rdx,0x508(%rsp); movq %r8,0x510(%rsp); movq %r9,0x518(%rsp)
     movq %rsp,%rcx
     SAVE

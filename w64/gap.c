@@ -30,7 +30,11 @@ void w64_fib_switch(void **save, void *to);
 void a64_fiber_switch(void **save, void *to); void *a64_fiber_new(uint64_t top, uint64_t fn, uint64_t arg);
 #define w64_fib_switch(save, to) a64_fiber_switch((save), (to))
 #else
+#ifndef __linux__
 __asm__(".text\n.globl _w64_fib_switch\n_w64_fib_switch:\n push %rbp\n push %rbx\n push %r12\n push %r13\n push %r14\n push %r15\n sub $8,%rsp\n stmxcsr (%rsp)\n fnstcw 4(%rsp)\n mov %rsp,(%rdi)\n mov %rsi,%rsp\n ldmxcsr (%rsp)\n fldcw 4(%rsp)\n add $8,%rsp\n pop %r15\n pop %r14\n pop %r13\n pop %r12\n pop %rbx\n pop %rbp\n ret\n");
+#else
+__asm__(".text\n.globl w64_fib_switch\nw64_fib_switch:\n push %rbp\n push %rbx\n push %r12\n push %r13\n push %r14\n push %r15\n sub $8,%rsp\n stmxcsr (%rsp)\n fnstcw 4(%rsp)\n mov %rsp,(%rdi)\n mov %rsi,%rsp\n ldmxcsr (%rsp)\n fldcw 4(%rsp)\n add $8,%rsp\n pop %r15\n pop %r14\n pop %r13\n pop %r12\n pop %rbx\n pop %rbp\n ret\n");
+#endif
 #endif
 #define CURF (*(fib **)(w64_teb() + 0x20))
 static void fenter(void) { fib *f = CURF; f->f(f->arg); w64_tend(0); pthread_exit(0); }

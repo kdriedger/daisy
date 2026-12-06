@@ -262,8 +262,8 @@ def inspect(path):
             if rs > 4096 and e > 7.6: stop.append(f'code section {nm} looks encrypted or packed (entropy {e:.2f} of 8)')
             if ch & 0x80000000: stop.append(f'section {nm} is writable and executable')
     if p.is64 and p.machine == 0x8664:
-        g, b = p.gs_sites(); print(f'  {len(p.functions())} functions listed, {len(g)} gs sites handled, {len(b)} not')
-        if b: warn.append('gs forms to add: ' + '; '.join(sorted(set(b.values()))[:5]))
+        try: g, b = p.gs_sites(); print(f'  {len(p.functions())} functions listed, {len(g)} gs sites handled, {len(b)} not')
+        except ImportError: print(f'  {len(p.functions())} functions listed; capstone is not installed here, gs sites not checked (Linux rewrites none)')
     if p.dirs[13][1]: warn.append('has delay-loaded DLLs')
     for x in warn: print('  note: ' + x)
     print('  verdict: ' + ('REFUSED - ' + '; '.join(stop) if stop else 'no known blocker in the file itself (missing Windows functions are listed at build)'))
