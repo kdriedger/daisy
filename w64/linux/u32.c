@@ -359,14 +359,11 @@ U(DefWindowProcW, int64_t, void *h, uint32_t m, uint64_t a, int64_t b) { return 
 U(DefWindowProcA, int64_t, void *h, uint32_t m, uint64_t a, int64_t b) { return lg_defp(lg_win(h), m, a, b); }
 U(DefDlgProcW, int64_t, void *h, uint32_t m, uint64_t a, int64_t b) { return lg_defp(lg_win(h), m, a, b); }
 
-U(TranslateMessage, int, const msg64 *m) {
-    if (!m || m->m != 0x0100) return 0;
-    uint32_t vk = (uint32_t)m->w;
-    int chr = 0;
-    if (!(g_lp_down[0x11])) { if (vk == 0x0d) chr = '\r'; else if (vk == 0x09) chr = '\t'; else if (vk == 0x08) chr = '\b'; else if (vk == 0x1b) chr = 0x1b; }
-    if (chr) lg_post((uint64_t)(uintptr_t)m->h, 0x0102, (uint64_t)chr, 1);
-    return chr != 0;
-}
+/* Windows translates a key message here because it owns the keyboard layout. Linux does not: SDL
+ * sends SDL_EVENT_TEXT_INPUT with the character the layout actually produced (dead keys and IME
+ * included) and plat.c queues that as WM_CHAR next to the WM_KEYDOWN, which is the same order a
+ * Windows program sees. Translating again would deliver every character twice. */
+U(TranslateMessage, int, const msg64 *m) { (void)m; return 0; }
 
 /* the paint message Windows makes up when a window is invalid */
 static int paint_msg(msg64 *o, void *hwnd) {

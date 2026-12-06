@@ -200,6 +200,30 @@ static lgwin *hit(int x, int y, int *cx, int *cy) {
     return t;
 }
 
+/* The character a keydown produces when no text input follows it. Real typing is translated by
+ * SDL (SDL_EVENT_TEXT_INPUT, which already knows the layout, dead keys and IME), so this table is
+ * only for scripted input and for the ASCII keys Windows programs read from WM_CHAR. */
+static int vk_char(uint32_t vk) {
+    int shift = vk != 0x10 && vk < 512 && g_lp_down[0x10];
+    static const char *punct = ")!@#$%^&*(";
+    if (vk >= 'A' && vk <= 'Z') return shift ? (int)vk : (int)vk + 32;
+    if (vk >= '0' && vk <= '9') return shift ? punct[vk - '0'] : (int)vk;
+    switch (vk) {
+    case 0x08: return '\b'; case 0x09: return '\t'; case 0x0d: return '\r'; case 0x1b: return 0x1b;
+    case 0x20: return ' ';
+    case 0xba: return shift ? ':' : ';'; case 0xbb: return shift ? '+' : '=';
+    case 0xbc: return shift ? '<' : ','; case 0xbd: return shift ? '_' : '-';
+    case 0xbe: return shift ? '>' : '.'; case 0xbf: return shift ? '?' : '/';
+    case 0xc0: return shift ? '~' : '`'; case 0xdb: return shift ? '{' : '[';
+    case 0xdc: return shift ? '|' : '\\'; case 0xdd: return shift ? '}' : ']';
+    case 0xde: return shift ? '"' : '\'';
+    case 0x60: case 0x61: case 0x62: case 0x63: case 0x64:
+    case 0x65: case 0x66: case 0x67: case 0x68: case 0x69: return (int)vk - 0x60 + '0';
+    case 0x6a: return '*'; case 0x6b: return '+'; case 0x6d: return '-'; case 0x6e: return '.'; case 0x6f: return '/';
+    default: return 0;
+    }
+}
+
 static void key_ev(uint32_t vk, int down, int repeat) {
     if (vk < 512 && down && !repeat) { if (!g_lp_down[vk]) { g_lp_down[vk] = 1; } }
     if (vk < 512 && !down) g_lp_down[vk] = 0;
@@ -262,9 +286,9 @@ static void do_event(const SDL_Event *e) {
         const uint8_t *p = (const uint8_t *)e->text.text;
         while (p && *p) {
             uint32_t c = *p++;
-            if (c >= 0xf0) { c = ((c & 7) << 18) | ((*p++ & 0x3f) << 12) | ((*p++ & 0x3f) << 6) | (*p++ & 0x3f); }
-            else if (c >= 0xe0) { c = ((c & 0xf) << 12) | ((*p++ & 0x3f) << 6) | (*p++ & 0x3f); }
-            else if (c >= 0xc0) { c = ((c & 0x1f) << 6) | (*p++ & 0x3f); }
+            int more = c >= 0xf0 ? 3 : c >= 0xe0 ? 2 : c >= 0xc0 ? 1 : 0;   /* UTF-8 length, one step each: no unsequenced p++ */
+            c &= more == 3 ? 7 : more == 2 ? 0xf : more == 1 ? 0x1f : 0xff;
+            for (int k = 0; k < more && *p; k++) c = (c << 6) | (*p++ & 0x3f);
             lg_post((uint64_t)w, 0x0102, c, 1);
         }
         break;
@@ -305,7 +329,11 @@ void lp_event_script(void) {
     while (g_evi < g_nev && (int)now >= g_ev[g_evi].at) {
         lev *e = &g_ev[g_evi++];
         switch (e->kind) {
-        case 1: key_ev((uint32_t)e->a, 1, 0); break;
+        case 1: { key_ev((uint32_t)e->a, 1, 0);
+                  int ch = vk_char((uint32_t)e->a);          /* no SDL text event behind a scripted key */
+                  lgwin *w = ch ? top_focus() : 0;
+                  if (w) lg_post((uint64_t)w, 0x0102, (uint64_t)ch, 1);
+                  break; }
         case 2: key_ev((uint32_t)e->a, 0, 0); break;
         case 3: { lgwin *w = top_focus(); if (w) lg_post((uint64_t)w, 0x0102, (uint64_t)e->a, 1); break; }
         case 4: mouse_move(e->a, e->b); break;

@@ -45,4 +45,18 @@ if sel e1; then
     fi
 fi
 
+# ---- e2: keyboard and mouse -----------------------------------------------------------------
+if sel e2; then
+    echo "== e2 input"
+    out=$(gui_exe e2 tests/linux/gui/e2_input.c \
+        "200:keydown:0x41 250:keyup:0x41 300:move:100,90 350:down:1 400:up:1 450:close" 120); rc=$?
+    printf '%s\n' "$out" | grep -E '^e2 ' | tail -12
+    if [ $rc -ne 0 ]; then bad "e2: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'e2 ok'; then bad "e2: the program reported failed checks"
+    else
+        printf '%s\n' "$out" | grep -q '^  FAIL' && bad "e2: a check failed" \
+            || ok "e2: keydown/keyup, WM_CHAR, motion, buttons, GetAsyncKeyState, GetCursorPos"
+    fi
+fi
+
 exit $fails
