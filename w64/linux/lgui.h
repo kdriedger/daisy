@@ -4,12 +4,13 @@
  * message queue, gui32.m/font.m draw into a per-window pixel surface (w64_surface), and a small
  * platform file turns NSEvents into Windows messages. This is the same design on SDL3:
  *
- *   plat.c  - the platform layer (SDL window/texture, event -> message translation, audio and
- *             gamepad device plumbing, offscreen capture). Owns no Win32 policy.
+ *   plat.c  - the platform layer (SDL window/texture, event -> message translation, offscreen
+ *             capture). Owns no Win32 policy.
  *   u32.c   - user32: classes, the window tree, the message queue, painting, input queries.
  *   g32.c   - gdi32: DCs, brushes, pens, fonts (FreeType), bitmaps, blits, text.
- *   winmm.c - waveOut on SDL audio.   dsound.c - DirectSound 8 on SDL audio.
- *   xinput.c - XInput 1.4 on SDL gamepad.
+ *   audio.c - the one SDL audio device: a ring the device pulls from, format conversion, taps.
+ *   a32.c   - winmm waveOut over that device.   dsnd.c - DirectSound 8 over the same device.
+ *   xinput.c - XInput 1.4: pads are SDL gamepads, four slots, ERROR_DEVICE_NOT_CONNECTED.
  *
  * Windows programs are unmodified PE files: the W64() macro publishes each function in the
  * w64nat table under its DLL and name, exactly as the Cocoa runtime does.

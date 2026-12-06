@@ -120,6 +120,36 @@ static inline u64 ds_call7(void *o, int i, u64 a, u64 b, u64 c, u64 d, u64 e, u6
 
 DECL(dsound, i32, DirectSoundCreate8, const void *, void **, void *);
 
+/* ---- XInput (e4): a pad is four slots, a button mask, and four axes ---- */
+typedef struct { u16 buttons; u8 lt, rt; i16 lx, ly, rx, ry; } XINPUT_GAMEPAD;
+typedef struct { u32 packet; XINPUT_GAMEPAD pad; } XINPUT_STATE;
+typedef struct { u16 lo, hi; } XINPUT_VIBRATION;
+typedef struct { u8 type, subtype; u16 flags; XINPUT_GAMEPAD pad; XINPUT_VIBRATION vib; } XINPUT_CAPABILITIES;
+
+#define XUSER_MAX_COUNT 4
+#define ERROR_DEVICE_NOT_CONNECTED 1167
+#define ERROR_BAD_ARGUMENTS 160
+#define XINPUT_GAMEPAD_DPAD_UP 0x0001
+#define XINPUT_GAMEPAD_DPAD_DOWN 0x0002
+#define XINPUT_GAMEPAD_DPAD_LEFT 0x0004
+#define XINPUT_GAMEPAD_DPAD_RIGHT 0x0008
+#define XINPUT_GAMEPAD_START 0x0010
+#define XINPUT_GAMEPAD_BACK 0x0020
+#define XINPUT_GAMEPAD_LEFT_THUMB 0x0040
+#define XINPUT_GAMEPAD_RIGHT_THUMB 0x0080
+#define XINPUT_GAMEPAD_LEFT_SHOULDER 0x0100
+#define XINPUT_GAMEPAD_RIGHT_SHOULDER 0x0200
+#define XINPUT_GAMEPAD_A 0x1000
+#define XINPUT_GAMEPAD_B 0x2000
+#define XINPUT_GAMEPAD_X 0x4000
+#define XINPUT_GAMEPAD_Y 0x8000
+
+DECL(xinput1_4, u32, XInputGetState, u32, XINPUT_STATE *);
+DECL(xinput1_4, u32, XInputSetState, u32, XINPUT_VIBRATION *);
+DECL(xinput1_4, u32, XInputGetCapabilities, u32, u32, XINPUT_CAPABILITIES *);
+DECL(xinput1_4, void, XInputEnable, int);
+DECL(xinput1_4, u32, XInputGetBatteryInformation, u32, u8, u8 *);
+
 #define WM_CREATE 0x1
 #define WM_DESTROY 0x2
 #define WM_CLOSE 0x10

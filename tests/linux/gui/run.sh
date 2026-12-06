@@ -10,7 +10,7 @@ set -u
 cd "$(dirname "$0")/../../.." || exit 1
 B=build/linux/gui; X=build/win; PY="python3 -I"
 mkdir -p $B $X
-IMPL="e1 e2 e3"                      # a milestone is only green when its section below exists
+IMPL="e1 e2 e3 e4"                   # a milestone is only green when its section below exists
 want="${*:-$IMPL}"
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
@@ -79,6 +79,24 @@ if sel e3; then
             && ok "e3: both sawtooths, byte for byte, in order, in $B/e3.raw" \
             || bad "e3: the captured PCM is not what the program wrote"
     fi
+fi
+
+# ---- e4: gamepads ---------------------------------------------------------------------------
+if sel e4; then
+    echo "== e4 gamepads"
+    # e4_lane <lane> <message> [VAR=VALUE ...]: run e4 and require it to have taken that lane
+    e4_lane() {
+        local lane=$1 what=$2 out rc; shift 2
+        out=$(gui_exe e4 tests/linux/gui/e4_pad.c "" 120 "$@"); rc=$?
+        printf '%s\n' "$out" | grep -E '^(e4|  [a-zA-Z])' | tail -24
+        if [ $rc -ne 0 ]; then bad "$what"
+        elif ! printf '%s\n' "$out" | grep -qx "e4 lane: $lane"; then bad "$what (the platform reported another lane)"
+        else ok "$what"
+        fi
+    }
+    e4_lane none "e4: with no pad, every call says not-connected and bad arguments stay a separate error"
+    e4_lane pad "e4: a described pad reaches the Xbox mask, Y-up thumbs and byte-wide triggers" \
+        "DAISY_XINPUT_VIRTUAL=a,b,start,du,lb,guide,lx:32000,ly:-12000,rx:-32768,lt:32767,rt:16384"
 fi
 
 exit $fails
