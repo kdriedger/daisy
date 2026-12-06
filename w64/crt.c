@@ -190,8 +190,12 @@ C(getenv, char *, const char *n) { return (char *)w64_pgetenv(n); }
 C(system, int, const char *s) { return s ? -1 : 0; }
 C(signal, void *, int s, void *h) { return 0; }
 C(_XcptFilter, int, uint32_t c, void *p) { return 0; }
+/* the host comparator sees the program's own one through this thunk: no blocks, so it compiles on Linux too
+   (qsort_b is a Mac extension). The pointer sits in thread-local storage, so two threads sort independently. */
+static __thread WINAPI64 int (*g_qcmp)(const void *, const void *);   /* the program's comparator keeps the Windows ABI */
+static int qcmp_thunk(const void *a, const void *b) { return g_qcmp(a, b); }
 C(qsort, void, void *b, uint64_t n, uint64_t w, WINAPI64 int (*f)(const void *, const void *)) {
-    qsort_b(b, n, w, ^int(const void *x, const void *y) { return f(x, y); }); }
+    g_qcmp = f; qsort(b, n, w, qcmp_thunk); }
 static struct { const char *p[10]; char c[8]; const uint16_t *w[8]; } g_lc;
 W64(msvcrt, localeconv, void *, void) { static const uint16_t dot[] = {'.', 0}, no[] = {0}; if (!g_lc.p[0]) { for (int i = 1; i < 10; i++) g_lc.p[i] = ""; memset(g_lc.c, 127, 8); for (int i = 0; i < 8; i++) g_lc.w[i] = i ? no : dot; g_lc.p[0] = "."; } return &g_lc; }
 /* Every locale name is taken (and answered back), though the program keeps C behaviour: refusing one made the MSVC C++
@@ -236,7 +240,9 @@ C(strspn, uint64_t, const char *a, const char *b) { return strspn(a, b); }
 C(strcspn, uint64_t, const char *a, const char *b) { return strcspn(a, b); }
 C(_beginthreadex, uint64_t, void *sa, uint32_t stk, WINAPI64 uint32_t (*f)(void *), void *arg, uint32_t fl, uint32_t *id) { uint64_t w64_thread_fl(void *, void *, uint32_t *, uint64_t, uint32_t); return w64_thread_fl((void *)f, arg, id, stk, fl); }
 /* second group: what Microsoft's shader compiler and typical MSVC programs add */
-#include <xlocale.h>
+#ifndef __linux__
+#include <xlocale.h>   /* glibc keeps its own locale helpers; nothing here needs it */
+#endif
 #include <wchar.h>
 C(sprintf_s, int, char *o, uint64_t n, const char *s, ...) { mva a; __builtin_ms_va_start(a, s); int r = vfmt(o, n, s, a); __builtin_ms_va_end(a); return (uint64_t)r < n ? r : -1; }
 C(vsprintf_s, int, char *o, uint64_t n, const char *s, mva a) { int r = vfmt(o, n, s, a); return (uint64_t)r < n ? r : -1; }
@@ -559,9 +565,9 @@ C(rand_s, int, uint32_t *o) { arc4random_buf(o, 4); return 0; }
 C(_byteswap_ushort, uint16_t, uint16_t v) { return __builtin_bswap16(v); }
 C(_byteswap_ulong, uint32_t, uint32_t v) { return __builtin_bswap32(v); }
 C(_byteswap_uint64, uint64_t, uint64_t v) { return __builtin_bswap64(v); }
-C(_msize, uint64_t, void *p) { size_t malloc_size(const void *); return malloc_size(p); }
+C(_msize, uint64_t, void *p) { return malloc_size(p); }
 C(_recalloc, void *, void *p, uint64_t a, uint64_t b) { return realloc(p, a * b); }
-W64(KERNEL32, HeapSize, uint64_t, void *h, uint32_t f, void *p) { size_t malloc_size(const void *); return malloc_size(p); }
+W64(KERNEL32, HeapSize, uint64_t, void *h, uint32_t f, void *p) { return malloc_size(p); }
 C(div, uint64_t, int a, int b) { return (uint32_t)(a / b) | (uint64_t)(uint32_t)(a % b) << 32; }
 /* math */
 S1(exp2, double, double) S1(log2, double, double) S1(log1p, double, double) S1(expm1, double, double) S1(tgamma, double, double) S1(lgamma, double, double) S1(lgammaf, float, float) S1(erf, double, double) S1(erfc, double, double) S1(cbrt, double, double) S1(cbrtf, float, float) S1(acosh, double, double) S1(asinh, double, double) S1(atanh, double, double) S1(logb, double, double) S1(nearbyint, double, double) S1(rint, double, double) S1(truncf, float, float) S1(roundf, float, float)
@@ -671,8 +677,9 @@ C(_strxfrm_l, uint64_t, char *d, const char *s, uint64_t n, void *l) { uint64_t 
 C(_wcscoll_l, int, const uint16_t *a, const uint16_t *b, void *l) { return w_msvcrt_wcscoll(a, b); }
 C(_wcsxfrm_l, uint64_t, uint16_t *d, const uint16_t *s, uint64_t n, void *l) { return w_msvcrt_wcsxfrm(d, s, n); }
 C(_strftime_l, uint64_t, char *o, uint64_t n, const char *f, const struct tm *t, void *l) { return w_msvcrt_strftime(o, n, f, t); }
-C(_strtod_l, double, const char *s, char **e, void *l) { return strtod_l(s, e, LC_C_LOCALE); }   /* "C" decimals, as the program's own locale is "C" here */
-C(_strtof_l, float, const char *s, char **e, void *l) { return strtof_l(s, e, LC_C_LOCALE); }
+/* "C" decimals, as the program's own locale is "C" here: the plain functions already parse the C way */
+C(_strtod_l, double, const char *s, char **e, void *l) { return strtod(s, e); }
+C(_strtof_l, float, const char *s, char **e, void *l) { return strtof(s, e); }
 /* one byte per character, as wcrtomb above */
 C(wcrtomb_s, int, uint64_t *r, char *o, uint64_t n, uint16_t c, void *st_) { if (o && n < 1) { if (r) *r = (uint64_t)-1; return 34; } if (o) *o = c < 256 ? (char)c : '?'; if (r) *r = 1; return 0; }
 C(wcsncat_s, int, uint16_t *d, uint64_t n, const uint16_t *s, uint64_t c) {
@@ -742,7 +749,7 @@ static uint16_t *wend_(const uint16_t *s, const char *b, const char *x) { return
 C(_wcstoi64, int64_t, const uint16_t *s, uint16_t **e, int r) { char b[128], *x; int64_t v = strtoll(wn_(s, b, 128), &x, r); if (e) *e = wend_(s, b, x); return v; }
 C(_wcstol_l, int32_t, const uint16_t *s, uint16_t **e, int r, void *l) { char b[128], *x; long v = strtol(wn_(s, b, 128), &x, r); if (v > INT32_MAX) v = INT32_MAX; if (v < INT32_MIN) v = INT32_MIN; if (e) *e = wend_(s, b, x); return (int32_t)v; }
 C(_wcstoul_l, uint32_t, const uint16_t *s, uint16_t **e, int r, void *l) { char b[128], *x; unsigned long v = strtoul(wn_(s, b, 128), &x, r); if (v > UINT32_MAX) v = UINT32_MAX; if (e) *e = wend_(s, b, x); return (uint32_t)v; }
-C(_wcstod_l, double, const uint16_t *s, uint16_t **e, void *l) { char b[256], *x; double v = strtod_l(wn_(s, b, 256), &x, LC_C_LOCALE); if (e) *e = wend_(s, b, x); return v; }
+C(_wcstod_l, double, const uint16_t *s, uint16_t **e, void *l) { char b[256], *x; double v = strtod(wn_(s, b, 256), &x); if (e) *e = wend_(s, b, x); return v; }
 C(_wtol, int32_t, const uint16_t *s) { char b[128]; return (int32_t)strtol(wn_(s, b, 128), 0, 10); }
 C(_itoa_s, int, int32_t v, char *o, size_t n, int r) { char t[40]; if (!o || n < 1 || r < 2 || r > 36) return 22; uint64_t u = r == 10 && v < 0 ? -(int64_t)v : (uint32_t)v; int k = 0; do { int d = (int)(u % r); t[k++] = d < 10 ? '0' + d : 'a' + d - 10; u /= r; } while (u); if (r == 10 && v < 0) t[k++] = '-'; if ((size_t)k + 1 > n) { o[0] = 0; return 34; } for (int i = 0; i < k; i++) o[i] = t[k - 1 - i]; o[k] = 0; return 0; }
 C(_get_tzname, int, size_t *n, char *o, size_t cap, int i) { tzset(); const char *z = tzname[i ? 1 : 0]; size_t l = strlen(z) + 1; if (n) *n = l; if (o && cap) { if (l > cap) return 34; memcpy(o, z, l); } return 0; }
@@ -762,5 +769,11 @@ W64ADDR(msvcrt, _sys_errlist, g_errlist)
 /* the slow halves of the old getc/putc macros (libvlc): the program's inline code has already counted the buffer
    down, so the stream's count is put back before the real read or write (a macOS FILE starts with the same pointer
    and read count that msvcrt's _ptr and _cnt sit on) */
+#ifdef __APPLE__
 C(_filbuf, int, void *p) { FILE *f = F(p); if (f == p && f->_r < 0) f->_r = 0; return fgetc(f); }
 C(_flsbuf, int, int c, void *p) { FILE *f = F(p); if (f == p && f->_r < 0) f->_r = 0; return fputc(c, f); }
+#else
+/* glibc keeps no count field the program's inline macro could have driven negative: plain stdio is enough */
+C(_filbuf, int, void *p) { return fgetc(F(p)); }
+C(_flsbuf, int, int c, void *p) { return fputc(c, F(p)); }
+#endif

@@ -1,5 +1,7 @@
 /* What command-line and desktop tools ask for beyond games: OpenMP teams, locale names, pipes, registry answers, C library pieces. */
+#ifndef __linux__
 #include <malloc/malloc.h>
+#endif
 #include "w64.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,8 +12,10 @@
 #include <errno.h>
 #include <unistd.h>
 #include <pthread.h>
+#ifndef __linux__
 #include <sys/sysctl.h>
 #include <mach/mach.h>
+#endif
 void *w64_native_fn(const char *, const char *); int w64_wide(const uint16_t *, char *, int); int w64_hpath(const char *, char *, int);
 static void err(uint32_t e) { *(uint32_t *)(w64_teb() + 0x68) = e; }
 #define K(n, r, ...) W64(KERNEL32, n, r, __VA_ARGS__)
@@ -21,7 +25,7 @@ static int n2w(const char *s, uint16_t *o, int n) { int i = 0; for (; s[i] && i 
 /* ---- vcomp140: one team per parallel region, on Mac threads */
 typedef struct team { int n; pthread_mutex_t m; pthread_cond_t c; int in; uint32_t gen; uint32_t dynseq, single; int64_t first, last, step, chunk, pos; uint64_t left; int dynin; } team;
 static __thread team *t_team; static __thread int t_num; static __thread uint32_t t_dyn, t_single; static __thread int t_want; static int g_maxth;
-static int ncpu(void) { int n = 1; size_t l = 4; sysctlbyname("hw.logicalcpu", &n, &l, 0, 0); return n < 1 ? 1 : n > 64 ? 64 : n; }
+static int ncpu(void) { int n = sysconf(_SC_NPROCESSORS_ONLN); return n < 1 ? 1 : n > 64 ? 64 : n; }
 static int tn(void) { return t_team ? t_team->n : 1; }
 typedef struct { team *t; int num, argc; void *fn; uint64_t a[32]; } fjob;
 static void call(fjob *j) { team *o = t_team; int on = t_num; uint32_t od = t_dyn, os = t_single; t_team = j->t; t_num = j->num; t_dyn = t_single = 0; uint64_t *a = j->a;
@@ -95,7 +99,13 @@ K(QueryThreadCycleTime, int, void *h, uint64_t *o) { *o = clock_gettime_nsec_np(
 #else
 K(QueryThreadCycleTime, int, void *h, uint64_t *o) { *o = __builtin_ia32_rdtsc(); return 1; }
 #endif
-K(K32GetProcessMemoryInfo, int, void *h, uint8_t *o, uint32_t n) { struct mach_task_basic_info i; mach_msg_type_number_t c = MACH_TASK_BASIC_INFO_COUNT; task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (void *)&i, &c); memset(o, 0, n); if (n < 72) return 0; *(uint32_t *)o = n; ((uint64_t *)o)[1] = i.resident_size_max; ((uint64_t *)o)[2] = i.resident_size; ((uint64_t *)o)[7] = i.resident_size; ((uint64_t *)o)[8] = i.resident_size_max; return 1; }
+#ifdef __linux__
+/* /proc/self/status: resident pages now and at peak (VmRSS / VmPeak) */
+static void meminfo(uint64_t *cur, uint64_t *peak) { FILE *f = fopen("/proc/self/status", "r"); if (!f) return; char b[200]; while (fgets(b, 200, f)) { if (!strncmp(b, "VmRSS:", 6)) *cur = atoll(b + 6) * 1024; if (!strncmp(b, "VmPeak:", 7)) *peak = atoll(b + 7) * 1024; } fclose(f); }
+#else
+static void meminfo(uint64_t *cur, uint64_t *peak) { struct mach_task_basic_info i; mach_msg_type_number_t c = MACH_TASK_BASIC_INFO_COUNT; task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (void *)&i, &c); *cur = i.resident_size; *peak = i.resident_size_max; }
+#endif
+K(K32GetProcessMemoryInfo, int, void *h, uint8_t *o, uint32_t n) { uint64_t cur = 0, peak = 0; meminfo(&cur, &peak); memset(o, 0, n); if (n < 72) return 0; *(uint32_t *)o = n; ((uint64_t *)o)[1] = peak; ((uint64_t *)o)[2] = cur; ((uint64_t *)o)[7] = cur; ((uint64_t *)o)[8] = peak; return 1; }
 K(QueryFullProcessImageNameW, int, void *h, uint32_t f, uint16_t *o, uint32_t *n) { uint32_t k = ((WINAPI64 uint32_t (*)(void *, uint16_t *, uint32_t))w64_native_fn("KERNEL32.dll", "GetModuleFileNameW"))(0, o, *n); if (!k || k >= *n) { err(122); return 0; } *n = k; return 1; }
 K(GetWindowsDirectoryA, uint32_t, char *o, uint32_t n) { if (n > 10) strcpy(o, "C:\\Windows"); return 10; }
 K(GetLongPathNameW, uint32_t, const uint16_t *a, uint16_t *o, uint32_t n) { uint32_t k = 0; while (a[k]) k++; if (o && n > k) { memmove(o, a, k * 2 + 2); return k; } return k + 1; }
@@ -145,7 +155,7 @@ C(_wputenv_s, int, const uint16_t *n, const uint16_t *v) { char a[512], b[4096];
 C(_set_thread_local_invalid_parameter_handler, void *, void *h) { static __thread void *o; void *p = o; o = h; return p; }
 C(_create_locale, void *, int c, const char *l) { return (void *)1; }
 C(_free_locale, void, void *l) {}
-C(_aligned_realloc, void *, void *p, uint64_t n, uint64_t a) { WINAPI64 void *(*am)(uint64_t, uint64_t) = w64_native_fn("msvcrt.dll", "_aligned_malloc"); WINAPI64 void (*af)(void *) = w64_native_fn("msvcrt.dll", "_aligned_free"); if (!n) { af(p); return 0; } void *q = am(n, a); if (p && q) { extern size_t malloc_size(const void *); uint64_t k = malloc_size(p); if (!k) { fprintf(stderr, "w64: _aligned_realloc size unknown\n"); abort(); } memcpy(q, p, k < n ? k : n); af(p); } return q; }
+C(_aligned_realloc, void *, void *p, uint64_t n, uint64_t a) { WINAPI64 void *(*am)(uint64_t, uint64_t) = w64_native_fn("msvcrt.dll", "_aligned_malloc"); WINAPI64 void (*af)(void *) = w64_native_fn("msvcrt.dll", "_aligned_free"); if (!n) { af(p); return 0; } void *q = am(n, a); if (p && q) { uint64_t k = malloc_size(p); if (!k) { fprintf(stderr, "w64: _aligned_realloc size unknown\n"); abort(); } memcpy(q, p, k < n ? k : n); af(p); } return q; }
 C(_pipe, int, int *f, uint32_t n, int m) { return pipe(f); }
 C(_wcreat, int, const uint16_t *p, int m) { WINAPI64 int (*o)(const uint16_t *, int, int) = w64_native_fn("msvcrt.dll", "_wopen"); return o(p, 0x301, m); }
 C(_ftime64_s, int, uint8_t *o) { struct timespec t; clock_gettime(CLOCK_REALTIME, &t); memset(o, 0, 16); int64_t s = t.tv_sec; memcpy(o, &s, 8); uint16_t ms = t.tv_nsec / 1000000; memcpy(o + 8, &ms, 2); return 0; }
@@ -161,7 +171,40 @@ K(PathCchSkipRoot, uint32_t, const uint16_t *p, const uint16_t **e) { if (p[0] &
 K(PathCchCombineEx, uint32_t, uint16_t *o, uint64_t n, const uint16_t *a, const uint16_t *b, uint32_t f) { uint16_t t[2048]; int k = 0; uint32_t la = 0, lb = 0; while (a && a[la]) la++; while (b && b[lb]) lb++; if (la > 990 || lb > 1030) return 0x800700ceu; int abs = b && b[0] && (b[1] == ':' || b[0] == '\\'); if (a && !abs) for (; a[k] && k < 1000; k++) t[k] = a[k]; if (k && b && b[0] && t[k - 1] != '\\') t[k++] = '\\'; for (int i = 0; b && b[i] && k < 2040; i++) t[k++] = b[i]; t[k] = 0;
     int w = 0, base = t[0] && t[1] == ':' ? 3 : 1; uint16_t q[2048]; for (int i = 0; i <= k;) { int j = i; while (j < k && t[j] != '\\' && t[j] != '/') j++; int l = j - i; if (l == 1 && t[i] == '.') { } else if (l == 2 && t[i] == '.' && t[i + 1] == '.') { if (w > base) { w--; while (w > base && q[w - 1] != '\\') w--; } } else { memcpy(q + w, t + i, l * 2); w += l; if (j < k) q[w++] = '\\'; } i = j + 1; } q[w] = 0; if ((uint64_t)w >= n) return 0x8007007au; memcpy(o, q, w * 2 + 2); return 0; }
 /* ---- bcrypt on CommonCrypto: random, MD5, SHA and HMAC */
+#ifdef __APPLE__
 #include <CommonCrypto/CommonCrypto.h>
+#else
+/* the same calls answered by libcrypto on Linux (the test build links -lcrypto): identical digest results,
+   just another library. HMAC holds a libcrypto context behind the pointer. */
+#include <openssl/md5.h>
+#include <openssl/sha.h>
+#include <openssl/hmac.h>
+typedef HMAC_CTX *CCHmacContext;
+typedef enum { kCCHmacAlgMD5, kCCHmacAlgSHA1, kCCHmacAlgSHA256, kCCHmacAlgSHA384, kCCHmacAlgSHA512 } CCHmacAlgorithm;
+#define CC_MD5_CTX MD5_CTX
+#define CC_SHA1_CTX SHA_CTX
+#define CC_SHA256_CTX SHA256_CTX
+#define CC_SHA512_CTX SHA512_CTX          /* CC_SHA384_* sits on SHA-512 state on the Mac too */
+#define CC_MD5_Init(c) MD5_Init(c)
+#define CC_MD5_Update(c, d, n) MD5_Update(c, d, n)
+#define CC_MD5_Final(o, c) MD5_Final(o, c)
+#define CC_SHA1_Init SHA1_Init
+#define CC_SHA1_Update SHA1_Update
+#define CC_SHA1_Final SHA1_Final
+#define CC_SHA256_Init SHA256_Init
+#define CC_SHA256_Update SHA256_Update
+#define CC_SHA256_Final SHA256_Final
+#define CC_SHA384_Init SHA384_Init
+#define CC_SHA384_Update SHA384_Update
+#define CC_SHA384_Final SHA384_Final
+#define CC_SHA512_Init SHA512_Init
+#define CC_SHA512_Update SHA512_Update
+#define CC_SHA512_Final SHA512_Final
+static const EVP_MD *hmac_md(CCHmacAlgorithm a) { switch (a) { case kCCHmacAlgMD5: return EVP_md5(); case kCCHmacAlgSHA1: return EVP_sha1(); case kCCHmacAlgSHA256: return EVP_sha256(); case kCCHmacAlgSHA384: return EVP_sha384(); default: return EVP_sha512(); } }
+static void CCHmacInit(CCHmacContext *c, CCHmacAlgorithm a, const void *k, size_t n) { *c = HMAC_CTX_new(); HMAC_Init_ex(*c, k, (int)n, hmac_md(a), 0); }
+static void CCHmacUpdate(CCHmacContext *c, const void *d, size_t n) { HMAC_Update(*c, d, n); }
+static void CCHmacFinal(CCHmacContext *c, void *o) { unsigned n = 0; HMAC_Final(*c, o, &n); }
+#endif
 typedef struct { int tag, alg, hmac, len; CCHmacContext h; union { CC_MD5_CTX m; CC_SHA1_CTX s1; CC_SHA256_CTX s2; CC_SHA512_CTX s5; } u; } bch;
 static const struct { const char *n; int len; CCHmacAlgorithm a; } g_alg[] = {{"RNG", 0, 0}, {"MD5", 16, kCCHmacAlgMD5}, {"SHA1", 20, kCCHmacAlgSHA1}, {"SHA256", 32, kCCHmacAlgSHA256}, {"SHA384", 48, kCCHmacAlgSHA384}, {"SHA512", 64, kCCHmacAlgSHA512}};
 #define B(n, ...) W64(bcrypt, n, uint32_t, __VA_ARGS__)

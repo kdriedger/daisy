@@ -1,4 +1,3 @@
-#include <mach-o/ldsyms.h>
 #include "w64.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,10 +9,20 @@
 #define A64_BUILD 0
 #endif
 #include <pthread.h>
-#include <mach-o/getsect.h>
-#include <mach-o/dyld.h>
 #include <sys/mman.h>
 #include <unistd.h>
+#include <errno.h>
+#ifdef __linux__
+#include <signal.h>        /* signal, SIGPIPE, SIG_IGN: w64_init ignores SIGPIPE (no SO_NOSIGPIPE here) */
+#include <sys/syscall.h>   /* SYS_arch_prctl: a Windows TEB per thread on gs (fs belongs to glibc) */
+#define TID() (uint64_t)syscall(SYS_gettid)
+static inline int set_teb(uint8_t *t) { return syscall(SYS_arch_prctl, 0x1001 /*ARCH_SET_GS*/, t); }
+static inline uint64_t get_teb(void) { unsigned long v = 0; syscall(SYS_arch_prctl, 0x1004 /*ARCH_GET_GS*/, &v); return v; }
+#else
+#include <mach-o/getsect.h>
+#include <mach-o/dyld.h>
+#define TID() ({ uint64_t t; pthread_threadid_np(0, &t); t; })
+#endif
 
 /* A program with more libraries than a Mac program has sections (VLC: 368) keeps the ones it can start without as
    data (tools/daisy64.py, pe64.build late=True); each is copied to the address it was rewritten for before anything runs */
@@ -53,11 +62,16 @@ static void w64_thread_notify(uint32_t reason);
 static uint8_t w64_peb[0x1000];
 void w64_thread_attach(void) {
     if (w64_teb()) return;
-    uint8_t *t = calloc(1, 0x2000), *sp = pthread_get_stackaddr_np(pthread_self());
+    uint8_t *t = calloc(1, 0x2000), *sp; size_t ssz = 0;
+#ifdef __linux__
+    void *sk; pthread_attr_t at; pthread_getattr_np(pthread_self(), &at); pthread_attr_getstack(&at, &sk, &ssz); pthread_attr_destroy(&at); sp = (uint8_t *)sk + ssz;
+#else
+    sp = pthread_get_stackaddr_np(pthread_self()); ssz = pthread_get_stacksize_np(pthread_self());
+#endif
     *(uint64_t *)(t + 0x08) = (uint64_t)sp;
-    *(uint64_t *)(t + 0x10) = (uint64_t)sp - pthread_get_stacksize_np(pthread_self());
+    *(uint64_t *)(t + 0x10) = (uint64_t)sp - ssz;
     *(uint64_t *)(t + 0x30) = (uint64_t)t;
-    uint64_t tid; pthread_threadid_np(0, &tid);
+    uint64_t tid = TID();
     *(uint64_t *)(t + 0x40) = getpid(); *(uint64_t *)(t + 0x48) = tid;
     /* process block: image base, start-up parameters; no debugger, no heap flags */
     static uint8_t par[0x600]; uint8_t *peb = w64_peb; *(void **)(peb + 0x20) = par; par[8] = 1; extern const w64_mod *w64_main; if (w64_main) *(uint64_t *)(peb + 0x10) = w64_main->base; *(void **)(t + 0x60) = peb;
@@ -68,25 +82,45 @@ void w64_thread_attach(void) {
        across localtime/gmtime/ttyname/uselocale/libdispatch, gs:[0x30] and gs:[0x58] stay 0 the whole time,
        so Windows code owns them. gs:[0x60] is NOT ours: libdispatch parks a pointer there on first use, so we
        never write it. The PEB stays reachable the ABI way, through the self-pointer: gs:[0x30] -> TEB, TEB+0x60 -> PEB. */
-    pthread_setspecific(g_key, t); 
+    pthread_setspecific(g_key, t);
+#ifdef __linux__
+    /* the real TEB goes on gs: no rewriting, gs:[x] reads this thread's block as written (fs keeps glibc's TLS) */
+    if (set_teb(t)) { fprintf(stderr, "w64: arch_prctl(ARCH_SET_GS) failed: %s\n", strerror(errno)); abort(); }
+#endif
 #ifndef __aarch64__
+#ifndef __linux__
     int w64_jit(void); if (w64_jit()) { __asm__ volatile("movq %0, %%gs:0x30; movq %1, %%gs:0x58" : : "r"(t), "r"(arr)); }
+#endif
 #endif
     w64_seh_thread();
     w64_thread_notify(2);  /* DLL_THREAD_ATTACH: on the main thread g_nmods == 0 (modules load later), so only real new threads notify */
 }
 void w64_init(void) {
     if (pthread_key_create(&g_key, 0)) abort();
+#ifdef __linux__
+    signal(SIGPIPE, SIG_IGN);   /* macOS uses SO_NOSIGPIPE; Linux has no socket-level switch, so ignore once for all */
+#endif
     w64_thread_attach(); w64_seh_init();
-#ifndef __aarch64__   /* lifted code reaches the TEB through its own gs: base, not the host's */
+#ifdef __linux__
+    /* prove the gs base is this thread's block before any Windows code runs */
+    if (get_teb() != (uint64_t)w64_teb()) { fprintf(stderr, "w64: gs base is not the thread's block\n"); abort(); }
+#endif
+#ifndef __aarch64__
+#ifndef __linux__
     /* the thunks read gs:[key*8]: prove that is where this macOS keeps the slot before any Windows code runs */
     uint64_t v; __asm__("movq %%gs:(%1), %0" : "=r"(v) : "r"((uint64_t)g_key * 8));
     if (v != (uint64_t)w64_teb()) { fprintf(stderr, "w64: thread slot is not at gs:[key*8]\n"); abort(); }
 #endif
+#endif
 }
 static void *find_native(const char *dll, const char *fn) {
     if (!fn) return 0;
+#ifdef __linux__
+    extern const w64_native __start_w64nat[], __stop_w64nat[];   /* section name is a C identifier: the linker emits these */
+    const w64_native *r = __start_w64nat; unsigned long n = (uint8_t *)__stop_w64nat - (uint8_t *)__start_w64nat;
+#else
     unsigned long n; const w64_native *r = (void *)getsectiondata((void *)&_mh_execute_header, "__DATA", "w64nat", &n);
+#endif
     /* the api-ms-* names and ntdll are doors to the same functions */
     int crt = !strncasecmp(dll, "api-ms-win-crt-", 15) || !strcasecmp(dll, "ucrtbase.dll");
     if (!strcasecmp(dll, "libgcc_s_seh-1.dll")) dll = "libgcc_s_seh_1.dll"; if (!strcasecmp(dll, "dxgi.dll") || 0) {}
@@ -164,8 +198,13 @@ __asm__(".text\n.globl _w64_chk_in\n_w64_chk_in:\n"   /* r10 = name, r11 = funct
 " push %rax\n push %rcx\n push %rdx\n push %r8\n push %r9\n push %r11\n push %r15\n push %r14\n push %r13\n push %r12\n push %rdi\n push %rsi\n push %rbp\n push %rbx\n sub $0x80,%rsp\n movups %xmm4,0x60(%rsp)\n movups %xmm5,0x70(%rsp)\n movups %xmm0,0x20(%rsp)\n movups %xmm1,0x30(%rsp)\n movups %xmm2,0x40(%rsp)\n movups %xmm3,0x50(%rsp)\n"
 " mov %r10,%rcx\n lea 0x80(%rsp),%rdx\n call _w64_chk_enter\n movups 0x20(%rsp),%xmm0\n movups 0x30(%rsp),%xmm1\n movups 0x40(%rsp),%xmm2\n movups 0x50(%rsp),%xmm3\n movups 0x60(%rsp),%xmm4\n movups 0x70(%rsp),%xmm5\n add $0x80,%rsp\n pop %rbx\n pop %rbp\n pop %rsi\n pop %rdi\n pop %r12\n pop %r13\n pop %r14\n pop %r15\n pop %r11\n pop %r9\n pop %r8\n pop %rdx\n pop %rcx\n pop %rax\n pop %r10\n pop %r11\n ret\n"
 ".globl _w64_chk_out\n_w64_chk_out:\n push %rax\n push %rax\n push %r15\n push %r14\n push %r13\n push %r12\n push %rdi\n push %rsi\n push %rbp\n push %rbx\n sub $0xb0,%rsp\n movups %xmm0,0x20(%rsp)\n movups %xmm1,0x30(%rsp)\n movups %xmm2,0x40(%rsp)\n movups %xmm3,0x50(%rsp)\n movups %xmm4,0x60(%rsp)\n movups %xmm5,0x70(%rsp)\n mov %rcx,0x80(%rsp)\n mov %rdx,0x88(%rsp)\n mov %r8,0x90(%rsp)\n mov %r9,0x98(%rsp)\n mov %r10,0xa0(%rsp)\n mov %r11,0xa8(%rsp)\n lea 0xb0(%rsp),%rcx\n call _w64_chk_leave\n movups 0x20(%rsp),%xmm0\n movups 0x30(%rsp),%xmm1\n movups 0x40(%rsp),%xmm2\n movups 0x50(%rsp),%xmm3\n movups 0x60(%rsp),%xmm4\n movups 0x70(%rsp),%xmm5\n mov 0x80(%rsp),%rcx\n mov 0x88(%rsp),%rdx\n mov 0x90(%rsp),%r8\n mov 0x98(%rsp),%r9\n mov 0xa0(%rsp),%r10\n mov 0xa8(%rsp),%r11\n add $0xb0,%rsp\n pop %rbx\n pop %rbp\n pop %rsi\n pop %rdi\n pop %r12\n pop %r13\n pop %r14\n pop %r15\n mov %rax,8(%rsp)\n pop %rax\n ret\n");
-#else
+#elif !defined(__linux__)
 uint8_t w64_chk_in[16], w64_chk_out[16];
+#else
+__asm__(".text\n.globl w64_chk_in\nw64_chk_in:\n"   /* r10 = name, r11 = function */
+" push %rax\n push %rcx\n push %rdx\n push %r8\n push %r9\n push %r11\n push %r15\n push %r14\n push %r13\n push %r12\n push %rdi\n push %rsi\n push %rbp\n push %rbx\n sub $0x80,%rsp\n movups %xmm4,0x60(%rsp)\n movups %xmm5,0x70(%rsp)\n movups %xmm0,0x20(%rsp)\n movups %xmm1,0x30(%rsp)\n movups %xmm2,0x40(%rsp)\n movups %xmm3,0x50(%rsp)\n"
+" mov %r10,%rcx\n lea 0x80(%rsp),%rdx\n call w64_chk_enter\n movups 0x20(%rsp),%xmm0\n movups 0x30(%rsp),%xmm1\n movups 0x40(%rsp),%xmm2\n movups 0x50(%rsp),%xmm3\n movups 0x60(%rsp),%xmm4\n movups 0x70(%rsp),%xmm5\n add $0x80,%rsp\n pop %rbx\n pop %rbp\n pop %rsi\n pop %rdi\n pop %r12\n pop %r13\n pop %r14\n pop %r15\n pop %r11\n pop %r9\n pop %r8\n pop %rdx\n pop %rcx\n pop %rax\n pop %r10\n pop %r11\n ret\n"
+".globl w64_chk_out\nw64_chk_out:\n push %rax\n push %rax\n push %r15\n push %r14\n push %r13\n push %r12\n push %rdi\n push %rsi\n push %rbp\n push %rbx\n sub $0xb0,%rsp\n movups %xmm0,0x20(%rsp)\n movups %xmm1,0x30(%rsp)\n movups %xmm2,0x40(%rsp)\n movups %xmm3,0x50(%rsp)\n movups %xmm4,0x60(%rsp)\n movups %xmm5,0x70(%rsp)\n mov %rcx,0x80(%rsp)\n mov %rdx,0x88(%rsp)\n mov %r8,0x90(%rsp)\n mov %r9,0x98(%rsp)\n mov %r10,0xa0(%rsp)\n mov %r11,0xa8(%rsp)\n lea 0xb0(%rsp),%rcx\n call w64_chk_leave\n movups 0x20(%rsp),%xmm0\n movups 0x30(%rsp),%xmm1\n movups 0x40(%rsp),%xmm2\n movups 0x50(%rsp),%xmm3\n movups 0x60(%rsp),%xmm4\n movups 0x70(%rsp),%xmm5\n mov 0x80(%rsp),%rcx\n mov 0x88(%rsp),%rdx\n mov 0x90(%rsp),%r8\n mov 0x98(%rsp),%r9\n mov 0xa0(%rsp),%r10\n mov 0xa8(%rsp),%r11\n add $0xb0,%rsp\n pop %rbx\n pop %rbp\n pop %rsi\n pop %rdi\n pop %r12\n pop %r13\n pop %r14\n pop %r15\n mov %rax,8(%rsp)\n pop %rax\n ret\n");
 #endif
 extern uint8_t w64_chk_in[], w64_chk_out[];
 typedef struct { const char *n; uint64_t r[8], ret, sp; } chk; static __thread chk *g_ck; static __thread int g_ckn;
@@ -195,7 +234,11 @@ static void hooks(const w64_mod *m) {
     while (fgets(l, 64, f)) { uint64_t ad; int k; if (sscanf(l, "%llx %d", &ad, &k) != 2 || ad < m->base || ad >= m->base + m->size) continue; hook_at(m, ad, k); n++; }
     fclose(f); if (n) fprintf(stderr, "w64: %d functions hooked in %s\n", n, m->name); }
 /* only code is wrapped: some imports are variables (msvcrt _acmdln, _iob, _environ) and a trampoline there is garbage */
+#ifdef __linux__
+static int w64_in_text(void *f) { extern char __executable_start[]; uint64_t a = (uint64_t)__executable_start; return (uint64_t)f >= a && (uint64_t)f < a + 0x20000000ull; }
+#else
 static int w64_in_text(void *f) { static uint64_t a, e; if (!e) { unsigned long n; uint8_t *s = getsegmentdata((void *)&_mh_execute_header, "__TEXT", &n); a = (uint64_t)s; e = a + n; } return (uint64_t)f >= a && (uint64_t)f < e; }
+#endif
 /* COM methods (Direct3D, DXGI) are not imports: their tables are built later, so the call log wraps them here too */
 void *w64_trace_method(const char *iface, const char *m, void *f) { if (!g_calls || !f) return f; char *w; asprintf(&w, "%s!%s.%s", iface, iface, m); return traced(w, f); }
 const w64_mod *w64_mod_at(uint64_t);
@@ -333,7 +376,12 @@ static void *w64_module_(const char *name) {
     static char *missd[64]; static int missn; for (int i = 0; i < missn && i < 64; i++) if (missd[i] && !strcasecmp(missd[i], b)) return 0; /* programs ask for the same absent library thousands of times */
     for (int i = 0; i < g_nmods; i++) if (!strcasecmp(g_mods[i]->name, b)) return (void *)g_mods[i]->base;
     { const w64_mod *d = load_deferred(b); if (d) return (void *)d->base; }
+#ifdef __linux__
+    extern const w64_native __start_w64nat[], __stop_w64nat[];
+    const w64_native *r = __start_w64nat; unsigned long n = (uint8_t *)__stop_w64nat - (uint8_t *)__start_w64nat;
+#else
     unsigned long n; const w64_native *r = (void *)getsectiondata((void *)&_mh_execute_header, "__DATA", "w64nat", &n);
+#endif
     for (unsigned long i = 0; i < n / sizeof *r; i++) if (!strcasecmp(r[i].dll, b)) return (void *)r[i].dll;
     if (!strcasecmp(b, "combase.dll")) return (void *)"combase.dll";   /* C++/WinRT opens it by name for RoGetActivationFactory (see find_native) */
     if (!strcasecmp(b, "security.dll")) return (void *)"secur32.dll"; if (!strcasecmp(b, "shfolder.dll")) return (void *)"shell32.dll";

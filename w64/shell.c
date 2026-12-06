@@ -5,7 +5,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifndef __linux__
 #include <malloc/malloc.h>
+#endif
 int w64_hpath(const char *w, char *o, int n); int w64_wide(const uint16_t *, char *, int); void *w64_native_fn(const char *, const char *);
 static void err(uint32_t e) { *(uint32_t *)(w64_teb() + 0x68) = e; }
 #define H WINAPI64

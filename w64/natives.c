@@ -54,6 +54,25 @@ W64(KERNEL32, LoadLibraryW, void *, const uint16_t *n) { char b[1024]; int i = 0
 W64(KERNEL32, IsProcessorFeaturePresent, int, uint32_t f) { return f == 6 || f == 10 || f == 13 || f == 17; }   /* SSE, SSE2, SSE3, XSAVE */
 W64(KERNEL32, IsDBCSLeadByteEx, int, uint32_t cp, uint8_t c) { return 0; }
 W64(KERNEL32, GetCurrentProcess, void *, void) { return (void *)-1; }
+#ifdef __linux__
+#include <stdio.h>
+/* one query walks /proc/self/maps once (cached for the last address used) */
+W64(KERNEL32, VirtualQuery, uint64_t, const void *a, uint64_t *i, uint64_t n) {
+    if (n < 48) return 0; uint64_t ad = (uint64_t)a & ~0xfffull;
+    FILE *f = fopen("/proc/self/maps", "r"); if (!f) return 0; char b[300];
+    uint64_t q = 0, sz = 0, x = 0, w = 0; int found = 0;
+    while (fgets(b, 300, f)) {
+        uint64_t s0, e0; char p0[8] = "----";
+        if (sscanf(b, "%lx-%lx %4s", &s0, &e0, p0) != 3) continue;
+        if (ad >= s0 && ad < e0) { q = s0; sz = e0 - s0; x = (p0[2] == 'x'); w = (p0[1] == 'w'); found = 1; break; }
+        if (s0 > ad) break;
+    }
+    fclose(f);
+    if (!found || q > ad) { i[0] = ad; i[1] = 0; ((uint32_t *)i)[4] = 0; i[3] = 0x10000; ((uint32_t *)i)[8] = 0x10000; ((uint32_t *)i)[9] = 1; ((uint32_t *)i)[10] = 0; return 48; }
+    uint32_t pr = x ? (w ? 0x40 : 0x20) : w ? 4 : 2; const w64_mod *w64_mod_at(uint64_t); const w64_mod *m = w64_mod_at(ad);
+    uint8_t *tb = w64_teb(); if (tb) { uint64_t hi = *(uint64_t *)(tb + 8), lo = *(uint64_t *)(tb + 16); if (ad >= lo && ad < hi) { if (q < lo) q = lo; sz = hi - q; } }
+    i[0] = ad; i[1] = m ? m->base : q; ((uint32_t *)i)[4] = pr; i[3] = q + sz - ad; ((uint32_t *)i)[8] = 0x1000; ((uint32_t *)i)[9] = pr; ((uint32_t *)i)[10] = m ? 0x1000000 : 0x20000; return 48; }
+#else
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
 W64(KERNEL32, VirtualQuery, uint64_t, const void *a, uint64_t *i, uint64_t n) {
@@ -62,3 +81,4 @@ W64(KERNEL32, VirtualQuery, uint64_t, const void *a, uint64_t *i, uint64_t n) {
     uint32_t pr = b.protection & 4 ? (b.protection & 2 ? 0x40 : 0x20) : b.protection & 2 ? 4 : b.protection & 1 ? 2 : 1; const w64_mod *w64_mod_at(uint64_t); const w64_mod *m = w64_mod_at(ad);
     uint8_t *tb = w64_teb(); if (tb) { uint64_t hi = *(uint64_t *)(tb + 8), lo = *(uint64_t *)(tb + 16); if (ad >= lo && ad < hi) { if (q < lo) q = lo; sz = hi - q; } }
     i[0] = ad; i[1] = m ? m->base : q; ((uint32_t *)i)[4] = pr; i[3] = q + sz - ad; ((uint32_t *)i)[8] = 0x1000; ((uint32_t *)i)[9] = pr; ((uint32_t *)i)[10] = m ? 0x1000000 : 0x20000; return 48; }
+#endif

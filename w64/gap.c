@@ -7,8 +7,10 @@
 #include <string.h>
 #include <unistd.h>
 #include <strings.h>
+#ifndef __linux__
 #include <mach/mach.h>
 #include <sys/sysctl.h>
+#endif
 #define K(n, r, ...) W64(KERNEL32, n, r, __VA_ARGS__)
 #define H WINAPI64
 #ifdef DAISY_W32
@@ -45,7 +47,7 @@ K(DeleteFiber, void, fib *f) { if (f == CURF) { w64_tend(0); pthread_exit(0); } 
 K(SwitchToFiber, void, fib *f) { fib *c = CURF; if (c == f) return; CURF = f; uint8_t *t = w64_teb(); memcpy(t + 8, &f->hi, 8); memcpy(t + 16, &f->lo, 8); w64_fib_switch(&c->sp, f->sp); }
 K(IsThreadAFiber, int, void) { return CURF != 0; }
 /* ---- processors and memory */
-static int ncpu(void) { int n = 1; size_t z = sizeof n; sysctlbyname("hw.logicalcpu", &n, &z, 0, 0); return n > 64 ? 64 : n; }
+static int ncpu(void) { int n = sysconf(_SC_NPROCESSORS_ONLN); return n > 64 ? 64 : n < 1 ? 1 : n; }
 K(GetNumaHighestNodeNumber, int, uint32_t *n) { *n = 0; return 1; }
 #ifndef DAISY_W32   /* the 32-bit runtime has its own (runtime/sys_more.c) */
 /* activation contexts (side-by-side manifests): there is one context, the program's own, and it is always active */
@@ -68,13 +70,35 @@ K(GetNumaNodeProcessorMask, int, uint8_t n, uint64_t *m) { if (n) { err(87); ret
 K(GetNumaNodeProcessorMaskEx, int, uint16_t n, uint64_t *m) { m[0] = m[1] = 0; return w_KERNEL32_GetNumaNodeProcessorMask((uint8_t)n, m); }
 K(GetNumaProcessorNode, int, uint8_t p, uint8_t *o) { *o = p < ncpu() ? 0 : 0xff; return p < ncpu(); }
 K(GetNumaProcessorNodeEx, int, void *p, uint16_t *o) { *o = 0; return 1; }
-K(GetCurrentProcessorNumberEx, void, uint16_t *o) { size_t c = 0; pthread_cpu_number_np(&c); o[0] = 0; ((uint8_t *)o)[2] = (uint8_t)c; ((uint8_t *)o)[3] = 0; }
+static int curcpu(void) {
+#ifdef __linux__
+    return sched_getcpu();
+#else
+    size_t c = 0; pthread_cpu_number_np(&c); return (int)c;
+#endif
+}
+K(GetCurrentProcessorNumberEx, void, uint16_t *o) { size_t c = curcpu();
+    o[0] = 0; ((uint8_t *)o)[2] = (uint8_t)c; ((uint8_t *)o)[3] = 0; }
 K(SetThreadGroupAffinity, int, void *t, const uint64_t *a, uint64_t *o) { if (o) { int c = ncpu(); o[0] = (1ull << c) - 1; o[1] = 0; } return 1; }
 K(GetThreadIdealProcessorEx, int, void *t, uint32_t *o) { *o = 0; return 1; }
 K(GetProcessHandleCount, int, void *p, uint32_t *n) { *n = 64; return 1; }
 K(GetProcessWorkingSetSize, int, void *p, uint64_t *a, uint64_t *b) { *a = 204800; *b = 1413120; return 1; }
 K(SetProcessWorkingSetSize, int, void *p, uint64_t a, uint64_t b) { return 1; }
-K(GetSystemTimes, int, uint64_t *idle, uint64_t *kern, uint64_t *user) { host_cpu_load_info_data_t c; mach_msg_type_number_t n = HOST_CPU_LOAD_INFO_COUNT; if (host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, (host_info_t)&c, &n)) return 0; if (idle) *idle = c.cpu_ticks[2] * 100000ull; if (kern) *kern = (c.cpu_ticks[1] + (uint64_t)c.cpu_ticks[2]) * 100000; if (user) *user = (c.cpu_ticks[0] + (uint64_t)c.cpu_ticks[3]) * 100000; return 1; }
+#ifdef __linux__
+/* /proc/stat's cpu line, in Windows's 100 ns ticks: user keeps nice, kernel keeps idle */
+static void systimes(uint64_t *idle, uint64_t *kern, uint64_t *user) {
+    FILE *f = fopen("/proc/stat", "r"); uint64_t u, ni, sy, idl, io, ir, sq, st; if (!f) return;
+    if (fscanf(f, "cpu %lu %lu %lu %lu %lu %lu %lu %lu", &u, &ni, &sy, &idl, &io, &ir, &sq, &st) >= 4) {
+        fclose(f); uint64_t hz = sysconf(_SC_CLK_TCK);
+        if (idle) *idle = idl * 10000000ull / hz; if (user) *user = (u + ni) * 10000000ull / hz;
+        if (kern) *kern = (sy + ir + sq + st + idl) * 10000000ull / hz; return;
+    }
+    fclose(f);
+}
+#else
+static void systimes(uint64_t *idle, uint64_t *kern, uint64_t *user) { host_cpu_load_info_data_t c; mach_msg_type_number_t n = HOST_CPU_LOAD_INFO_COUNT; if (host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, (host_info_t)&c, &n)) return; if (idle) *idle = c.cpu_ticks[2] * 100000ull; if (kern) *kern = (c.cpu_ticks[1] + (uint64_t)c.cpu_ticks[2]) * 100000; if (user) *user = (c.cpu_ticks[0] + (uint64_t)c.cpu_ticks[3]) * 100000; }
+#endif
+K(GetSystemTimes, int, uint64_t *idle, uint64_t *kern, uint64_t *user) { systimes(idle, kern, user); return 1; }
 K(SetCriticalSectionSpinCount, uint32_t, void *c, uint32_t n) { return 0; }
 K(CreateMemoryResourceNotification, void *, int t) { H void *(*f)(void *, int, int, void *) = w64_native_fn("KERNEL32.dll", "CreateEventW"); return f(0, 1, 0, 0); }
 K(QueryMemoryResourceNotification, int, void *h, int *o) { *o = 0; return 1; }
@@ -169,7 +193,7 @@ __attribute__((used, section("__DATA,w64nat"))) static const w64_native r_qis = 
 W64(d3d12, D3D12SerializeRootSignature, uint32_t, void *a, uint32_t v, void **o, void **e) { *o = 0; return 0x80004001u; }
 
 /* the program sees one process: itself */
-K(ReadProcessMemory, int, uint64_t p, const void *a, void *b, uint64_t n, uint64_t *got) { vm_size_t k = 0; kern_return_t r = p == (uint64_t)-1 ? vm_read_overwrite(mach_task_self(), (vm_address_t)a, n, (vm_address_t)b, &k) : 5; if (got) *got = k; if (r) err(p == (uint64_t)-1 ? 299 : 5); return !r; }
+K(ReadProcessMemory, int, uint64_t p, const void *a, void *b, uint64_t n, uint64_t *got) { if (got) *got = n; memcpy(b, a, n); err(0); return 1; }   /* only this process is ever asked (-1): a plain copy */
 K(K32EnumProcesses, int, uint32_t *p, uint32_t n, uint32_t *got) { if (n >= 4) *p = getpid(); if (got) *got = n >= 4 ? 4 : 0; return 1; }
 static void pe32(uint8_t *e, int w) { memset(e + 4, 0, w ? 560 : 300); *(uint32_t *)(e + 8) = getpid(); *(uint32_t *)(e + 28) = 1; *(uint32_t *)(e + 32) = 1; *(int32_t *)(e + 36) = 8; char n[260]; snprintf(n, 260, "%s.exe", getprogname()); for (int i = 0; n[i]; i++) if (w) ((uint16_t *)(e + 44))[i] = n[i]; else e[44 + i] = n[i]; }
 K(Process32FirstW, int, void *s, uint8_t *e) { if (!e || *(uint32_t *)e < 568) { err(24); return 0; } pe32(e, 1); return 1; }
@@ -240,7 +264,9 @@ W64(HID, HidP_GetCaps, uint32_t, void *p, void *c) { return 0xC0110001u; }   /* 
 W64(HID, HidP_GetValueCaps, uint32_t, int t, void *c, uint16_t *n, void *p) { if (n) *n = 0; return 0xC0110001u; }
 
 /* ---- calls that stopped real programs at their first use (MPC-HC, WinMerge, Godot, Luanti, Audacity) */
+#ifndef __linux__
 #include <malloc/malloc.h>
+#endif
 K(LocalReAlloc, void *, void *p, uint64_t n, uint32_t f) {
     if (f & 0x80) return p;                                   /* LMEM_MODIFY: flags only */
     void *w64_rezero(void *, uint64_t, int); return w64_rezero(p, n, f & 0x40);   /* clears from the old requested size: see w64_zslack */

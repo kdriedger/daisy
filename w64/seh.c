@@ -167,6 +167,30 @@ __attribute__((noreturn)) void w64_unwind_ex(ctx_t *c0, uint64_t target, uint64_
 #ifndef __aarch64__   /* on arm64 the fault handler and these entry points are w64/a64glue.c's */
 /* Faults in Windows code become Windows exceptions on the faulting thread's own stack. */
 static struct sigaction g_old[32];
+#ifdef __linux__
+#include <ucontext.h>
+#define GREG(n) ((uint64_t)uc->uc_mcontext.gregs[n])
+static void on_signal(int s, siginfo_t *si, void *uc_) {
+    ucontext_t *uc = uc_;   /* greg indices (x86-64): 0 R8 1 R9 2 R10 3 R11 4 R12 5 R13 6 R14 7 R15 8 RDI 9 RSI 10 RBP 11 RBX 12 RDX 13 RAX 14 RCX 15 RSP */
+    uint64_t rip = GREG(16), rsp = GREG(15);
+    if (!w64_teb() || (!w64_mod_at(rip) && !w64_is_code(rip))) { signal(s, SIG_DFL); return; }
+    uint64_t sp = (rsp - 0x100 - 0x700) & ~15ull; ctx_t *c = (ctx_t *)sp; rec_t *r = (rec_t *)(sp + 0x500);
+    memset(c, 0, 0x700);
+    uint64_t v[16] = {GREG(13) /*rax*/, GREG(14) /*rcx*/, GREG(12) /*rdx*/, GREG(11) /*rbx*/, rsp, GREG(10) /*rbp*/, GREG(9) /*rsi*/, GREG(8) /*rdi*/, GREG(0), GREG(1), GREG(2), GREG(3), GREG(4), GREG(5), GREG(6), GREG(7)};
+    memcpy(c->b + 0x78, v, 128); RIP(c) = rip; *(uint32_t *)(c->b + 0x44) = (uint32_t)GREG(17) /*eflags*/; *(uint32_t *)(c->b + 0x30) = 0x10000f;
+    /* the signal's own fxsave area is the Windows FltSave, byte for byte */
+    if (uc->uc_mcontext.fpregs) memcpy(c->b + 0x100, (uint8_t *)uc->uc_mcontext.fpregs, 512);
+    memcpy(c->b + 0x34, (uint8_t *)uc->uc_mcontext.fpregs + 24, 4);   /* FXSAVE mxcsr sits at 24 */
+    r->addr = rip;
+    /* the kernel keeps the CPU's trap and error codes in the ucontext, exactly as macOS's __es did */
+    uint32_t err = (uint32_t)uc->uc_mcontext.gregs[REG_ERR], trap = (uint32_t)uc->uc_mcontext.gregs[REG_TRAPNO]; uint64_t faddr = (uint64_t)si->si_addr;
+    if (trap == 14 || trap == 13) { r->code = 0xc0000005; r->n = 2; r->info[0] = trap == 14 ? ((err & 16) ? 8 : ((err >> 1) & 1)) : 0; r->info[1] = trap == 14 ? faddr : ~0ull; }
+    else if (trap == 0) r->code = 0xc0000094; else if (trap == 3) { r->code = 0x80000003; r->addr--; RIP(c)--; }
+    else if (trap == 1) r->code = 0x80000004; else if (trap == 6) r->code = 0xc000001d; else r->code = 0xc000001d;
+    uc->uc_mcontext.gregs[REG_RDI] = (greg_t)c; uc->uc_mcontext.gregs[REG_RSI] = (greg_t)r; uc->uc_mcontext.gregs[REG_RSP] = (greg_t)sp;
+    uc->uc_mcontext.gregs[REG_RIP] = (greg_t)w64_fault_entry; uc->uc_mcontext.gregs[REG_EFL] &= ~(greg_t)0x500ull;
+}
+#else
 static void on_signal(int s, siginfo_t *si, void *uc_) {
     ucontext_t *uc = uc_; struct __darwin_x86_thread_state64 *t = &uc->uc_mcontext->__ss;
     if (!w64_teb() || (!w64_mod_at(t->__rip) && !w64_is_code(t->__rip))) { signal(s, SIG_DFL); return; }
@@ -182,6 +206,7 @@ static void on_signal(int s, siginfo_t *si, void *uc_) {
     else if (trap == 1) r->code = 0x80000004; else if (trap == 6) r->code = 0xc000001d; else r->code = 0xc000001d;
     t->__rdi = (uint64_t)c; t->__rsi = (uint64_t)r; t->__rsp = sp; t->__rip = (uint64_t)w64_fault_entry; t->__rflags &= ~0x500ull;
 }
+#endif
 void w64_seh_thread(void) { stack_t ss = {malloc(65536), 65536, 0}; sigaltstack(&ss, 0); }
 void w64_seh_init(void) {
     struct sigaction a = {0}; a.sa_sigaction = on_signal; a.sa_flags = SA_SIGINFO | SA_ONSTACK; sigemptyset(&a.sa_mask);

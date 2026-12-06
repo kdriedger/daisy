@@ -8,10 +8,10 @@ Any gs access in another form stops the build: it would silently read macOS's ow
 
   pe64.py inspect <pe>              what the program needs, and whether it can be built
   pe64.py build <pe> <prefix> <out> [--base N] [--no-gs]     writes <out>.s and <out>.flags   (--no-gs: test control)
+  [--elf]  Linux target: the parts become ELF sections the linker places with --section-start, and gs is left
+           alone (Linux keeps a free gs: the runtime sets it to the Windows TEB, so no rewrite is possible or needed)
 """
 import struct, sys, os
-from capstone import Cs, CS_ARCH_X86, CS_MODE_64
-from capstone.x86 import X86_OP_REG, X86_OP_MEM, X86_REG_GS, X86_REG_INVALID
 
 GSVER = 3
 class PE64:
@@ -61,6 +61,8 @@ class PE64:
     def gs_find(s):
         """Every gs: instruction. Listed functions (.pdata) are decoded and any form must be handled. Between them lie leaf
         functions but also data tables, so there only the exact encoding of mov reg, gs:[thread-block offset] counts."""
+        from capstone import Cs, CS_ARCH_X86, CS_MODE_64
+        from capstone.x86 import X86_OP_REG, X86_OP_MEM, X86_REG_GS, X86_REG_INVALID
         md = Cs(CS_ARCH_X86, CS_MODE_64); md.detail = True; md.skipdata = True
         lite = Cs(CS_ARCH_X86, CS_MODE_64); lite.skipdata = True
         good, bad = {}, {}; fs = s.functions(); infn = bytearray(len(s.img))
@@ -147,7 +149,7 @@ def thunk(reg, size, disp, at, slot, back):
     c += b'\xe9' + struct.pack('<i', back - (at + len(c) + 5))
     return bytes(c)
 
-def build(path, pfx, out, base=None, nogs=False, tables_ok=False, one_segment=False, late=False):
+def build(path, pfx, out, base=None, nogs=False, tables_ok=False, one_segment=False, late=False, elf=False):
     p = PE64(path)
     if not p.is64 or p.machine != 0x8664: raise SystemExit(f'{path}: not a 64-bit x86 program')
     base = base or p.base; delta = base - p.base; nrel = 0
@@ -165,22 +167,26 @@ def build(path, pfx, out, base=None, nogs=False, tables_ok=False, one_segment=Fa
                 if t == 10: struct.pack_into('<Q', p.img, a, struct.unpack_from('<Q', p.img, a)[0] + delta & 2**64 - 1); nrel += 1
                 elif t: raise SystemExit(f'{path}: relocation type {t}')
             r += sz
-    good, bad = p.gs_sites()
-    if bad and not nogs: raise SystemExit(f'{path}: {len(bad)} gs accesses not handled, e.g. ' + '; '.join(f'{a:#x} {t}' for a, t in list(bad.items())[:4]))
-    # functions with jump tables cannot be fully walked: dropping a refusal there is a judgement the person building makes
-    if getattr(p, 'tables', 0) and getattr(p, 'indirect', 0) and not tables_ok: raise SystemExit(f'{path}: {p.tables} gs-looking byte runs sit in functions with jump tables; check them, then pass --tables-ok')
-    if getattr(p, 'tables', 0): print(f'  note: {p.tables} gs-looking byte runs taken as jump-table data')
+    if elf:
+        good, bad = {}, 0   # Linux: gs keeps the Windows TEB, code runs as it is
+    else:
+        good, bad = p.gs_sites()
+        if bad and not nogs: raise SystemExit(f'{path}: {len(bad)} gs accesses not handled, e.g. ' + '; '.join(f'{a:#x} {t}' for a, t in list(bad.items())[:4]))
+        # functions with jump tables cannot be fully walked: dropping a refusal there is a judgement the person building makes
+        if getattr(p, 'tables', 0) and getattr(p, 'indirect', 0) and not tables_ok: raise SystemExit(f'{path}: {p.tables} gs-looking byte runs sit in functions with jump tables; check them, then pass --tables-ok')
+        if getattr(p, 'tables', 0): print(f'  note: {p.tables} gs-looking byte runs taken as jump-table data')
     tr = len(p.img); slot, code = tr, bytearray(16); cs = tr + 0x1000
     tc = bytearray()
-    for a, (sz, reg, w, disp) in sorted(good.items()):
-        if nogs: break
-        at = cs + len(tc); tc += thunk(reg, w, disp, at, slot, a + sz); tc += b'\xcc' * (-len(tc) % 16)
-        p.img[a:a+sz] = b'\xe9' + struct.pack('<i', at - (a + 5)) + b'\x90' * (sz - 5)
+    if not elf:
+        for a, (sz, reg, w, disp) in sorted(good.items()):
+            if nogs: break
+            at = cs + len(tc); tc += thunk(reg, w, disp, at, slot, a + sz); tc += b'\xcc' * (-len(tc) % 16)
+            p.img[a:a+sz] = b'\xe9' + struct.pack('<i', at - (a + 5)) + b'\x90' * (sz - 5)
     parts = [('h', 0, (p.hdr + 0xfff) & ~0xfff, 'rw')]
     for i, (nm, va, vs, rs, rp, ch) in enumerate(p.secs):
         parts.append((str(i), va, (vs + 0xfff) & ~0xfff, 'rx' if p.iscode(p.secs[i]) else 'rw'))
         if p.iscode(p.secs[i]) and ch & 0x80000000: raise SystemExit(f'{path}: section {nm} is both writable and executable (self-modifying or packed)')
-    parts += [('s', slot, 0x1000, 'rw'), ('t', cs, (max(len(tc), 1) + 0xfff) & ~0xfff, 'rx')]
+    parts += [('s', slot, 0x1000, 'rw')] + ([] if elf else [('t', cs, (max(len(tc), 1) + 0xfff) & ~0xfff, 'rx')])
     # neighbours with the same protection become one segment: the Mac linker allows 255 in a program
     parts.sort(key=lambda q: q[1]); merged = []
     for k, va, n, prot in parts:
@@ -199,6 +205,22 @@ def build(path, pfx, out, base=None, nogs=False, tables_ok=False, one_segment=Fa
     if any(c in out for c in '"\\\n\r'):
         raise SystemExit(f'output path has a character the assembler cannot quote: {out!r}')
     with open(out + '.s', 'w') as f:
+        if elf:
+            # each part is one ELF section the linker places exactly where the code expects it (out.flags has the
+            # --section-start lines). The module record's symbols have no underscore: ELF does not prefix them.
+            for k, va, n, prot in parts:
+                bin_ = f'{out}.{k}.bin'
+                d = full[va:va+n]; open(bin_, 'wb').write(d + b'\0' * (n - len(d)))
+                sec = f'.w64_{pfx}_{k}'
+                f.write(f'.section {sec},{chr(34)}{"ax" if "x" in prot else "aw"}{chr(34)}\n')
+                f.write(f'.p2align 12\n.globl {pfx}_{k}\n{pfx}_{k}:\n.incbin "{bin_}"\n')
+                flags += [f'-Wl,--section-start={sec}={base+va:#x}']
+            f.write('.section .rodata\n.p2align 3\n.globl %s_mod\n%s_mod:\n.quad %#x, %#x, %#x, %#x\n' % (pfx, pfx, base, p.size, p.entry, base + slot))
+            nm = os.path.basename(path).lower().encode('utf-8', 'surrogateescape') + b'\0'
+            f.write('.byte %s\n' % ', '.join(str(c) for c in nm))
+            open(out + '.flags', 'w').write('\n'.join(flags) + '\n')
+            print(f'{os.path.basename(path)}: base {base:#x}, {len(p.functions())} functions, {nrel} relocations, 0 gs sites rewritten (Linux: gs is the TEB)')
+            return
         if late:
             # kept as data and copied to its address at start (w64/loader.c map_late): no section of its own
             st = parts[0][1]; ln = parts[-1][1] + parts[-1][2] - st; bin_ = f'{out}.late.bin'
@@ -250,5 +272,5 @@ if __name__ == '__main__':
     a = sys.argv[1:]
     if a[:1] == ['inspect']: [inspect(x) for x in a[1:]]
     elif a[:1] == ['build']:
-        build(a[1], a[2], a[3], int(a[a.index('--base')+1], 0) if '--base' in a else None, '--no-gs' in a, '--tables-ok' in a)
+        build(a[1], a[2], a[3], int(a[a.index('--base')+1], 0) if '--base' in a else None, '--no-gs' in a, '--tables-ok' in a, elf='--elf' in a)
     else: raise SystemExit(__doc__)
