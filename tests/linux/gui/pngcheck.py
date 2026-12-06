@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Read one of the runtime's DAISY_SHOT PNGs with zlib alone and check its pixels.
+
+    pngcheck.py frame.png 200x120 solid:0,0,200,40,cc2020 count:0,0,200,40,ffffff,100
+
+Assertions, one per argument after the size:
+    solid:X0,Y0,X1,Y1,RRGGBB     every pixel in the half-open box is exactly that colour
+    count:X0,Y0,X1,Y1,RRGGBB,MIN at least MIN pixels in the box are that colour
+    diff:X0,Y0,X1,Y1,RRGGBB,MIN  at least MIN pixels in the box are NOT that colour
+    ink:X0,Y0,X1,Y1,RRGGBB,MIN   at least MIN pixels in the box differ from that colour by more
+                                 than 24 in some channel - antialiased glyph edges included
+The image must be 8-bit RGBA - what plat.c writes - and every chunk CRC must verify, so a
+truncated or malformed capture fails here rather than being read as blank.
+"""
+import struct, sys, zlib
+
+
+def read_png(path):
+    d = open(path, 'rb').read()
+    if d[:8] != b'\x89PNG\r\n\x1a\n':
+        raise SystemExit('FAIL  %s: not a PNG' % path)
+    pos, idat, W = 8, b'', None
+    while pos < len(d):
+        n = struct.unpack('>I', d[pos:pos + 4])[0]
+        tag = d[pos + 4:pos + 8]
+        data = d[pos + 8:pos + 8 + n]
+        crc = struct.unpack('>I', d[pos + 8 + n:pos + 12 + n])[0]
+        if zlib.crc32(tag + data) & 0xffffffff != crc:
+            raise SystemExit('FAIL  %s: %s chunk CRC is wrong' % (path, tag.decode()))
+        if tag == b'IHDR':
+            W, H, depth, ctype, comp, filt, inter = struct.unpack('>IIBBBBB', data)
+            if (depth, ctype) != (8, 6):
+                raise SystemExit('FAIL  %s: IHDR is %d-bit type %d, expected 8-bit RGBA' % (path, depth, ctype))
+        elif tag == b'IDAT':
+            idat += data
+        elif tag == b'IEND':
+            break
+        pos += 12 + n
+    if W is None:
+        raise SystemExit('FAIL  %s: no IHDR' % path)
+    raw = zlib.decompress(idat)
+    stride = W * 4 + 1
+    if len(raw) != stride * H:
+        raise SystemExit('FAIL  %s: %d bytes of scanlines, expected %d' % (path, len(raw), stride * H))
+    px = []
+    for y in range(H):
+        o = y * stride
+        if raw[o] != 0:
+            raise SystemExit('FAIL  %s: row %d uses filter %d, the runtime writes 0' % (path, y, raw[o]))
+        for x in range(W):
+            p = o + 1 + x * 4
+            px.append((raw[p], raw[p + 1], raw[p + 2], raw[p + 3]))
+    return W, H, px
+
+
+def arg_rgb(s):
+    v = int(s, 16)
+    return ((v >> 16) & 255, (v >> 8) & 255, v & 255)
+
+
+def main(argv):
+    path, size = argv[1], argv[2]
+    ew, eh = (int(v) for v in size.lower().split('x'))
+    W, H, px = read_png(path)
+    bad = 0
+    if (W, H) != (ew, eh):
+        print('FAIL  %s is %dx%d, expected %dx%d' % (path, W, H, ew, eh))
+        return 1
+    for spec in argv[3:]:
+        kind, rest = spec.split(':', 1)
+        f = rest.split(',')
+        x0, y0, x1, y1 = (int(v) for v in f[:4])
+        if x0 < 0 or y0 < 0 or x1 > W or y1 > H or x1 <= x0 or y1 <= y0:
+            print('FAIL  bad box in %s' % spec); bad += 1; continue
+        c = arg_rgb(f[4])
+        hits = sum(1 for y in range(y0, y1) for x in range(x0, x1) if px[y * W + x][:3] == c)
+        total = (x1 - x0) * (y1 - y0)
+        if kind == 'solid':
+            ok = hits == total
+            print('%s  %-42s %d/%d pixels are %02x%02x%02x' % ('ok  ' if ok else 'FAIL', spec, hits, total, *c))
+        elif kind == 'ink':
+            hits = sum(1 for y in range(y0, y1) for x in range(x0, x1)
+                       if max(abs(px[y * W + x][i] - c[i]) for i in range(3)) > 24)
+            ok = hits >= int(f[5])
+            print('%s  %-42s %d inked pixels (need %s)' % ('ok  ' if ok else 'FAIL', spec, hits, f[5]))
+        elif kind == 'count':
+            ok = hits >= int(f[5])
+            print('%s  %-42s %d pixels of %02x%02x%02x (need %s)' % ('ok  ' if ok else 'FAIL', spec, hits, *c, f[5]))
+        elif kind == 'diff':
+            ok = total - hits >= int(f[5])
+            print('%s  %-42s %d pixels differ from %02x%02x%02x (need %s)' % ('ok  ' if ok else 'FAIL', spec, total - hits, *c, f[5]))
+        else:
+            print('FAIL  unknown assertion %r' % kind); bad += 1; continue
+        bad += 0 if ok else 1
+    return 1 if bad else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))
