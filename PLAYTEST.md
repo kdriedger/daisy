@@ -1,0 +1,125 @@
+# PLAYTEST: the Win32 GUI ladder on a real desktop
+
+The machine-judged path is `bash tests/linux/gui/run.sh` (headless, e1-e5, all green). This page is
+for watching it happen: real windows, real keys, real sound. Everything below runs from the repo
+root, `cd ~/src/daisy-linux`.
+
+Nothing here needs Windows, Wine, an emulator or a cross-compiler. `tools/gui_build.sh` makes the
+PEs with clang + lld-link and no mingw headers; `tools/gui_run.sh` turns a PE into a native ELF and
+runs it; `tools/linux_run.sh` picks the console or GUI runtime by reading the PE's subsystem field.
+
+## Build the four test programs (once)
+
+```sh
+tools/gui_build.sh tests/linux/gui/e1_window.c build/win/e1.exe
+tools/gui_build.sh tests/linux/gui/e2_input.c  build/win/e2.exe
+tools/gui_build.sh tests/linux/gui/e3_audio.c  build/win/e3.exe
+tools/gui_build.sh tests/linux/gui/e4_pad.c    build/win/e4.exe
+```
+
+## e1 - a window that paints
+
+```sh
+tools/linux_run.sh --windowed build/win/e1.exe
+```
+
+A 200x120 window, three bands (red, green, blue) and the word "daisy" in the top-left. Close it and
+the program prints `e1 ok`. This one is verified on this laptop: opened on Wayland, painted twice,
+`WM_CLOSE`, exit 0.
+
+No display, or a different machine: `--offscreen --shot /tmp/e1.png` instead of `--windowed`, then
+
+```sh
+python3 -I tests/linux/gui/pngcheck.py /tmp/e1.png 200x120 solid:0,40,200,80,20b040
+```
+
+## e2 - keyboard and mouse
+
+```sh
+tools/linux_run.sh --windowed build/win/e2.exe
+```
+
+Click inside the window, type `a`, move the mouse, click the left button, then close. It prints what
+it saw for each (`key=1 char=1 move=1 down=1 up=1`) and `e2 ok` at the end. Scripted input
+(`--events`) is headless-only: with a real window SDL delivers the real devices, and the
+`DAISY_EVENTS` spec is not injected - so `--windowed --events ...` shows zeros. That is expected.
+
+## e3 - audio
+
+```sh
+tools/linux_run.sh --windowed build/win/e3.exe
+```
+
+One second of tone through the default playback device. Another device:
+
+```sh
+tools/linux_run.sh --windowed --audio-device hdmi    build/win/e3.exe
+tools/linux_run.sh --windowed --audio-device usb     build/win/e3.exe
+```
+
+The name is matched case-insensitively against SDL's playback device names; a name that matches
+nothing prints the list it had to choose from and falls back to the default. Verified here with
+`SDL_AUDIODRIVER=dummy`: `audio: device 15 "System audio playback device" matches "system audio"`.
+
+The `ok`/`FAIL` lines in a windowed run are not the verdict: those checks assume the deterministic
+clock of `SDL_AUDIODRIVER=disk`. For the judged version:
+
+```sh
+env SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=disk \
+    SDL_AUDIO_DISK_OUTPUT_FILE=$PWD/build/linux/gui/e3.raw \
+    tools/gui_run.sh build/win/e3.exe          # ends with the line "device takes N ch"
+python3 -I tests/linux/gui/pcmcheck.py build/linux/gui/e3.raw 2   # 2 = that N
+```
+
+## e4 - gamepad
+
+Needs an XInput-compatible pad plugged in (Xbox, DualSense, DualShock 4, 8BitDo in XInput mode):
+
+```sh
+tools/linux_run.sh --windowed build/win/e4.exe
+```
+
+Move the sticks and triggers and press buttons; it prints the Xbox mask and the 16-bit axes and ends
+with `e4 ok`. With no pad it correctly reports `ERROR_DEVICE_NOT_CONNECTED` for every slot. To watch
+the mapping without hardware, describe a pad in one string - the same lane the suite uses:
+
+```sh
+env SDL_VIDEODRIVER=offscreen DAISY_XINPUT_VIRTUAL=a,b,start,du,lb,guide,lx:32000,ly:-12000,rx:-32768,lt:32767,rt:16384 \
+    tools/gui_run.sh build/win/e4.exe
+```
+
+That prints `e4 lane: pad`, `e4 buttons 0x3511 leftx 32000 lefty 12000 rightx -32768 left trigger 255
+right trigger 128` and `e4 ok` - note `lefty 12000`: XInput counts up and the runtime flips it, so a
+pad pushed forward reads the way a Windows program expects.
+
+## e5 - a binary this repo did not build
+
+```sh
+tools/linux_run.sh tests/linux/gui/fixtures/e5_gdi_demo.exe
+```
+
+No `--windowed` needed: the file is a GUI-subsystem PE, so `linux_run.sh` routes it to the GUI
+runtime by itself. 240x160 window: three bands, a black framed rectangle, an orange ellipse, a
+magenta 3-pixel line and `e5 gdi demo` in the corner. It was compiled by zig 0.17.1 against
+mingw-w64's own `<windows.h>` and CRT - see `tests/linux/gui/fixtures/README.md` for the exact
+command and the sha256.
+
+Headless with a picture:
+
+```sh
+tools/linux_run.sh --offscreen --events "600:close" --shot /tmp/e5.png \
+    tests/linux/gui/fixtures/e5_gdi_demo.exe
+python3 -I tests/linux/gui/pngcheck.py /tmp/e5.png 240x160 solid:120,0,240,30,c81e28 \
+    count:20,93,220,98,ff00ff,300
+```
+
+## The whole ladder, judged
+
+```sh
+bash tests/linux/gui/run.sh            # e1 e2 e3 e4 e5
+bash tests/linux/gui/run.sh e5         # just one lane
+```
+
+Each lane builds its PE, runs it offscreen with `DAISY_EVENTS`/`DAISY_SHOT`, and judges the captured
+PNG (or the raw PCM) with `pngcheck.py`/`pcmcheck.py`. Exit 0 means every milestone passed; the log
+of each run is left in `build/linux/gui/`.
