@@ -581,11 +581,28 @@ uint64_t d9v_draw_prim(d9v_dev *d, int kind, uint32_t start, uint32_t count) {
 
 uint64_t d9v_draw_indexed(d9v_dev *d, int kind, int32_t basevert, uint32_t minindex, uint32_t numverts, uint32_t start, uint32_t count) {
     d9v_res *vb = d->stream[0], *ib = d->indices;
-    (void)minindex;
     if (!vb || !vb->data || !ib || !ib->data) { if (d9v_trace()) say("DrawIndexedPrimitive with no stream or index buffer"); return D3D_OK; }
-    if (basevert && d9v_trace()) say("DrawIndexedPrimitive: BaseVertexIndex %d is not applied yet", basevert);
-    return draw(d, kind, vb->data + d->stream_off[0], d->stream_stride[0], 0, 0,
-                ib->data + start * (ib->fmt == 102 ? 4 : 2), ib->fmt, 0, vtcs(kind, count), minindex + numverts);
+    /* BaseVertexIndex is a constant added to every index. The stream is staged from that vertex
+     * instead, so the indices keep the values the program wrote and the shift costs nothing per
+     * index. The staged window is clamped to the buffer: a program's index range is a claim, not a
+     * guarantee, and reading past the vertex buffer would be a crash rather than a wrong pixel. */
+    uint32_t stride = d->stream_stride[0];
+    if (!stride) {
+        uint32_t f = d->fvf ? d->fvf : decl_as_fvf(d->decl), s = 0; int c = 0, t = 0, r = 0;
+        if (f && fvf_layout(f, &s, &c, &t, &r)) stride = s;
+    }
+    uint8_t *base = vb->data + d->stream_off[0], *end = vb->data + vb->size;
+    if (basevert > 0 && stride) {
+        if (base + (size_t)basevert * stride <= end) base += (size_t)basevert * stride;
+        else base = end;
+    }
+    uint32_t nv = minindex + numverts;
+    if (stride && base + (size_t)nv * stride > end) nv = (uint32_t)((size_t)(end - base) / stride);
+    if (nv < minindex + numverts && d9v_trace())
+        say("DrawIndexedPrimitive: %u of %u vertices are inside the buffer; the rest would read past it",
+            nv, minindex + numverts);
+    return draw(d, kind, base, d->stream_stride[0], 0, 0,
+                ib->data + start * (ib->fmt == 102 ? 4 : 2), ib->fmt, 0, vtcs(kind, count), nv);
 }
 
 uint64_t d9v_draw_up(d9v_dev *d, int kind, uint32_t count, const void *verts, uint32_t stride) {
