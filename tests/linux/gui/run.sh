@@ -7,6 +7,9 @@
 # sound card are needed: the same code path a desktop takes, with the frame and the PCM captured
 # to files that pngcheck.py / pcmcheck.py judge instead of eyes and ears.
 set -u
+# no core dumps: a crashing fixture is a normal part of these tests and must not turn into a
+# crash notice on the desktop
+ulimit -c 0 2>/dev/null || true
 cd "$(dirname "$0")/../../.." || exit 1
 B=build/linux/gui; X=build/win; PY="python3 -I"
 mkdir -p $B $X

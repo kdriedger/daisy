@@ -18,6 +18,9 @@
 # Env kept as-is: SDL_VIDEODRIVER, SDL_AUDIODRIVER, SDL_AUDIO_DISK_OUTPUT_FILE, DAISY_* .
 #   W64_ROOT=dir   chdir there before the program starts (w64_prepare), like the Mac runner
 set -u
+# no core dumps: a crashing fixture is a normal part of these tests and must not turn into a
+# crash notice on the desktop
+ulimit -c 0 2>/dev/null || true
 cd "$(dirname "$0")/.." || exit 1
 
 mode=""; shot=""; events=""; adev=""; force=""
