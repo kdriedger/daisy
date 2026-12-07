@@ -309,6 +309,8 @@ static VkPipeline pipeline(d9v_dev *d, uint32_t fvf, VkPrimitiveTopology top, ui
 /* ---- the state a draw needs, pushed into the command buffer ------------------------------------ */
 
 static void set_viewport(d9v_dev *d) {
+    if (d9v_trace()) say("viewport %g %g %g %g, depth %g..%g (device %dx%d)", d->viewport[0], d->viewport[1],
+                         d->viewport[2], d->viewport[3], d->viewport[4], d->viewport[5], d->w, d->h);
     VkViewport v = {d->viewport[0], d->viewport[1], d->viewport[2], d->viewport[3], d->viewport[4], d->viewport[5]};
     vkCmdSetViewport(d->cmd, 0, 1, &v);
     VkRect2D s = {{d->scissor[0], d->scissor[1]},
@@ -323,6 +325,10 @@ static void push_wvp(d9v_dev *d, VkPipelineLayout pl) {
     float m[16], wvp[16];
     d9v_matmul(m, d->world, d->view);
     d9v_matmul(wvp, m, d->proj);
+    if (d9v_trace())
+        say("wvp   %g %g %g %g | %g %g %g %g | %g %g %g %g | %g %g %g %g",
+            wvp[0], wvp[1], wvp[2], wvp[3], wvp[4], wvp[5], wvp[6], wvp[7],
+            wvp[8], wvp[9], wvp[10], wvp[11], wvp[12], wvp[13], wvp[14], wvp[15]);
     vkCmdPushConstants(d->cmd, pl, VK_SHADER_STAGE_VERTEX_BIT, 0, 64, wvp);
 }
 
@@ -506,9 +512,27 @@ static uint64_t draw(d9v_dev *d, int kind, const void *verts, uint32_t stride, u
     VkDescriptorSet set = 0;
     if (has_tex && !(set = d9v_desc_new(d, 0, 0, d->tex))) return D3D_OK;
 
-    if (d9v_trace())
+    if (d9v_trace()) {
         say("draw: %u verts, %u indices, fvf %#x, stride %u, pipeline %d", nverts ? nverts : count, icount,
             (unsigned)fvf, stride, p ? 1 : 0);
+        /* The first few vertices as the vertex shader will see them, through the same product it
+         * makes: a fixed-function frame that lands somewhere it should not names its own cause here
+         * - a row-vector product taken the wrong way round shows up as a clip w near zero. */
+        const float *fv = verts;
+        float w0[16], wvp0[16];
+        d9v_matmul(w0, d->world, d->view);
+        d9v_matmul(wvp0, w0, d->proj);
+        uint32_t show = (nverts ? nverts : count);
+        if (show > 4) show = 4;
+        for (uint32_t i = 0; i < show; i++) {
+            const float *v0 = fv + (size_t)i * (stride / 4);
+            float cl[4];
+            for (int j = 0; j < 4; j++)
+                cl[j] = v0[0] * wvp0[j] + v0[1] * wvp0[4 + j] + v0[2] * wvp0[8 + j] + wvp0[12 + j];
+            say("  v%u raw %g %g %g | clip %g %g %g %g -> ndc %g %g", i, v0[0], v0[1], v0[2],
+                cl[0], cl[1], cl[2], cl[3], cl[3] ? cl[0] / cl[3] : 0.0f, cl[3] ? cl[1] / cl[3] : 0.0f);
+        }
+    }
     vkCmdBindPipeline(d->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
     push_wvp(d, pl);
     set_viewport(d);

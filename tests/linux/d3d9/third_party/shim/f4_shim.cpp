@@ -10,6 +10,7 @@
  */
 #include "d3d9.h"
 #include <emscripten.h>
+#include <cstdio>      /* the frame count the test greps for */
 #include <cstdlib>     /* getenv/atoi: the shim's own knobs, not the demo's */
 
 extern "C" void emscripten_set_main_loop(void (*fn)(void), int fps, int simulate_infinite_loop) {
@@ -22,6 +23,7 @@ extern "C" void emscripten_set_main_loop(void (*fn)(void), int fps, int simulate
         if (v > 0) n = v;
     }
     for (int i = 0; i < n; i++) fn();
+    printf("f4: ran %d frame(s)\n", n);
 }
 
 /* Hosting: a Windows program's entry is mainCRTStartup, which the CRT would have supplied. The demo

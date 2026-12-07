@@ -53,10 +53,14 @@ objs=()
 i=0
 for s in "${srcs[@]}"; do
   i=$((i + 1))
-  # clang picks C or C++ from the extension; a C++ file needs -fno-exceptions/-fno-rtti because this
-  # target has no C++ runtime to unwind through or to type-check against.
+  # clang picks C or C++ from the extension, and -std=c++17 is only legal on the C++ half: handed a
+  # .c file it is a hard error, so the dialect flags follow the extension too. A C++ file needs
+  # -fno-exceptions/-fno-rtti because this target has no C++ runtime to unwind through or to
+  # type-check against.
+  cxx=()
+  case "$s" in *.cpp | *.cc | *.cxx) cxx=(-std=c++17 -fno-exceptions -fno-rtti);; esac
   clang -target x86_64-pc-windows-msvc -fdeclspec -fms-extensions -O1 -ffreestanding -fno-stack-protector \
-        -fno-exceptions -fno-rtti -std=c++17 -Wno-unused-command-line-argument \
+        -Wno-unused-command-line-argument "${cxx[@]}" \
         -I tests/linux/gui -I tests/linux/d3d9 -I tests/linux/d3d9/third_party/shim \
         -c "$s" -o "$B/$name-$i.obj"
   objs+=("$B/$name-$i.obj")

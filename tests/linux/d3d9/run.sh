@@ -11,7 +11,7 @@ set -u
 cd "$(dirname "$0")/../../.." || exit 1
 B=build/linux/d3d9; X=build/win; PY="python3 -I"
 mkdir -p $B $X
-IMPL="f1 f2 f3"
+IMPL="f1 f2 f3 f4"
 want="${*:-$IMPL}"
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
@@ -31,7 +31,11 @@ fi
 # d3d_exe <name> <source> <seconds> [VAR=VALUE ...] -> prints the log, returns its exit code
 d3d_exe() {
     local n=$1 src=$2 secs=$3; shift 3
-    tools/gui_build.sh "$src" "$X/$n.exe" > "$B/$n.build" 2>&1 || { echo "FAIL  $n: build"; tail -12 "$B/$n.build"; return 90; }
+    # src may name more than one file: the f4 rung links a third party's C++ demo with the shim that
+    # stands in for the host it was written for, and a build that names one file silently misses the
+    # other half (the demo's entry point lives in the shim)
+    local -a srcs; read -r -a srcs <<< "$src"
+    tools/gui_build.sh "${srcs[@]}" "$X/$n.exe" > "$B/$n.build" 2>&1 || { echo "FAIL  $n: build"; tail -12 "$B/$n.build"; return 90; }
     rm -f "$B/$n.png"
     local rc
     env -u DISPLAY -u WAYLAND_DISPLAY SDL_VIDEODRIVER=offscreen DAISY_SHOT="$B/$n.png" "$@" \
@@ -144,6 +148,39 @@ if sel f3; then
             count:0,0,240,160,2040e0,10000 \
             && ok "f3 yaw 45: the second frame is the cube turned, wider than the first by the matrix" \
             || bad "f3 yaw 45: the frame did not change the way the transform says it must"
+    fi
+fi
+
+# ---- f4: a third party's own D3D9 program, built from source, drawn by the fixed-function path ----
+# The demo is not ours: it is a WebGL-era cube that talks to a device through SetTransform/SetFVF, a
+# managed vertex buffer, an index buffer and a 64x64 procedural checker, and the only code we supply
+# is the shim standing in for the browser host it was written for. So this frame is evidence for a
+# program nobody here wrote, which is what the rung is for.
+#
+# What the frame must be, at the one angle F4_FRAMES=1 reaches: a cube at x 235..559, y 138..482 of
+# 800x600 - the demo's own world rotation of 0.02, then its LookAtLH eye at (0,3,-5) and its 45-degree
+# perspective. Two checker colours are exact and both must be present in quantity, because that pair
+# is what a texture sampled through a sampler and modulated by the vertex colour looks like; a cube
+# that lost its transform fills the frame with one of them, and a frame that lost its texture is a
+# flat quad of neither. Everything outside the silhouette is Clear's navy, which is what pins the
+# transform: the cube in the wrong place is the failure this rung was opened for.
+if sel f4; then
+    echo "== f4 third-party demo"
+    out=$(d3d_exe f4 "tests/linux/d3d9/third_party/rotating-cube/main.cpp tests/linux/d3d9/third_party/shim/f4_shim.cpp" 180 F4_FRAMES=1); rc=$?
+    printf '%s\n' "$out" | tail -4
+    if [ $rc -ne 0 ]; then bad "f4: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -q 'Fallback to procedural texture'; then bad "f4: the demo did not report taking its own texture fallback"
+    elif ! printf '%s\n' "$out" | grep -qx 'f4: ran 1 frame(s)'; then bad "f4: the shim did not run the demo's frame loop once"
+    else
+        $PY tests/linux/gui/pngcheck.py "$B/f4.png" 800x600 \
+            solid:0,0,235,600,000040 \
+            solid:560,0,800,600,000040 \
+            solid:0,483,800,600,000040 \
+            sample:400,300,800020,0 \
+            count:235,138,560,483,800020,20000 \
+            count:235,138,560,483,8080a0,20000 \
+            && ok "f4: the demo's cube is where its own matrices put it, both checker colours present" \
+            || bad "f4: the frame is not the third party demo's cube at the place its matrices name"
     fi
 fi
 
