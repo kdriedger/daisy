@@ -85,6 +85,7 @@ static VkBlendFactor blend(uint32_t f) {
 
 #define D3DFVF_POSITION_MASK 0x00e
 #define D3DFVF_XYZ           0x002
+#define D3DFVF_XYZRHW        0x004
 #define D3DFVF_NORMAL        0x010
 #define D3DFVF_DIFFUSE       0x040
 #define D3DFVF_TEX1          0x100
@@ -95,14 +96,17 @@ static VkBlendFactor blend(uint32_t f) {
  * harder to notice than no triangle at all. The set is small on purpose - it is the number of
  * ff_xyz_* shader pairs in w64/linux/shaders, and a new layout means a new pair compiled by
  * tools/d9v_shaders.py, never a layout the runtime makes up at draw time. */
-static int fvf_layout(uint32_t fvf, uint32_t *stride, int *has_color, int *has_tex) {
-    if ((fvf & D3DFVF_POSITION_MASK) != D3DFVF_XYZ) return 0;
+static int fvf_layout(uint32_t fvf, uint32_t *stride, int *has_color, int *has_tex, int *rhw) {
+    uint32_t pos = fvf & D3DFVF_POSITION_MASK;
+    if (pos != D3DFVF_XYZ && pos != D3DFVF_XYZRHW) return 0;
     if (fvf & D3DFVF_NORMAL) return 0;
     uint32_t ntex = (fvf & D3DFVF_TEXCOUNT_MASK) >> 8;
     if (ntex > 1) return 0;
+    *rhw = pos == D3DFVF_XYZRHW;
+    if (*rhw && ntex != 1) return 0;    /* the one pre-transformed pair ff_xyzrhw_diffuse_tex1 */
     *has_color = (fvf & D3DFVF_DIFFUSE) != 0;
     *has_tex = ntex == 1;
-    *stride = 12 + (*has_color ? 4 : 0) + (*has_tex ? 8 : 0);
+    *stride = (*rhw ? 16 : 12) + (*has_color ? 4 : 0) + (*has_tex ? 8 : 0);
     return 1;
 }
 
@@ -171,7 +175,7 @@ int d9v_stage(d9v_dev *d, const void *p, VkDeviceSize n, VkBuffer *buf, VkDevice
 
 static VkPipelineLayout layout(d9v_dev *d) {
     if (d->playout) return d->playout;
-    VkPushConstantRange r = {VK_SHADER_STAGE_VERTEX_BIT, 0, 64};
+    VkPushConstantRange r = {VK_SHADER_STAGE_VERTEX_BIT, 0, 96};   /* wvp, then viewport, then depth range */
     VkDescriptorSetLayout dsl = d9v_desc_layout(d);       /* constants + samplers, for both kinds of draw */
     VkPipelineLayoutCreateInfo ci = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     ci.pushConstantRangeCount = 1; ci.pPushConstantRanges = &r;
@@ -266,11 +270,18 @@ static VkPipeline build_pipeline(d9v_dev *d, VkPrimitiveTopology top, uint32_t s
 /* the fixed-function program: one vertex layout, XYZ, an optional diffuse colour and an optional
  * texture coordinate (fvf_layout) */
 static VkPipeline make_pipeline(d9v_dev *d, VkPrimitiveTopology top, uint32_t stride, int has_color,
-                                int has_tex, uint64_t key) {
-    const uint32_t *vsc = has_tex ? d9v_spv_ff_xyz_diffuse_tex1_vert : d9v_spv_ff_xyz_diffuse_vert;
-    const uint32_t *fsc = has_tex ? d9v_spv_ff_xyz_diffuse_tex1_frag : d9v_spv_ff_xyz_diffuse_frag;
-    uint32_t vsn = has_tex ? sizeof d9v_spv_ff_xyz_diffuse_tex1_vert / 4 : sizeof d9v_spv_ff_xyz_diffuse_vert / 4;
-    uint32_t fsn = has_tex ? sizeof d9v_spv_ff_xyz_diffuse_tex1_frag / 4 : sizeof d9v_spv_ff_xyz_diffuse_frag / 4;
+                                int has_tex, int rhw, uint64_t key) {
+    const uint32_t *vsc, *fsc; uint32_t vsn, fsn;
+    if (rhw) {                                    /* pre-transformed: D3DFVF_XYZRHW vertices */
+        vsc = d9v_spv_ff_xyzrhw_diffuse_tex1_vert; fsc = d9v_spv_ff_xyzrhw_diffuse_tex1_frag;
+        vsn = sizeof d9v_spv_ff_xyzrhw_diffuse_tex1_vert / 4;
+        fsn = sizeof d9v_spv_ff_xyzrhw_diffuse_tex1_frag / 4;
+    } else {
+        vsc = has_tex ? d9v_spv_ff_xyz_diffuse_tex1_vert : d9v_spv_ff_xyz_diffuse_vert;
+        fsc = has_tex ? d9v_spv_ff_xyz_diffuse_tex1_frag : d9v_spv_ff_xyz_diffuse_frag;
+        vsn = has_tex ? sizeof d9v_spv_ff_xyz_diffuse_tex1_vert / 4 : sizeof d9v_spv_ff_xyz_diffuse_vert / 4;
+        fsn = has_tex ? sizeof d9v_spv_ff_xyz_diffuse_tex1_frag / 4 : sizeof d9v_spv_ff_xyz_diffuse_frag / 4;
+    }
     VkShaderModule vs = shader(vsc, vsn);
     VkShaderModule fs = shader(fsc, fsn);
     if (!vs || !fs) {
@@ -279,23 +290,25 @@ static VkPipeline make_pipeline(d9v_dev *d, VkPrimitiveTopology top, uint32_t st
         return 0;
     }
     /* the offsets are fvf_layout's stride: position, then the dword colour, then the two floats of
-     * the texture coordinate - the layout D3D's FVF packs and the one the demo's struct declares */
+     * the texture coordinate - the layout D3D's FVF packs and the one the demo's struct declares.
+     * XYZRHW's position is four floats, so colour and texture move up by one. */
+    uint32_t coff = rhw ? 16 : 12, toff = rhw ? 20 : 16;
     VkVertexInputAttributeDescription at[3] = {
-        {0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0},
-        {1, 0, VK_FORMAT_B8G8R8A8_UNORM, 12},
-        {2, 0, VK_FORMAT_R32G32_SFLOAT, 16},
+        {0, 0, rhw ? VK_FORMAT_R32G32B32A32_SFLOAT : VK_FORMAT_R32G32B32_SFLOAT, 0},
+        {1, 0, VK_FORMAT_B8G8R8A8_UNORM, coff},
+        {2, 0, VK_FORMAT_R32G32_SFLOAT, toff},
     };
     return build_pipeline(d, top, stride, at, (uint32_t)(1 + (has_color ? 1 : 0) + (has_tex ? 1 : 0)), vs, fs, key);
 }
 
 static VkPipeline pipeline(d9v_dev *d, uint32_t fvf, VkPrimitiveTopology top, uint32_t stride, int has_color,
-                           int has_tex) {
+                           int has_tex, int rhw) {
     uint64_t key = fvf | ((uint64_t)top << 20) | ((uint64_t)d->rs[22] << 32) | ((uint64_t)(d->rs[7] & 1) << 36)
                  | ((uint64_t)(d->rs[14] ? 1 : 0) << 37) | ((uint64_t)d->rs[23] << 40) | ((uint64_t)(d->rs[27] & 1) << 44)
                  | ((uint64_t)d->rs[19] << 45) | ((uint64_t)d->rs[20] << 49) | ((uint64_t)(d->rs[168] & 0xf) << 53)
                  | ((uint64_t)(d->depv ? 1 : 0) << 57) | ((uint64_t)(d->dfmt & 0xff) << 58);
     for (int i = 0; i < d->npipes; i++) if (d->pipes[i].key == key) return d->pipes[i].p;
-    VkPipeline p = make_pipeline(d, top, stride, has_color, has_tex, key);
+    VkPipeline p = make_pipeline(d, top, stride, has_color, has_tex, rhw, key);
     if (!p) return 0;
     struct d9v_pipe *np = realloc(d->pipes, (size_t)(d->npipes + 1) * sizeof *np);
     if (!np) return p;
@@ -330,6 +343,14 @@ static void push_wvp(d9v_dev *d, VkPipelineLayout pl) {
             wvp[0], wvp[1], wvp[2], wvp[3], wvp[4], wvp[5], wvp[6], wvp[7],
             wvp[8], wvp[9], wvp[10], wvp[11], wvp[12], wvp[13], wvp[14], wvp[15]);
     vkCmdPushConstants(d->cmd, pl, VK_SHADER_STAGE_VERTEX_BIT, 0, 64, wvp);
+}
+
+/* The viewport and depth range for a pre-transformed (D3DFVF_XYZRHW) draw: those vertices are already
+ * in screen space, so the vertex shader needs the mapping the fixed function would have applied. */
+static void push_viewport(d9v_dev *d, VkPipelineLayout pl) {
+    float v[8] = {d->viewport[0], d->viewport[1], d->viewport[2], d->viewport[3],
+                  d->viewport[4], d->viewport[5], 0.0f, 0.0f};
+    vkCmdPushConstants(d->cmd, pl, VK_SHADER_STAGE_VERTEX_BIT, 64, sizeof v, v);
 }
 
 /* ---- a draw with the program's own shaders ----------------------------------------------------- */
@@ -482,8 +503,8 @@ static uint64_t draw(d9v_dev *d, int kind, const void *verts, uint32_t stride, u
         return draw_shaded(d, kind, verts, stride, first, count, idx, idxfmt, start, icount, nverts);
     uint32_t fvf = d->fvf ? d->fvf : decl_as_fvf(d->decl);
     uint32_t lstride = 0;
-    int has_color = 0, has_tex = 0;
-    if (!fvf || !fvf_layout(fvf, &lstride, &has_color, &has_tex)) {
+    int has_color = 0, has_tex = 0, rhw = 0;
+    if (!fvf || !fvf_layout(fvf, &lstride, &has_color, &has_tex, &rhw)) {
         if (d9v_trace()) say("no fixed-function layout for FVF %#x: nothing drawn", (unsigned)fvf);
         return D3D_OK;
     }
@@ -493,7 +514,7 @@ static uint64_t draw(d9v_dev *d, int kind, const void *verts, uint32_t stride, u
 
     d9v_scope_open(d);
     VkPipelineLayout pl = layout(d);
-    VkPipeline p = pipeline(d, fvf, topo(kind), lstride, has_color, has_tex);
+    VkPipeline p = pipeline(d, fvf, topo(kind), lstride, has_color, has_tex, rhw);
     if (!p) return D3D_OK;
 
     VkDeviceSize vn = (VkDeviceSize)(nverts ? nverts : count) * stride;
@@ -515,6 +536,9 @@ static uint64_t draw(d9v_dev *d, int kind, const void *verts, uint32_t stride, u
     if (d9v_trace()) {
         say("draw: %u verts, %u indices, fvf %#x, stride %u, pipeline %d", nverts ? nverts : count, icount,
             (unsigned)fvf, stride, p ? 1 : 0);
+        if (rhw)
+            say("  pre-transformed: viewport %g %g %g %g, depth %g..%g", d->viewport[0], d->viewport[1],
+                d->viewport[2], d->viewport[3], d->viewport[4], d->viewport[5]);
         /* The first few vertices as the vertex shader will see them, through the same product it
          * makes: a fixed-function frame that lands somewhere it should not names its own cause here
          * - a row-vector product taken the wrong way round shows up as a clip w near zero. */
@@ -524,7 +548,7 @@ static uint64_t draw(d9v_dev *d, int kind, const void *verts, uint32_t stride, u
         d9v_matmul(wvp0, w0, d->proj);
         uint32_t show = (nverts ? nverts : count);
         if (show > 4) show = 4;
-        for (uint32_t i = 0; i < show; i++) {
+        for (uint32_t i = 0; i < show && !rhw; i++) {
             const float *v0 = fv + (size_t)i * (stride / 4);
             float cl[4];
             for (int j = 0; j < 4; j++)
@@ -535,6 +559,7 @@ static uint64_t draw(d9v_dev *d, int kind, const void *verts, uint32_t stride, u
     }
     vkCmdBindPipeline(d->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
     push_wvp(d, pl);
+    if (rhw) push_viewport(d, pl);
     set_viewport(d);
     if (set) vkCmdBindDescriptorSets(d->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pl, 0, 1, &set, 0, 0);
     vkCmdBindVertexBuffers(d->cmd, 0, 1, &vbuf, &voff);
