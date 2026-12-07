@@ -15,7 +15,8 @@ VkFormat d9v_vkfmt(uint32_t f) {
     case 26: return VK_FORMAT_B4G4R4A4_UNORM_PACK16;               /* A4R4G4B4 */
     case 23: return VK_FORMAT_R5G6B5_UNORM_PACK16;
     case 24: case 25: return VK_FORMAT_A1R5G5B5_UNORM_PACK16;
-    case 28: case 32: return VK_FORMAT_R8_UNORM;                   /* A8 */
+    case 28: return VK_FORMAT_R8_UNORM;                            /* A8: one byte, the alpha */
+    case 32: return VK_FORMAT_R8G8B8A8_UNORM;                      /* A8B8G8R8: bytes in R,G,B,A order */
     case 50: return VK_FORMAT_R8_UNORM;                            /* L8 */
     case 51: return VK_FORMAT_R8G8_UNORM;                          /* A8L8 */
     case 75: return VK_FORMAT_D24_UNORM_S8_UINT;
