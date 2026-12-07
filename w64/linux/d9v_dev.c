@@ -44,11 +44,25 @@ static void frame_open(d9v_dev *d) {
     b.subresourceRange = (VkImageSubresourceRange){VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     b.srcAccessMask = 0; b.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
     vkCmdPipelineBarrier(d->cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, 0, 0, 0, 1, &b);
+    if (d->depv) {
+        /* the depth buffer has the same first-use problem and one more: nothing else ever moves it,
+           so without this barrier every frame renders against an image in an undefined layout */
+        VkImageMemoryBarrier db = b;
+        db.image = d->dep;
+        db.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
+        db.oldLayout = d->open_once ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED;
+        db.newLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        db.dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
+        vkCmdPipelineBarrier(d->cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, 0, 0, 0, 1, &db);
+    }
     d->open_once = 1;
     d->open = 1;
+    /* the previous frame was submitted and waited on before its command buffer was freed, so the
+       upload arenas it read from are free to be written again */
+    for (int i = 0; i < d->narena; i++) d->arena[i].used = 0;
 }
 
-static void scope_open(d9v_dev *d) {
+void d9v_scope_open(d9v_dev *d) {
     if (d->scope) return;
     frame_open(d);
     VkRenderingAttachmentInfo ca = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
@@ -68,7 +82,7 @@ static void scope_open(d9v_dev *d) {
     d->scope = 1;
 }
 
-static void scope_close(d9v_dev *d) {
+void d9v_scope_close(d9v_dev *d) {
     if (!d->scope) return;
     vkCmdEndRendering(d->cmd);
     d->scope = 0;
@@ -78,7 +92,7 @@ void d9v_dev_resize(d9v_dev *d, int w, int h) {
     if (w <= 0) w = 1;
     if (h <= 0) h = 1;
     if (w == d->w && h == d->h && d->img) return;
-    if (d->open) { scope_close(d); vkEndCommandBuffer(d->cmd); vkFreeCommandBuffers(g_vk.dev, g_vk.pool, 1, &d->cmd); d->open = 0; }
+    if (d->open) { d9v_scope_close(d); vkEndCommandBuffer(d->cmd); vkFreeCommandBuffers(g_vk.dev, g_vk.pool, 1, &d->cmd); d->open = 0; }
     d9v_free_image(&d->img, &d->imgv, &d->imgm);
     d9v_free_image(&d->dep, &d->depv, &d->depm);
     d->w = w; d->h = h;
@@ -118,14 +132,14 @@ int d9v_dev_create(d9v_dev *d, const void *pp, uint64_t hwnd) {
     d->rs[14] = 1;   /* D3DRS_ZWRITEENABLE */
     d->rs[22] = 3;   /* D3DRS_CULLMODE = D3DCULL_CCW */
     d->rs[137] = 0;  /* D3DRS_LIGHTING */
-    d->rs[27] = 1;   /* D3DRS_ALPHABLENDENABLE = FALSE */
+    d->rs[27] = 0;   /* D3DRS_ALPHABLENDENABLE = FALSE */
     d->rs[19] = 2;   /* D3DRS_SRCBLEND = ONE */
     d->rs[20] = 1;   /* D3DRS_DESTBLEND = ZERO */
     d->rs[23] = 4;   /* D3DRS_ZFUNC = LESSEQUAL */
-    d->rs[24] = 2;   /* D3DRS_ALPHAREF */
+    d->rs[24] = 0;   /* D3DRS_ALPHAREF */
     d->rs[25] = 8;   /* D3DRS_ALPHAFUNC = ALWAYS */
     d->rs[168] = 0xF; /* D3DRS_COLORWRITEENABLE = all four channels */
-    d->rs[174] = 1;   /* D3DRS_SCISSORTESTENABLE */
+    d->rs[174] = 0;  /* D3DRS_SCISSORTESTENABLE = FALSE */
     for (int i = 0; i < 8; i++) {
         /* stage 0 blends the texture with the vertex colour; stages 1..7 are off (DISABLE) */
         d->tss[i][1] = i == 0 ? 4 : 1;   /* D3DTSS_COLOROP: MODULATE, then DISABLE */
@@ -155,7 +169,7 @@ void d9v_frame_begin(d9v_dev *d) { frame_open(d); }
 
 void d9v_clear(d9v_dev *d, uint32_t flags, const int32_t *rect, uint32_t color, float z, uint32_t stencil) {
     if (!d->img) return;
-    scope_open(d);
+    d9v_scope_open(d);
     int32_t r[4] = {0, 0, d->w, d->h};
     if (rect) memcpy(r, rect, sizeof r);
     /* D3D's clear rect is inclusive; Vulkan's is exclusive-in-width/height */
@@ -186,7 +200,7 @@ void d9v_clear(d9v_dev *d, uint32_t flags, const int32_t *rect, uint32_t color, 
 void d9v_present(d9v_dev *d) {
     if (!d->img) return;
     frame_open(d);
-    scope_close(d);
+    d9v_scope_close(d);
     VkImageMemoryBarrier b = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
     b.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     b.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;

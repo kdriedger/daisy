@@ -11,7 +11,7 @@ set -u
 cd "$(dirname "$0")/../../.." || exit 1
 B=build/linux/d3d9; X=build/win; PY="python3 -I"
 mkdir -p $B $X
-IMPL="f1"
+IMPL="f1 f2"
 want="${*:-$IMPL}"
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
@@ -23,6 +23,10 @@ for m in $want; do case " $IMPL " in *" $m "*) ;; *) bad "$m: no such milestone 
 # stale one is a slot that quietly means something else, so it is checked before anything runs
 $PY tools/gen_d3d9_h.py --check > /dev/null || { bad "tests/linux/d3d9/d3d9.h is stale: run python3 -I tools/gen_d3d9_h.py"; exit 1; }
 $PY tools/gen_d9v_vtbl.py --check > /dev/null || { bad "w64/linux/d9v_vtbl.inc is stale: run python3 -I tools/gen_d9v_vtbl.py"; exit 1; }
+# and the fixed-function shaders are compiled ahead of time: the device only ever loads the blobs
+if command -v glslangValidator > /dev/null; then
+    $PY tools/d9v_shaders.py --check > /dev/null || { bad "w64/linux/d9v_spv.inc is stale: run python3 -I tools/d9v_shaders.py"; exit 1; }
+fi
 
 # d3d_exe <name> <source> <seconds> [VAR=VALUE ...] -> prints the log, returns its exit code
 d3d_exe() {
@@ -49,6 +53,29 @@ if sel f1; then
             solid:0,0,240,160,2060c0 \
             && ok "f1: Clear reached the window through a Vulkan image and a readback" \
             || bad "f1: the captured frame is not the colour Clear set"
+    fi
+fi
+
+# ---- f2: the triangle, through all three ways a program hands over vertices ---------------------
+if sel f2; then
+    echo "== f2 triangle"
+    out=$(d3d_exe f2 tests/linux/d3d9/f2_triangle.c 180); rc=$?
+    printf '%s\n' "$out" | tail -4
+    if [ $rc -ne 0 ]; then bad "f2: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'f2 ok'; then bad "f2: the program did not report ok"
+    elif ! printf '%s\n' "$out" | grep -q 'f2 device 240x160'; then bad "f2: device size"
+    else
+        $PY tests/linux/gui/pngcheck.py "$B/f2.png" 240x160 \
+            solid:4,4,116,44,c81e28 \
+            solid:124,4,236,44,1e9e4a \
+            sample:119,20,c81e28,0 \
+            sample:120,20,1e9e4a,0 \
+            sample:12,50,c81e28,30 \
+            sample:228,50,1e9e4a,30 \
+            sample:120,94,2050c8,30 \
+            solid:4,102,236,156,2050c8 \
+            && ok "f2: 4 fills landed - UP, a locked vertex buffer, a gradient, and a locked index buffer" \
+            || bad "f2: the captured frame does not have the bands the four draws put there"
     fi
 fi
 

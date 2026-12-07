@@ -176,12 +176,37 @@ The lane prints `ok f1: Clear reached the window through a Vulkan image and a re
 The device wants Vulkan 1.3 (dynamic rendering); on a machine without one it says so and
 `Direct3DCreate9` returns null rather than pretending.
 
+## f2 - the triangle
+
+The second rung: geometry through every path a D3D9 program has for handing vertices to a device.
+`tests/linux/d3d9/f2_triangle.c` fills three bands on a 240x160 device - a red left half and a green
+right half along the top, a red-green-blue gradient triangle in the middle, a blue bottom band - and
+each band arrives by a different route: `DrawPrimitiveUP` from the stack, a vertex buffer that is
+`Lock`ed, written, `Unlock`ed and bound as a stream source, and an index buffer bound with
+`SetIndices` for `DrawIndexedPrimitive`.
+
+```sh
+tools/gui_build.sh tests/linux/d3d9/f2_triangle.c build/win/f2.exe
+tools/gui_run.sh --windowed build/win/f2.exe
+bash tests/linux/d3d9/run.sh f2
+```
+
+The top band is the useful part: its two draws meet at x=120 and the check reads the pixel either
+side of the seam with zero tolerance, so a device that put either fill in the wrong place, at the
+wrong scale, or not at all cannot pass by having the other one right. The gradient's corners are read
+with `sample:X,Y,RRGGBB,TOL`, which allows a tolerance on one interpolated pixel - the value there is
+the rasteriser's barycentric arithmetic, not a colour the program chose.
+
+Under the trace, each draw prints its vertex and index counts and its FVF, which is how the worst bug
+of this rung was found: four draws, one staging buffer, and every one of them reading the last upload
+because the command buffer is only executed at `Present`.
+
 ## The whole ladder, judged
 
 ```sh
 bash tests/linux/gui/run.sh            # e1 e2 e3 e4 e5 e6
 bash tests/linux/gui/run.sh e6         # just one lane
-bash tests/linux/d3d9/run.sh           # f1, and every rung phase 5 has
+bash tests/linux/d3d9/run.sh           # f1, f2, and every rung phase 5 has
 ```
 
 Each lane builds its PE, runs it offscreen with `DAISY_EVENTS`/`DAISY_SHOT`, and judges the captured

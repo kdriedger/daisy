@@ -103,7 +103,25 @@ typedef struct d9v_dev {
     d9v_res *decl, *vs, *ps;
     uint32_t fvf;
     uint32_t vp[6];                                   /* viewport as the program set it */
+    struct d9v_arena *arena; int narena;              /* staging: every upload this frame, appended */
+    VkPipelineLayout playout;
+    struct d9v_pipe *pipes; int npipes;
 } d9v_dev;
+
+/* Upload memory for one frame. The command buffer is not executed until Present, so a draw that
+ * reused one buffer would have every vertex read the last copy written into it: each draw takes its
+ * own slice of an arena instead, and the slices are only rewound once the frame has been submitted
+ * and waited on. A frame that fills an arena starts another one, which keeps commands already
+ * recorded pointing at memory that stays alive. */
+typedef struct d9v_arena {
+    VkBuffer buf; VkDeviceMemory mem; void *map; VkDeviceSize cap, used;
+} d9v_arena;
+
+/* one rendered pipeline: the fixed-function program for a FVF and the state that changes its shape */
+struct d9v_pipe {
+    uint64_t key;
+    VkPipeline p;
+};
 
 typedef struct d9v_surf {                             /* an IDirect3DSurface9 */
     d9v_obj hdr;
@@ -164,12 +182,19 @@ const float *d9v_get_transform(d9v_dev *d, uint32_t t);
 void d9v_set_texture(d9v_dev *d, uint32_t stage, uintptr_t tex);
 uint64_t d9v_get_texture(d9v_dev *d, uint32_t stage);
 uint64_t d9v_set_stream(d9v_dev *d, uint32_t n, uintptr_t vb, uint32_t off, uint32_t stride);
+uint64_t d9v_vb_new(d9v_dev *d, const uint64_t *a);
+uint64_t d9v_ib_new(d9v_dev *d, const uint64_t *a);
+uint64_t d9v_decl_new(d9v_dev *d, const uint64_t *a);
+uint64_t d9v_buf_call(void *self, uint32_t idx, const uint64_t *a);
+uint64_t d9v_decl_call(void *self, uint32_t idx, const uint64_t *a);
 uint64_t d9v_set_indices(d9v_dev *d, uintptr_t ib);
 uint64_t d9v_create_texture(d9v_dev *d, const uint64_t *a);
 uint64_t d9v_create_buffer(d9v_dev *d, int ib, const uint64_t *a);
 uint64_t d9v_res_lock(d9v_res *r, uint32_t off, uint32_t size, uint32_t flags, uint64_t *pp);
 
 /* d9v_draw.c */
+void d9v_scope_open(d9v_dev *d);
+void d9v_scope_close(d9v_dev *d);
 uint64_t d9v_draw_prim(d9v_dev *d, int kind, uint32_t start, uint32_t count);
 uint64_t d9v_draw_indexed(d9v_dev *d, int kind, int32_t basevert, uint32_t minindex, uint32_t numverts, uint32_t start, uint32_t count);
 uint64_t d9v_draw_up(d9v_dev *d, int kind, uint32_t count, const void *verts, uint32_t stride);

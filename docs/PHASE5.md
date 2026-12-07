@@ -47,7 +47,7 @@ f1 needs no shader at all: it calls `Clear` twice and `Present`s each frame.
 | rung | what it proves | judged by |
 |---|---|---|
 | **f1** | the object model and present path: `Direct3DCreate9`, `CreateDevice`, `Clear`, `Present` twice | exit 0, `f1 ok`, `f1 client 240 x 160`, PNG solid `2060c0` |
-| f2 | geometry: `DrawPrimitive`/`DrawIndexedPrimitiveUP`, vertex/index buffers, FVF and vertex declarations, the triangle | PNG geometry checks |
+| **f2** | geometry: `DrawPrimitiveUP`, `DrawPrimitive` from a locked vertex buffer, `DrawIndexedPrimitive` from a locked index buffer, FVF, the triangle | exit 0, `f2 ok`, four fills at four exact places, one interpolated colour |
 | f3 | shaders: SM2/SM3 recorded by a learn run, SPIR-V at build time, a textured spinning cube | PNG pixels at known frames |
 | f4 | a small real third-party D3D9 demo, end to end, nothing stubbed that its frame needs | its own screen, read back |
 
@@ -74,6 +74,55 @@ never transitions out of the first clear fails the pixel check rather than passi
 The struct layout is asserted by the fixture, not trusted: `sizeof(D3DPRESENT_PARAMETERS) == 64`,
 `hwnd` at 32, `AutoDepthStencilFormat` at 44, and the `Clear` slot 8 bytes wide - a mismatch there
 would corrupt memory before any pixel was written.
+
+## f2: green
+
+```
+== f2 triangle
+f2 drew 4 fills, 2 through UP, 1 locked VB, 1 locked index buffer
+f2 ok
+shot build/linux/d3d9/f2.png 240x160 (last frame)
+ok    solid:4,4,116,44,c81e28                    4480/4480 pixels are c81e28
+ok    solid:124,4,236,44,1e9e4a                  4480/4480 pixels are 1e9e4a
+ok    sample:119,20,c81e28,0                     is c81e28, c81e28 off by 0 (tolerance 0)
+ok    sample:120,20,1e9e4a,0                     is 1e9e4a, 1e9e4a off by 0 (tolerance 0)
+ok    sample:12,50,c81e28,30                     is c81e28, bb2431 off by 13 (tolerance 30)
+ok    sample:228,50,1e9e4a,30                    is 1e9e4a, 229750 off by 7 (tolerance 30)
+ok    sample:120,94,2050c8,30                    is 2050c8, 2251c4 off by 4 (tolerance 30)
+ok    solid:4,102,236,156,2050c8                 12528/12528 pixels are 2050c8
+ok   f2: 4 fills landed - UP, a locked vertex buffer, a gradient, and a locked index buffer
+```
+
+`tests/linux/d3d9/f2_triangle.c` draws three bands, each by a different path, so a failure names
+itself: the top band's left half through `DrawPrimitiveUP`, its right half through a vertex buffer
+that was `Lock`ed, written and `Unlock`ed and then bound with `SetStreamSource`, and the bottom band
+through an index buffer bound with `SetIndices` and `DrawIndexedPrimitive`. The pixels either side of
+x=120 are checked with zero tolerance, so both of the top draws are proven to have landed in their own
+half and nowhere else.
+
+Every fill uses one vertex colour for all its vertices, which makes a band's interior one exact value
+the check can demand rather than a tolerance. The middle band is the exception on purpose: it is a
+single triangle with red, green and blue corners, drawn from the stack, and its three corners are
+checked with `sample:` - a new predicate that allows a per-channel tolerance at one pixel, because an
+interpolated corner is the driver's arithmetic over a barycentric weight of ~0.96, not a value the
+program chose.
+
+## Three defects f2 found
+
+* **One staging buffer served every draw.** Vertices were copied into a single mapped buffer as each
+  draw was recorded, but the command buffer is not executed until `Present` - so all four draws read
+  the last upload and the frame came back as one band, in the colour of whichever draw was recorded
+  last. Upload memory is now an arena: each draw takes its own slice, and the arena is only rewound
+  once the frame has been submitted and waited on. A frame that fills an arena starts another one,
+  because commands already recorded still point into the old one.
+* **The depth image was never transitioned.** `Clear` and the pipeline both assume
+  `DEPTH_STENCIL_ATTACHMENT_OPTIMAL`; nothing moved the image out of `UNDEFINED`, so every fragment
+  was depth-tested against uninitialised memory and lost. The black frame looked exactly like a
+  culling bug and was not one. `frame_open` now barriers the depth image the way it already did the
+  colour one.
+* **The cull map was inverted.** `D3DRS_CULLMODE`'s default (`D3DCULL_CCW`) and the y flip in the
+  vertex shader cancel: a triangle that looks clockwise to D3D is clockwise to the rasteriser too, so
+  the front face maps straight across and only the culled side changes.
 
 ## Three defects f1 found on the way, all in code older than phase 5
 

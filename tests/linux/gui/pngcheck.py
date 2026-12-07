@@ -9,6 +9,9 @@ Assertions, one per argument after the size:
     diff:X0,Y0,X1,Y1,RRGGBB,MIN  at least MIN pixels in the box are NOT that colour
     ink:X0,Y0,X1,Y1,RRGGBB,MIN   at least MIN pixels in the box differ from that colour by more
                                  than 24 in some channel - antialiased glyph edges included
+    sample:X,Y,RRGGBB,TOL        the pixel at X,Y is within TOL of that colour in every channel -
+                                 for a point a rasteriser interpolated, where the exact value is
+                                 the driver's arithmetic rather than the program's intent
 The image must be 8-bit RGBA - what plat.c writes - and every chunk CRC must verify, so a
 truncated or malformed capture fails here rather than being read as blank.
 """
@@ -69,6 +72,18 @@ def main(argv):
     for spec in argv[3:]:
         kind, rest = spec.split(':', 1)
         f = rest.split(',')
+        if kind == 'sample':
+            x, y = int(f[0]), int(f[1])
+            c = arg_rgb(f[2]); tol = int(f[3])
+            if not (0 <= x < W and 0 <= y < H):
+                print('FAIL  bad pixel in %s' % spec); bad += 1; continue
+            p = px[y * W + x][:3]
+            d = max(abs(p[i] - c[i]) for i in range(3))
+            ok = d <= tol
+            print('%s  %-42s is %02x%02x%02x, %02x%02x%02x off by %d (tolerance %d)'
+                  % ('ok  ' if ok else 'FAIL', spec, *c, *p, d, tol))
+            bad += 0 if ok else 1
+            continue
         x0, y0, x1, y1 = (int(v) for v in f[:4])
         if x0 < 0 or y0 < 0 or x1 > W or y1 > H or x1 <= x0 or y1 <= y0:
             print('FAIL  bad box in %s' % spec); bad += 1; continue

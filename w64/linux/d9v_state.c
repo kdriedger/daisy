@@ -67,6 +67,117 @@ uint64_t d9v_set_indices(d9v_dev *d, uintptr_t ib) {
     return D3D_OK;
 }
 
+/* ---- vertex and index buffers, and vertex declarations ---------------------------------------
+ *
+ * A program locks a buffer, writes bytes into it and unlocks. There is no Vulkan buffer behind
+ * d9v_res: the bytes are the program's, and a draw copies the range it needs into the staging
+ * buffer. A fixture's triangle list is 48 bytes and a per-resource device allocation plus a fence to
+ * go with it would cost more than the copy; when a program's upload cost starts to matter, this is
+ * the function to change and the place it changes in.
+ */
+static d9v_res *buf_new(d9v_dev *d, uint32_t iface, uint32_t kind, uint32_t length) {
+    d9v_res *r = d9v_new(iface, kind, sizeof *r);
+    if (!r) return 0;
+    r->dev = d;
+    r->size = length;
+    r->data = calloc(1, length ? length : 1);
+    if (!r->data) { free(r); return 0; }
+    return r;
+}
+
+uint64_t d9v_vb_new(d9v_dev *d, const uint64_t *a) {
+    d9v_res *r = buf_new(d, D9V_IF_IDirect3DVertexBuffer9, K_VB, (uint32_t)a[1]);
+    if (!r) return D3DERR_OUTOFVIDEOMEMORY;
+    r->usage = (uint32_t)a[2];
+    r->fvf = (uint32_t)a[3];
+    r->pool = (uint32_t)a[4];
+    *(uint64_t *)(uintptr_t)a[5] = (uint64_t)(uintptr_t)r;
+    if (d9v_trace()) fprintf(stderr, "d3d9: vertex buffer %u bytes, FVF %#x\n", (unsigned)r->size, (unsigned)r->fvf);
+    return D3D_OK;
+}
+
+uint64_t d9v_ib_new(d9v_dev *d, const uint64_t *a) {
+    d9v_res *r = buf_new(d, D9V_IF_IDirect3DIndexBuffer9, K_IB, (uint32_t)a[1]);
+    if (!r) return D3DERR_OUTOFVIDEOMEMORY;
+    r->usage = (uint32_t)a[2];
+    r->fmt = (uint32_t)a[3];
+    r->pool = (uint32_t)a[4];
+    *(uint64_t *)(uintptr_t)a[5] = (uint64_t)(uintptr_t)r;
+    if (d9v_trace()) fprintf(stderr, "d3d9: index buffer %u bytes, format %u\n", (unsigned)r->size, (unsigned)r->fmt);
+    return D3D_OK;
+}
+
+/* D3DVERTEXELEMENT9 is (stream, offset, type, method, usage, usageindex), six uint16s, closed by the
+ * D3DDECL_END marker; the marker is not an element and is not copied. */
+uint64_t d9v_decl_new(d9v_dev *d, const uint64_t *a) {
+    const uint16_t *el = (const uint16_t *)(uintptr_t)a[1];
+    if (!el) return D3DERR_INVALIDCALL;
+    uint32_t n = 0;
+    while (n < 64 && !(el[n * 6] == 0xff && el[n * 6 + 4] == 0 && el[n * 6 + 5] == 0)) n++;
+    d9v_res *r = d9v_new(D9V_IF_IDirect3DVertexDeclaration9, K_DECL, sizeof *r);
+    if (!r) return D3DERR_OUTOFVIDEOMEMORY;
+    r->dev = d;
+    r->nelem = n;
+    r->elems = calloc(n ? n * 6 : 1, sizeof *r->elems);
+    if (!r->elems) { free(r); return D3DERR_OUTOFVIDEOMEMORY; }
+    for (uint32_t i = 0; i < n * 6; i++) r->elems[i] = el[i];
+    *(uint64_t *)(uintptr_t)a[2] = (uint64_t)(uintptr_t)r;
+    if (d9v_trace()) fprintf(stderr, "d3d9: vertex declaration with %u elements\n", (unsigned)n);
+    return D3D_OK;
+}
+
+uint64_t d9v_buf_call(void *self, uint32_t idx, const uint64_t *a) {
+    d9v_res *r = self;
+    uint32_t lock = r->hdr.kind == K_IB ? D9V_M_IDirect3DIndexBuffer9_Lock : D9V_M_IDirect3DVertexBuffer9_Lock;
+    if (idx == lock) {
+        if (!a[3]) return D3DERR_INVALIDCALL;
+        uint32_t off = (uint32_t)a[1];
+        if (off > r->size) return D3DERR_INVALIDCALL;
+        *(uint64_t *)(uintptr_t)a[3] = (uint64_t)(uintptr_t)(r->data + off);
+        r->lockoff = (int)off;
+        r->lockflags = (int)(uint32_t)a[4];
+        r->lockcount++;
+        return D3D_OK;
+    }
+    if (idx == lock + 1) {                       /* Unlock */
+        if (r->lockcount > 0) r->lockcount--;
+        return D3D_OK;
+    }
+    if (idx == 0) return E_NOINTERFACE;
+    if (idx == 1) return ++r->hdr.ref;
+    if (idx == 2) {
+        if (r->hdr.ref > 1) return --r->hdr.ref;
+        free(r->data);
+        free(r);
+        return 0;
+    }
+    if (idx == 13) {                             /* GetDesc */
+        uint32_t *desc = (uint32_t *)(uintptr_t)a[1];
+        memset(desc, 0, 24);
+        desc[2] = r->usage; desc[3] = r->pool; desc[4] = r->size; desc[5] = r->fvf;
+        return D3D_OK;
+    }
+    if (d9v_trace())
+        fprintf(stderr, "d3d9: %s.%s not implemented\n", d9v_ifaces[r->hdr.kind == K_IB ? D9V_IF_IDirect3DIndexBuffer9
+                                 : D9V_IF_IDirect3DVertexBuffer9].name, d9v_ifaces[r->hdr.kind == K_IB
+                                 ? D9V_IF_IDirect3DIndexBuffer9 : D9V_IF_IDirect3DVertexBuffer9].meths[idx]);
+    return E_NOTIMPL;
+}
+
+uint64_t d9v_decl_call(void *self, uint32_t idx, const uint64_t *a) {
+    d9v_res *r = self;
+    (void)a;
+    if (idx == D9V_M_IDirect3DVertexDeclaration9_QueryInterface) return E_NOINTERFACE;
+    if (idx == D9V_M_IDirect3DVertexDeclaration9_AddRef) return ++r->hdr.ref;
+    if (idx == D9V_M_IDirect3DVertexDeclaration9_Release) {
+        if (r->hdr.ref > 1) return --r->hdr.ref;
+        free(r->elems);
+        free(r);
+        return 0;
+    }
+    return D3D_OK;
+}
+
 /* Reset: same window, possibly a new back buffer size/format */
 void d9v_dev_reset(d9v_dev *d, const void *pp) {
     const uint32_t *p = pp;
