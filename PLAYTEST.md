@@ -239,12 +239,77 @@ F3_FRAMES=1 DAISY_SHOT=/tmp/f3a.png tools/gui_run.sh build/win/f3.exe # yaw 0
 `F3_FRAMES` is a fixture knob, not a runtime one: the runtime keeps every `DAISY_*` name out of the
 environment a Windows program sees (`w64/crt.c`, `env_mac`), so a fixture cannot read its settings.
 
+## f4 - a third-party demo
+
+The fourth rung: a program nobody here wrote. `tests/linux/d3d9/third_party/rotating-cube/main.cpp`
+is LostMyCode's **d3d9-webgl** sample, unmodified, MIT notice beside it: `Direct3DCreate9`, a device
+created with no window at all, `SetTransform` for world, view and projection, `SetFVF`, a 64x64
+checker texture it creates and fills itself, a managed vertex and index buffer,
+`DrawIndexedPrimitive`, `Present` at 800x600. The only code this repo adds is the shim that stands in
+for the browser it was written for (`emscripten_set_main_loop`, and a `LoadTextureFromFile` that
+returns null so the demo takes its own documented checker fallback - it prints
+`Failed to load test.png. Fallback to procedural texture.` and the lane greps for that line).
+
+Judged:
+
+```sh
+bash tests/linux/d3d9/run.sh f4 && xdg-open build/linux/d3d9/f4.png
+```
+
+A navy `#000040` frame with the cube dead centre (x 235..559, y 138..482) in red-and-white checker,
+seen from slightly above. Everything outside the cube is Clear's colour and everything inside is one
+of the two checker colours: those two facts together are what say the program's own matrices, its
+texture and its blend state all arrived.
+
+**It makes no window**, so there is nothing live to look at. The demo passes a null `hDeviceWindow`
+to `CreateDevice` and never calls `CreateWindowExW` - legal Direct3D, and the reason `lp_frame_snap`
+exists - so a `--windowed` run of it is a windowless run that draws and exits. To watch it turn,
+take a frame every few of its frames and join them; the demo adds 0.02 rad per frame, so frame
+9n+1 is about n*10.3 degrees and 36 runs cover a full turn:
+
+```sh
+tools/gui_build.sh tests/linux/d3d9/third_party/rotating-cube/main.cpp \
+                   tests/linux/d3d9/third_party/shim/f4_shim.cpp build/win/f4.exe
+env -u DISPLAY -u WAYLAND_DISPLAY SDL_VIDEODRIVER=offscreen F4_FRAMES=1 \
+    DAISY_SHOT=/tmp/f4.png tools/gui_run.sh build/win/f4.exe   # builds build/linux/gui/gui-f4/gui-f4
+rm -rf /tmp/spin && mkdir -p /tmp/spin
+i=0; for k in $(seq 1 9 316); do
+  env -u DISPLAY -u WAYLAND_DISPLAY SDL_VIDEODRIVER=offscreen F4_FRAMES=$k \
+      DAISY_SHOT=/tmp/spin/$(printf '%03d' $i).png \
+      build/linux/gui/gui-f4/gui-f4 > /dev/null 2>&1
+  i=$((i + 1))
+done
+ffmpeg -y -loglevel error -framerate 12 -i /tmp/spin/%03d.png -pix_fmt yuv420p /tmp/f4-spin.mp4
+mpv --loop=inf /tmp/f4-spin.mp4
+```
+
+That is 36 offscreen runs and one three-second loop of the demo's own rotation. Nothing is drawn on
+the desktop at any point, and `F4_FRAMES` is the shim's knob (it is the Emscripten frame loop), not
+a runtime one - the runtime keeps every `DAISY_*` name out of the environment a Windows program sees.
+
+When the picture is wrong, the trace is the first place to look: it prints the device, the FVF, the
+wvp the program's matrices produced and the first four vertices' raw and clip-space values.
+
+```sh
+env -u DISPLAY -u WAYLAND_DISPLAY SDL_VIDEODRIVER=offscreen DAISY_D3D_TRACE=1 F4_FRAMES=1 \
+    DAISY_SHOT=/tmp/f4.png build/linux/gui/gui-f4/gui-f4
+```
+
+```
+d3d9: device 800x600 format 0x16 (no window)
+d3d9: draw: 24 verts, 36 indices, fvf 0x142, stride 24, pipeline 1
+d3d9:   v0 raw -1 1 -1 | clip -1.84651 0.853157 4.38066 4.47628 -> ndc -0.412509 0.190595
+```
+
+That `4.47628` is the number the rung was opened for: with the matrix product written the wrong way
+round it read `0.094`, and the cube's checker smeared across the frame in four blurred quadrants.
+
 ## The whole ladder, judged
 
 ```sh
 bash tests/linux/gui/run.sh            # e1 e2 e3 e4 e5 e6
 bash tests/linux/gui/run.sh e6         # just one lane
-bash tests/linux/d3d9/run.sh           # f1, f2, f3, and every rung phase 5 has
+bash tests/linux/d3d9/run.sh           # f1, f2, f3, f4 - every rung phase 5 has
 ```
 
 Each lane builds its PE, runs it offscreen with `DAISY_EVENTS`/`DAISY_SHOT`, and judges the captured

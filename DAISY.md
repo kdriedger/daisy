@@ -143,7 +143,7 @@ only Apple's own libraries linked. Control: the build before this audit fails it
 - tests/d3d11/run.sh: a 64-bit Windows D3D11 program, pixels and words read back and compared. Shaders only from the library.
 - Not done: geometry, hull, domain shaders; deferred contexts; predication; UAVs in pixel shaders; append/consume counters;
   typed-image atomics; dual-source blend outputs; speed (state is rebound every draw).
-- Shaders of a real game are collected by a learn run (W64_LEARN_DIR) as the game creates them; nothing in its archives is opened.
+- Shaders of a real game are collected by a learn run (`W64_LEARN_DIR` on macOS, `DAISY_LEARN_DIR` on Linux) as the game creates them; nothing in its archives is opened.
 
 ## 11. 64-bit test totals on the test Mac (2026-11-24, after the last change)
 zlib/base 11, exceptions 15, lua.exe 9, zstd.exe same bytes (1 and 4 threads run), D3D11 28, window/input/threads/swap chain 20; 0 failed.

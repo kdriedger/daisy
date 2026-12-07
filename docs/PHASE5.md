@@ -50,7 +50,7 @@ f1 needs no shader at all: it calls `Clear` twice and `Present`s each frame.
 | **f1** | the object model and present path: `Direct3DCreate9`, `CreateDevice`, `Clear`, `Present` twice | exit 0, `f1 ok`, `f1 client 240 x 160`, PNG solid `2060c0` |
 | **f2** | geometry: `DrawPrimitiveUP`, `DrawPrimitive` from a locked vertex buffer, `DrawIndexedPrimitive` from a locked index buffer, FVF, the triangle | exit 0, `f2 ok`, four fills at four exact places, one interpolated colour |
 | **f3** | shaders: SM2/SM3 recorded by a learn run, SPIR-V at build time, a textured spinning cube | PNG pixels at two known yaws |
-| f4 | a small real third-party D3D9 demo, end to end, nothing stubbed that its frame needs | its own screen, read back |
+| **f4** | a small real third-party D3D9 demo, end to end, nothing stubbed that its frame needs | exit 0, `f4: ran 1 frame(s)`, the cube at x 235..559 y 138..482, both checker colours present, Clear's navy everywhere outside |
 
 Every rung is headless. `tests/linux/d3d9/run.sh` clears `DISPLAY` and `WAYLAND_DISPLAY`, runs with
 `SDL_VIDEODRIVER=offscreen`, and captures through `DAISY_SHOT`; nothing in the lane may open a window
@@ -143,6 +143,79 @@ the checker's blocks are 7252 pixels each; at yaw 45 the silhouette is exactly x
 the first frame calls background are cube in the second, which is the transform proven to have
 reached the shader rather than the clear colour.
 
+## f4: green
+
+```
+== f4 third-party demo
+Failed to load test.png. Fallback to procedural texture.
+Starting render loop...
+f4: ran 1 frame(s)
+shot build/linux/d3d9/f4.png 800x600 (last frame)
+ok    solid:0,0,235,600,000040                   141000/141000 pixels are 000040
+ok    solid:560,0,800,600,000040                 144000/144000 pixels are 000040
+ok    solid:0,483,800,600,000040                 93600/93600 pixels are 000040
+ok    sample:400,300,800020,0                    is 800020, 800020 off by 0 (tolerance 0)
+ok    count:235,138,560,483,800020,20000         38076 pixels of 800020 (need 20000)
+ok    count:235,138,560,483,8080a0,20000         37992 pixels of 8080a0 (need 20000)
+ok   f4: the demo's cube is where its own matrices put it, both checker colours present
+```
+
+`tests/linux/d3d9/third_party/rotating-cube/main.cpp` is not this repo's code: it is
+`examples/01-rotating-cube` from LostMyCode's **d3d9-webgl**, unmodified, with its MIT notice beside
+it. It was written for Emscripten, so the two things it wants from its host are supplied by
+`third_party/shim/f4_shim.cpp` - `emscripten_set_main_loop` and a `LoadTextureFromFile` - and every
+Direct3D call in the frame is the demo's own: `Direct3DCreate9`; a device created with no window at
+all; `SetTransform` for world, view and projection; `SetFVF`; a 64x64 texture it creates, locks and
+fills with its own checker; a managed vertex buffer and a managed index buffer; `SetTexture`; the
+render states a fixed-function demo sets; `DrawIndexedPrimitive`; `Present`. That is the point of the
+rung: code nobody here wrote, answering nothing but this runtime's `d3d9.dll`.
+
+Two things about it are the shim's, and both are visible in the log above. The texture load fails
+because `test.png` is not there, and the demo's own documented fallback draws the checker it makes
+itself - the lane greps for that line, so a run that took some other path fails rather than passes.
+And the frame loop runs `F4_FRAMES` times (default 1) and returns, where a browser would keep it
+running, so the program exits with a frame a test can name.
+
+The device is windowless on purpose: `hDeviceWindow` is null and the demo never creates a window,
+which is legal Direct3D and is why `lp_frame_snap` exists. There is no desktop in this rung, so the
+frame is judged where it is: 800x600, the demo's own 45-degree perspective from eye (0,3,-5), world
+rotation 0.02 on the first frame. The cube is at x 235..559, y 138..482; everything outside that is
+Clear's `000040` navy, which is what pins the transform - a cube in the wrong place, or a plane
+stretched over the frame, fails on that band alone. Inside, both checker colours (`800020` and
+`8080a0`: the demo's red and white, each at alpha 128, src-alpha blended over that navy - its vertex
+colours are all opaque white, so the pair is the texture's) are present in ~38,000 pixels each,
+which is what pins the texture, the sampler and the blend state at once; a frame that lost its
+texture is a flat quad of neither.
+
+## The defect f4 found: a row-vector product written on the wrong side
+
+Every fixed-function vertex shader in `w64/linux/shaders/` began life as `vec4(aPos, 1.0) * pc.wvp`,
+with the world-view-projection matrix uploaded exactly as D3D stores it - row-major, the 16 floats in
+the order `SetTransform` was handed them. A shader `mat4` reads those bytes as *columns*, so `wvp` in
+the shader is the transpose of the matrix the program set, and multiplying a row vector by that
+transpose computes Wᵀ·v instead of the v·W D3D defines. An identity matrix is its own transpose, which
+is why this survived three rungs.
+
+f1-f3 could not see it. f2's fixed-function draws set no transform at all, so they ran on identity
+matrices. f3 draws through shaders the fixture ships, and the fixture already transposes before it
+uploads, for the same reason and with a comment saying so. f4 sets all three matrices with
+`SetTransform` and multiplies them in the shader, so the error finally has a number: on the cube's
+first vertex the clip-space w came out 0.094 where the view says 4.476. That is why it did not look
+like a transform bug - the plane of the cube stayed where it belonged and the checker smeared over
+the whole frame in four blurred quadrants, which is the frame the rung was opened on.
+
+The fix is to write the product with the matrix on the left: `pc.wvp * vec4(aPos, 1.0)`. Read the
+uploaded rows as columns and the transpose cancels - the result is the components of v·W. Nothing in
+C changes and nothing transposes at the call site, and the shader's header now says which product
+this is and which one it is not. What named it was `DAISY_D3D_TRACE=1`: the device prints `wvp` and
+the first four vertices' raw, clip-space and NDC values, so a wrong w is a number on stderr rather
+than a mystery in a PNG.
+
+Also on the way, and caught by running f1-f3 after the checkpoint: `tools/gui_build.sh` handed
+`-std=c++17` to `.c` sources, which clang rejects outright. The dialect flags follow the extension
+now - `-std=c++17 -fno-exceptions -fno-rtti` for a `.cpp` (this target has no C++ runtime to unwind
+through), and nothing for a `.c`, where clang already picks C.
+
 ## Three defects f3 found
 
 * **`CreateTexture` read its arguments one slot low.** Every other helper takes `a[0]` as the
@@ -199,8 +272,12 @@ reached the shader rather than the clear colour.
 
 ```sh
 bash tests/linux/d3d9/run.sh f1          # build the PE, convert, run headless, judge the PNG
+bash tests/linux/d3d9/run.sh f4          # the third party demo, and its 800x600 frame
 DAISY_D3D_TRACE=1 bash tests/linux/d3d9/run.sh f1   # plus the device's own trace on stderr
 ```
+
+`bash tests/linux/d3d9/run.sh` with no argument runs every rung in order; `PLAYTEST.md` carries the
+hand-run commands, including how to watch the f4 demo turn.
 
 A rung can also be run by hand, which is what to do when the lane says something surprising:
 
