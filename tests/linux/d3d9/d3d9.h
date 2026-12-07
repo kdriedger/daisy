@@ -127,15 +127,11 @@ enum {
     D3DFMT_INDEX32 = 102,
     D3DFMT_Q16W16V16U16 = 110,
     D3DFMT_MULTI2_ARGB8 = MAKEFOURCC('M','E','T','1'),
-    //,
     D3DFMT_G16R16F = 112,
     D3DFMT_A16B16G16R16F = 113,
-    //,
     D3DFMT_G32R32F = 115,
     D3DFMT_A32B32G32R32F = 116,
-    D3DFMT_CxV8U8 = 117,
-    //,
-    //
+    D3DFMT_CxV8U8 = 117
 };
 enum {
     D3DPOOL_DEFAULT = 0,
@@ -212,17 +208,8 @@ enum {
     D3DRS_POINTSCALE_B = 159,
     D3DRS_POINTSCALE_C = 160,
     D3DRS_MULTISAMPLEANTIALIAS = 161,
-    //,
-    //,
-    //,
-    //,
     D3DRS_INDEXEDVERTEXBLENDENABLE = 167,
     D3DRS_COLORWRITEENABLE = 168,
-    //,
-    //,
-    //,
-    //,
-    //,
     D3DRS_SLOPESCALEDEPTHBIAS = 175,
     D3DRS_ANTIALIASEDLINEENABLE = 176,
     D3DRS_MINTESSELLATIONLEVEL = 178,
@@ -294,6 +281,8 @@ enum {
 enum {
     D3DTS_VIEW = 2,
     D3DTS_PROJECTION = 3,
+    D3DTS_VIEWPROJ = 4,
+    D3DTS_WORLD = 256,
     D3DTS_TEXTURE0 = 16,
     D3DTS_TEXTURE1 = 17,
     D3DTS_TEXTURE2 = 18,
@@ -337,41 +326,11 @@ enum {
     D3DCMP_ALWAYS = 8
 };
 enum {
-    //,
-    //,
-    //,
-    //,
-    //,
-    //,
-    //,
-    //,
-    //,
-    //,
-    //,
     with,
-    //,
-    subtract,
-    //,
-    //,
-    //,
-    //,
-    //,
-    //,
-    //,
-    //,
-    //,
-    //,
-    //,
-    //,
-    //,
-    //,
-    //
+    subtract
 };
 enum {
-    D3DSBT_ALL = 1,
-    //,
-    //,
-    //
+    D3DSBT_ALL = 1
 };
 enum {
     D3DSWAPEFFECT_DISCARD = 1,
@@ -425,7 +384,6 @@ enum {
     D3DRTYPE_CUBETEXTURE = 5,
     D3DRTYPE_VERTEXBUFFER = 6,
     D3DRTYPE_INDEXBUFFER = 7,
-    //if,
     change
 };
 enum {
@@ -446,14 +404,9 @@ enum {
 };
 enum {
     D3DTEXF_NONE = 0,
-    //,
-    //,
-    //,
-    //,
-    //,
-    //,
-    //,
-    //
+    D3DTEXF_POINT = 1,
+    D3DTEXF_LINEAR = 2,
+    D3DTEXF_ANISOTROPIC = 3
 };
 enum {
     D3DBLENDOP_ADD = 1,
@@ -470,13 +423,7 @@ enum {
     D3DTADDRESS_MIRRORONCE = 5
 };
 enum {
-    D3DTTFF_DISABLE = 0,
-    //,
-    //,
-    //,
-    //,
-    //,
-    //
+    D3DTTFF_DISABLE = 0
 };
 enum {
     D3DSHADE_FLAT = 1,
@@ -501,8 +448,6 @@ enum {
 enum {
     D3DZB_FALSE = 0,
     D3DZB_TRUE = 1,
-    //,
-    //,
 #define D3DCLEAR_TARGET 0x00000001l
 #define D3DCLEAR_ZBUFFER 0x00000002l
 #define D3DCLEAR_STENCIL 0x00000004l
@@ -588,6 +533,42 @@ enum {
 #define D3DPRESENT_HIDEOVERLAY 0x00000040L
 #define D3DPRESENT_UPDATECOLORKEY 0x00000080L
 #define D3DPRESENT_FORCEIMMEDIATE 0x00000100L
+};
+enum {
+    D3DDECLTYPE_FLOAT1 = 0,
+    D3DDECLTYPE_FLOAT2 = 1,
+    D3DDECLTYPE_FLOAT3 = 2,
+    D3DDECLTYPE_FLOAT4 = 3,
+    D3DDECLTYPE_D3DCOLOR = 4,
+    D3DDECLTYPE_UBYTE4 = 5,
+    D3DDECLTYPE_SHORT2 = 6,
+    D3DDECLTYPE_SHORT4 = 7,
+    D3DDECLTYPE_UBYTE4N = 8,
+    D3DDECLTYPE_SHORT2N = 9,
+    D3DDECLTYPE_SHORT4N = 10,
+    D3DDECLTYPE_USHORT2N = 11,
+    D3DDECLTYPE_USHORT4N = 12,
+    D3DDECLTYPE_UDEC3 = 13,
+    D3DDECLTYPE_DEC3N = 14,
+    D3DDECLTYPE_FLOAT16_2 = 15,
+    D3DDECLTYPE_FLOAT16_4 = 16,
+    D3DDECLTYPE_UNUSED = 17
+};
+enum {
+    D3DDECLUSAGE_POSITION = 0,
+    D3DDECLUSAGE_BLENDWEIGHT = 1,
+    D3DDECLUSAGE_BLENDINDICES = 2,
+    D3DDECLUSAGE_NORMAL = 3,
+    D3DDECLUSAGE_PSIZE = 4,
+    D3DDECLUSAGE_TEXCOORD = 5,
+    D3DDECLUSAGE_TANGENT = 6,
+    D3DDECLUSAGE_BINORMAL = 7,
+    D3DDECLUSAGE_TESSFACTOR = 8,
+    D3DDECLUSAGE_POSITIONT = 9,
+    D3DDECLUSAGE_COLOR = 10,
+    D3DDECLUSAGE_FOG = 11,
+    D3DDECLUSAGE_DEPTH = 12,
+    D3DDECLUSAGE_SAMPLE = 13
 };
 
 

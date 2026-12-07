@@ -52,7 +52,7 @@ def consts():
            'typedef int HRESULT;']
     for line in read('tools/d3d9_enums.txt').splitlines():
         s = line.strip()
-        if not s or s.startswith('#'):
+        if not s or s.startswith('#') or s.startswith('//'):
             continue
         if s.startswith('ENUM '):
             out.append('enum {')

@@ -159,7 +159,7 @@ VkDescriptorSet d9v_desc_new(d9v_dev *d, VkBuffer cbuf, VkDeviceSize coff, d9v_r
 static d9v_res *white(d9v_dev *d) {
     if (d->white) return d->white;
     uint64_t ptr = 0;
-    uint64_t args[7] = {1, 1, 1, 0, 21, 1, (uint64_t)(uintptr_t)&ptr};   /* 1x1, A8R8G8B8, MANAGED */
+    uint64_t args[8] = {0, 1, 1, 1, 0, 21, 1, (uint64_t)(uintptr_t)&ptr};   /* this, 1x1, A8R8G8B8, MANAGED */
     if (d9v_create_texture(d, args)) return 0;
     d9v_res *t = (d9v_res *)(uintptr_t)ptr;
     if (!t) return 0;
@@ -175,10 +175,11 @@ VkImageView d9v_tex_view(d9v_dev *d, d9v_res *t) {
     return t->view;
 }
 
-/* CreateTexture(Width, Height, Levels, Usage, Format, Pool, ppTexture) */
+/* CreateTexture(Width, Height, Levels, Usage, Format, Pool, ppTexture); a[0] is the interface
+ * itself, as in every other helper here - the thunks hand the dispatcher `this` in slot zero */
 uint64_t d9v_create_texture(d9v_dev *d, const uint64_t *a) {
-    uint32_t w = (uint32_t)a[0], h = (uint32_t)a[1], levels = (uint32_t)a[2];
-    uint32_t usage = (uint32_t)a[3], fmt = (uint32_t)a[4], pool = (uint32_t)a[5];
+    uint32_t w = (uint32_t)a[1], h = (uint32_t)a[2], levels = (uint32_t)a[3];
+    uint32_t usage = (uint32_t)a[4], fmt = (uint32_t)a[5], pool = (uint32_t)a[6];
     if (!w || !h) return D3DERR_INVALIDCALL;
     if (levels != 1 && d9v_trace()) say("CreateTexture: %u levels, only level 0 is stored", levels);
     VkFormat vf = d9v_vkfmt(fmt);
@@ -192,7 +193,7 @@ uint64_t d9v_create_texture(d9v_dev *d, const uint64_t *a) {
     r->pitch = (int)(w * 4);
     r->shadow = calloc(1, (size_t)r->pitch * h);
     if (!r->shadow) { free(r); return D3DERR_OUTOFVIDEOMEMORY; }
-    *(uint64_t *)(uintptr_t)a[6] = (uint64_t)(uintptr_t)r;
+    *(uint64_t *)(uintptr_t)a[7] = (uint64_t)(uintptr_t)r;
     if (d9v_trace()) say("texture %ux%u format %u, %u level(s)", w, h, fmt, r->levels);
     return D3D_OK;
 }

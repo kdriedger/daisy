@@ -69,6 +69,7 @@ DECL(kernel32, void, Sleep, u32);
 DECL(msvcrt, int, printf, const char *, ...);
 DECL(msvcrt, int, puts, const char *);
 DECL(msvcrt, int, fflush, void *);
+DECL(msvcrt, char *, getenv, const char *);
 DECL(msvcrt, int, sprintf, char *, const char *, ...);
 
 /* ---- audio (e3 onwards) ---- */

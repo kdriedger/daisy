@@ -11,7 +11,7 @@ set -u
 cd "$(dirname "$0")/../../.." || exit 1
 B=build/linux/d3d9; X=build/win; PY="python3 -I"
 mkdir -p $B $X
-IMPL="f1 f2"
+IMPL="f1 f2 f3"
 want="${*:-$IMPL}"
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
@@ -39,6 +39,31 @@ d3d_exe() {
     cat "$B/$n.log"
     return $rc
 }
+
+# ---- the shader bake: learn, bake, check - before any frame that uses a shader is judged ---------
+# A D3D9 program ships bytecode and the runtime has no shader compiler in it. The learn run records
+# the bytecode a program hands to CreateVertexShader/CreatePixelShader; tools/d9v_bake.py turns each
+# recording into SPIR-V keyed by a hash of that bytecode, so a build carries the result and a shader
+# nobody recorded draws nothing instead of being compiled on the spot. The table is a build artifact
+# that lives in the tree, so the gate is exact: a fresh learn run of these fixtures must bake to
+# exactly the committed table. A fixture whose shaders changed without re-baking fails here.
+if sel f3; then
+    echo "== shaders: learn and bake"
+    learn=$B/learn
+    rm -rf "$learn"; mkdir -p "$learn"
+    out=$(d3d_exe f3learn tests/linux/d3d9/f3_cube.c 180 DAISY_LEARN_DIR="$learn" F3_FRAMES=1); rc=$?
+    if [ $rc -ne 0 ]; then bad "f3 learn: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -q 'learned vertex shader'; then bad "f3 learn: the vertex shader was not recorded"
+    elif ! printf '%s\n' "$out" | grep -q 'learned pixel shader'; then bad "f3 learn: the pixel shader was not recorded"
+    else ok "f3: both shaders recorded from the bytecode the program shipped"
+    fi
+    $PY tools/d9v_asm.py --inc tests/linux/d3d9/shaders -o tests/linux/d3d9/f3_shaders.inc --check > /dev/null \
+        && ok "f3: f3_shaders.inc is what the .asm assembles to" \
+        || bad "f3: f3_shaders.inc is stale: python3 -I tools/d9v_asm.py --inc tests/linux/d3d9/shaders -o tests/linux/d3d9/f3_shaders.inc"
+    $PY tools/d9v_bake.py "$learn" -o w64/linux/d9v_bake.inc --check > "$B/bake.log" 2>&1 \
+        && ok "f3: w64/linux/d9v_bake.inc is what these shaders bake to" \
+        || { bad "f3: w64/linux/d9v_bake.inc is stale: python3 -I tools/d9v_bake.py $learn -o w64/linux/d9v_bake.inc"; sed -n '1,4p' "$B/bake.log"; }
+fi
 
 # ---- f1: Direct3DCreate9, CreateDevice, Clear, Present ------------------------------------------
 if sel f1; then
@@ -76,6 +101,49 @@ if sel f2; then
             solid:4,102,236,156,2050c8 \
             && ok "f2: 4 fills landed - UP, a locked vertex buffer, a gradient, and a locked index buffer" \
             || bad "f2: the captured frame does not have the bands the four draws put there"
+    fi
+fi
+
+# ---- f3: the textured cube, drawn by the program's own vertex and pixel shaders ------------------
+# Two cameras of the same fixture: at yaw 0 the front face is exactly x=45..194, y=30..129 and the
+# rest of the frame is Clear's colour; at yaw 45 the silhouette is x=14..225, so the pixels the first
+# frame calls background are cube in the second. Both must be one of the two checker colours, and in
+# both, which is what says the texture arrived through a sampler and the pixel shader's own constant
+# (c0 = white) was not zero: a stage that never got its texture or its constants is not this picture.
+if sel f3; then
+    echo "== f3 textured cube"
+    out=$(d3d_exe f3a tests/linux/d3d9/f3_cube.c 180 F3_FRAMES=1); rc=$?
+    printf '%s\n' "$out" | tail -4
+    if [ $rc -ne 0 ]; then bad "f3 yaw 0: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'f3 ok'; then bad "f3 yaw 0: the program did not report ok"
+    elif ! printf '%s\n' "$out" | grep -q 'f3 drew 1 frames'; then bad "f3 yaw 0: wrong frame count"
+    else
+        $PY tests/linux/gui/pngcheck.py "$B/f3a.png" 240x160 \
+            solid:0,0,45,160,101820 \
+            solid:195,0,240,160,101820 \
+            sample:25,80,101820,0 \
+            sample:215,80,101820,0 \
+            count:46,31,194,129,e04020,7000 \
+            count:46,31,194,129,2040e0,7000 \
+            && ok "f3 yaw 0: the front face is the checker, sampled through the pixel shader" \
+            || bad "f3 yaw 0: the frame is not a textured front face on Clear's colour"
+    fi
+
+    out=$(d3d_exe f3b tests/linux/d3d9/f3_cube.c 180 F3_FRAMES=2); rc=$?
+    printf '%s\n' "$out" | tail -4
+    if [ $rc -ne 0 ]; then bad "f3 yaw 45: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'f3 ok'; then bad "f3 yaw 45: the program did not report ok"
+    elif ! printf '%s\n' "$out" | grep -q 'f3 drew 2 frames'; then bad "f3 yaw 45: wrong frame count"
+    else
+        $PY tests/linux/gui/pngcheck.py "$B/f3b.png" 240x160 \
+            solid:0,0,14,160,101820 \
+            solid:226,0,240,160,101820 \
+            sample:20,80,e04020,0 \
+            sample:220,80,2040e0,0 \
+            count:0,0,240,160,e04020,10000 \
+            count:0,0,240,160,2040e0,10000 \
+            && ok "f3 yaw 45: the second frame is the cube turned, wider than the first by the matrix" \
+            || bad "f3 yaw 45: the frame did not change the way the transform says it must"
     fi
 fi
 
