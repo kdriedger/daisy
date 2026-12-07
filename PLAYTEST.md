@@ -149,11 +149,39 @@ tools/linux_run.sh --offscreen --events "600:close" --shot /tmp/e6.png \
 python3 -I tests/linux/gui/pngcheck.py /tmp/e6.png 640x360 solid:40,40,200,140,fad228
 ```
 
+## f1 - a Direct3D 9 device
+
+The first rung of phase 5 (see `docs/PHASE5.md`). `tests/linux/d3d9/f1_clear.c` is a PE32+ Windows
+program: `Direct3DCreate9`, `CreateDevice` on a 240x160 window, `Clear` to `103050` and present,
+`Clear` to `2060c0` and present, release, `f1 ok`.
+
+```sh
+tools/gui_build.sh tests/linux/d3d9/f1_clear.c build/win/f1.exe
+tools/gui_run.sh --windowed build/win/f1.exe
+```
+
+On a desktop the window shows a flat `#2060c0` for as long as the program takes to reach
+`DestroyWindow` - one frame or two, so it is a flash rather than something to watch. The interesting
+run is the headless one, because it can be judged:
+
+```sh
+bash tests/linux/d3d9/run.sh f1
+DAISY_D3D_TRACE=1 bash tests/linux/d3d9/run.sh f1     # plus the device's own trace on stderr
+```
+
+The frame a desktop would have shown is the frame `pngcheck.py` reads, because `Present` is a readback
+of the Vulkan image into the phase-4 window's pixels - there is no separate test-only capture path.
+The lane prints `ok f1: Clear reached the window through a Vulkan image and a readback`.
+
+The device wants Vulkan 1.3 (dynamic rendering); on a machine without one it says so and
+`Direct3DCreate9` returns null rather than pretending.
+
 ## The whole ladder, judged
 
 ```sh
 bash tests/linux/gui/run.sh            # e1 e2 e3 e4 e5 e6
 bash tests/linux/gui/run.sh e6         # just one lane
+bash tests/linux/d3d9/run.sh           # f1, and every rung phase 5 has
 ```
 
 Each lane builds its PE, runs it offscreen with `DAISY_EVENTS`/`DAISY_SHOT`, and judges the captured

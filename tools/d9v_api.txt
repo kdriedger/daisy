@@ -1,0 +1,286 @@
+IDirect3D9	HRESULT	QueryInterface	REFIID riid, void** ppvObj
+IDirect3D9	ULONG	AddRef	
+IDirect3D9	ULONG	Release	
+IDirect3D9	HRESULT	RegisterSoftwareDevice	void* pInitializeFunction
+IDirect3D9	UINT	GetAdapterCount	
+IDirect3D9	HRESULT	GetAdapterIdentifier	UINT Adapter,DWORD Flags,D3DADAPTER_IDENTIFIER9* pIdentifier
+IDirect3D9	UINT	GetAdapterModeCount	UINT Adapter,D3DFORMAT Format
+IDirect3D9	HRESULT	EnumAdapterModes	UINT Adapter,D3DFORMAT Format,UINT Mode,D3DDISPLAYMODE* pMode
+IDirect3D9	HRESULT	GetAdapterDisplayMode	UINT Adapter,D3DDISPLAYMODE* pMode
+IDirect3D9	HRESULT	CheckDeviceType	UINT Adapter,D3DDEVTYPE DevType,D3DFORMAT AdapterFormat,D3DFORMAT BackBufferFormat,BOOL bWindowed
+IDirect3D9	HRESULT	CheckDeviceFormat	UINT Adapter,D3DDEVTYPE DeviceType,D3DFORMAT AdapterFormat,DWORD Usage,D3DRESOURCETYPE RType,D3DFORMAT CheckFormat
+IDirect3D9	HRESULT	CheckDeviceMultiSampleType	UINT Adapter,D3DDEVTYPE DeviceType,D3DFORMAT SurfaceFormat,BOOL Windowed,D3DMULTISAMPLE_TYPE MultiSampleType,DWORD* pQualityLevels
+IDirect3D9	HRESULT	CheckDepthStencilMatch	UINT Adapter,D3DDEVTYPE DeviceType,D3DFORMAT AdapterFormat,D3DFORMAT RenderTargetFormat,D3DFORMAT DepthStencilFormat
+IDirect3D9	HRESULT	CheckDeviceFormatConversion	UINT Adapter,D3DDEVTYPE DeviceType,D3DFORMAT SourceFormat,D3DFORMAT TargetFormat
+IDirect3D9	HRESULT	GetDeviceCaps	UINT Adapter,D3DDEVTYPE DeviceType,D3DCAPS9* pCaps
+IDirect3D9	HMONITOR	GetAdapterMonitor	UINT Adapter
+IDirect3D9	HRESULT	CreateDevice	UINT Adapter,D3DDEVTYPE DeviceType,HWND hFocusWindow,DWORD BehaviorFlags,D3DPRESENT_PARAMETERS* pPresentationParameters,IDirect3DDevice9** ppReturnedDeviceInterface
+IDirect3DDevice9	HRESULT	QueryInterface	REFIID riid, void** ppvObj
+IDirect3DDevice9	ULONG	AddRef	
+IDirect3DDevice9	ULONG	Release	
+IDirect3DDevice9	HRESULT	TestCooperativeLevel	
+IDirect3DDevice9	UINT	GetAvailableTextureMem	
+IDirect3DDevice9	HRESULT	EvictManagedResources	
+IDirect3DDevice9	HRESULT	GetDirect3D	IDirect3D9** ppD3D9
+IDirect3DDevice9	HRESULT	GetDeviceCaps	D3DCAPS9* pCaps
+IDirect3DDevice9	HRESULT	GetDisplayMode	UINT iSwapChain,D3DDISPLAYMODE* pMode
+IDirect3DDevice9	HRESULT	GetCreationParameters	D3DDEVICE_CREATION_PARAMETERS *pParameters
+IDirect3DDevice9	HRESULT	SetCursorProperties	UINT XHotSpot,UINT YHotSpot,IDirect3DSurface9* pCursorBitmap
+IDirect3DDevice9	void	SetCursorPosition	int X,int Y,DWORD Flags
+IDirect3DDevice9	BOOL	ShowCursor	BOOL bShow
+IDirect3DDevice9	HRESULT	CreateAdditionalSwapChain	D3DPRESENT_PARAMETERS* pPresentationParameters,IDirect3DSwapChain9** pSwapChain
+IDirect3DDevice9	HRESULT	GetSwapChain	UINT iSwapChain,IDirect3DSwapChain9** pSwapChain
+IDirect3DDevice9	UINT	GetNumberOfSwapChains	
+IDirect3DDevice9	HRESULT	Reset	D3DPRESENT_PARAMETERS* pPresentationParameters
+IDirect3DDevice9	HRESULT	Present	CONST RECT* pSourceRect,CONST RECT* pDestRect,HWND hDestWindowOverride,CONST RGNDATA* pDirtyRegion
+IDirect3DDevice9	HRESULT	GetBackBuffer	UINT iSwapChain,UINT iBackBuffer,D3DBACKBUFFER_TYPE Type,IDirect3DSurface9** ppBackBuffer
+IDirect3DDevice9	HRESULT	GetRasterStatus	UINT iSwapChain,D3DRASTER_STATUS* pRasterStatus
+IDirect3DDevice9	HRESULT	SetDialogBoxMode	BOOL bEnableDialogs
+IDirect3DDevice9	void	SetGammaRamp	UINT iSwapChain,DWORD Flags,CONST D3DGAMMARAMP* pRamp
+IDirect3DDevice9	void	GetGammaRamp	UINT iSwapChain,D3DGAMMARAMP* pRamp
+IDirect3DDevice9	HRESULT	CreateTexture	UINT Width,UINT Height,UINT Levels,DWORD Usage,D3DFORMAT Format,D3DPOOL Pool,IDirect3DTexture9** ppTexture,HANDLE* pSharedHandle
+IDirect3DDevice9	HRESULT	CreateVolumeTexture	UINT Width,UINT Height,UINT Depth,UINT Levels,DWORD Usage,D3DFORMAT Format,D3DPOOL Pool,IDirect3DVolumeTexture9** ppVolumeTexture,HANDLE* pSharedHandle
+IDirect3DDevice9	HRESULT	CreateCubeTexture	UINT EdgeLength,UINT Levels,DWORD Usage,D3DFORMAT Format,D3DPOOL Pool,IDirect3DCubeTexture9** ppCubeTexture,HANDLE* pSharedHandle
+IDirect3DDevice9	HRESULT	CreateVertexBuffer	UINT Length,DWORD Usage,DWORD FVF,D3DPOOL Pool,IDirect3DVertexBuffer9** ppVertexBuffer,HANDLE* pSharedHandle
+IDirect3DDevice9	HRESULT	CreateIndexBuffer	UINT Length,DWORD Usage,D3DFORMAT Format,D3DPOOL Pool,IDirect3DIndexBuffer9** ppIndexBuffer,HANDLE* pSharedHandle
+IDirect3DDevice9	HRESULT	CreateRenderTarget	UINT Width,UINT Height,D3DFORMAT Format,D3DMULTISAMPLE_TYPE MultiSample,DWORD MultisampleQuality,BOOL Lockable,IDirect3DSurface9** ppSurface,HANDLE* pSharedHandle
+IDirect3DDevice9	HRESULT	CreateDepthStencilSurface	UINT Width,UINT Height,D3DFORMAT Format,D3DMULTISAMPLE_TYPE MultiSample,DWORD MultisampleQuality,BOOL Discard,IDirect3DSurface9** ppSurface,HANDLE* pSharedHandle
+IDirect3DDevice9	HRESULT	UpdateSurface	IDirect3DSurface9* pSourceSurface,CONST RECT* pSourceRect,IDirect3DSurface9* pDestinationSurface,CONST POINT* pDestPoint
+IDirect3DDevice9	HRESULT	UpdateTexture	IDirect3DBaseTexture9* pSourceTexture,IDirect3DBaseTexture9* pDestinationTexture
+IDirect3DDevice9	HRESULT	GetRenderTargetData	IDirect3DSurface9* pRenderTarget,IDirect3DSurface9* pDestSurface
+IDirect3DDevice9	HRESULT	GetFrontBufferData	UINT iSwapChain,IDirect3DSurface9* pDestSurface
+IDirect3DDevice9	HRESULT	StretchRect	IDirect3DSurface9* pSourceSurface,CONST RECT* pSourceRect,IDirect3DSurface9* pDestSurface,CONST RECT* pDestRect,D3DTEXTUREFILTERTYPE Filter
+IDirect3DDevice9	HRESULT	ColorFill	IDirect3DSurface9* pSurface,CONST RECT* pRect,D3DCOLOR color
+IDirect3DDevice9	HRESULT	CreateOffscreenPlainSurface	UINT Width,UINT Height,D3DFORMAT Format,D3DPOOL Pool,IDirect3DSurface9** ppSurface,HANDLE* pSharedHandle
+IDirect3DDevice9	HRESULT	SetRenderTarget	DWORD RenderTargetIndex,IDirect3DSurface9* pRenderTarget
+IDirect3DDevice9	HRESULT	GetRenderTarget	DWORD RenderTargetIndex,IDirect3DSurface9** ppRenderTarget
+IDirect3DDevice9	HRESULT	SetDepthStencilSurface	IDirect3DSurface9* pNewZStencil
+IDirect3DDevice9	HRESULT	GetDepthStencilSurface	IDirect3DSurface9** ppZStencilSurface
+IDirect3DDevice9	HRESULT	BeginScene	
+IDirect3DDevice9	HRESULT	EndScene	
+IDirect3DDevice9	HRESULT	Clear	DWORD Count,CONST D3DRECT* pRects,DWORD Flags,D3DCOLOR Color,float Z,DWORD Stencil
+IDirect3DDevice9	HRESULT	SetTransform	D3DTRANSFORMSTATETYPE State,CONST D3DMATRIX* pMatrix
+IDirect3DDevice9	HRESULT	GetTransform	D3DTRANSFORMSTATETYPE State,D3DMATRIX* pMatrix
+IDirect3DDevice9	HRESULT	MultiplyTransform	D3DTRANSFORMSTATETYPE,CONST D3DMATRIX*
+IDirect3DDevice9	HRESULT	SetViewport	CONST D3DVIEWPORT9* pViewport
+IDirect3DDevice9	HRESULT	GetViewport	D3DVIEWPORT9* pViewport
+IDirect3DDevice9	HRESULT	SetMaterial	CONST D3DMATERIAL9* pMaterial
+IDirect3DDevice9	HRESULT	GetMaterial	D3DMATERIAL9* pMaterial
+IDirect3DDevice9	HRESULT	SetLight	DWORD Index,CONST D3DLIGHT9*
+IDirect3DDevice9	HRESULT	GetLight	DWORD Index,D3DLIGHT9*
+IDirect3DDevice9	HRESULT	LightEnable	DWORD Index,BOOL Enable
+IDirect3DDevice9	HRESULT	GetLightEnable	DWORD Index,BOOL* pEnable
+IDirect3DDevice9	HRESULT	SetClipPlane	DWORD Index,CONST float* pPlane
+IDirect3DDevice9	HRESULT	GetClipPlane	DWORD Index,float* pPlane
+IDirect3DDevice9	HRESULT	SetRenderState	D3DRENDERSTATETYPE State,DWORD Value
+IDirect3DDevice9	HRESULT	GetRenderState	D3DRENDERSTATETYPE State,DWORD* pValue
+IDirect3DDevice9	HRESULT	CreateStateBlock	D3DSTATEBLOCKTYPE Type,IDirect3DStateBlock9** ppSB
+IDirect3DDevice9	HRESULT	BeginStateBlock	
+IDirect3DDevice9	HRESULT	EndStateBlock	IDirect3DStateBlock9** ppSB
+IDirect3DDevice9	HRESULT	SetClipStatus	CONST D3DCLIPSTATUS9* pClipStatus
+IDirect3DDevice9	HRESULT	GetClipStatus	D3DCLIPSTATUS9* pClipStatus
+IDirect3DDevice9	HRESULT	GetTexture	DWORD Stage,IDirect3DBaseTexture9** ppTexture
+IDirect3DDevice9	HRESULT	SetTexture	DWORD Stage,IDirect3DBaseTexture9* pTexture
+IDirect3DDevice9	HRESULT	GetTextureStageState	DWORD Stage,D3DTEXTURESTAGESTATETYPE Type,DWORD* pValue
+IDirect3DDevice9	HRESULT	SetTextureStageState	DWORD Stage,D3DTEXTURESTAGESTATETYPE Type,DWORD Value
+IDirect3DDevice9	HRESULT	GetSamplerState	DWORD Sampler,D3DSAMPLERSTATETYPE Type,DWORD* pValue
+IDirect3DDevice9	HRESULT	SetSamplerState	DWORD Sampler,D3DSAMPLERSTATETYPE Type,DWORD Value
+IDirect3DDevice9	HRESULT	ValidateDevice	DWORD* pNumPasses
+IDirect3DDevice9	HRESULT	SetPaletteEntries	UINT PaletteNumber,CONST PALETTEENTRY* pEntries
+IDirect3DDevice9	HRESULT	GetPaletteEntries	UINT PaletteNumber,PALETTEENTRY* pEntries
+IDirect3DDevice9	HRESULT	SetCurrentTexturePalette	UINT PaletteNumber
+IDirect3DDevice9	HRESULT	GetCurrentTexturePalette	UINT *PaletteNumber
+IDirect3DDevice9	HRESULT	SetScissorRect	CONST RECT* pRect
+IDirect3DDevice9	HRESULT	GetScissorRect	RECT* pRect
+IDirect3DDevice9	HRESULT	SetSoftwareVertexProcessing	BOOL bSoftware
+IDirect3DDevice9	BOOL	GetSoftwareVertexProcessing	
+IDirect3DDevice9	HRESULT	SetNPatchMode	float nSegments
+IDirect3DDevice9	float	GetNPatchMode	
+IDirect3DDevice9	HRESULT	DrawPrimitive	D3DPRIMITIVETYPE PrimitiveType,UINT StartVertex,UINT PrimitiveCount
+IDirect3DDevice9	HRESULT	DrawIndexedPrimitive	D3DPRIMITIVETYPE,INT BaseVertexIndex,UINT MinVertexIndex,UINT NumVertices,UINT startIndex,UINT primCount
+IDirect3DDevice9	HRESULT	DrawPrimitiveUP	D3DPRIMITIVETYPE PrimitiveType,UINT PrimitiveCount,CONST void* pVertexStreamZeroData,UINT VertexStreamZeroStride
+IDirect3DDevice9	HRESULT	DrawIndexedPrimitiveUP	D3DPRIMITIVETYPE PrimitiveType,UINT MinVertexIndex,UINT NumVertices,UINT PrimitiveCount,CONST void* pIndexData,D3DFORMAT IndexDataFormat,CONST void* pVertexStreamZeroData,UINT VertexStreamZeroStride
+IDirect3DDevice9	HRESULT	ProcessVertices	UINT SrcStartIndex,UINT DestIndex,UINT VertexCount,IDirect3DVertexBuffer9* pDestBuffer,IDirect3DVertexDeclaration9* pVertexDecl,DWORD Flags
+IDirect3DDevice9	HRESULT	CreateVertexDeclaration	CONST D3DVERTEXELEMENT9* pVertexElements,IDirect3DVertexDeclaration9** ppDecl
+IDirect3DDevice9	HRESULT	SetVertexDeclaration	IDirect3DVertexDeclaration9* pDecl
+IDirect3DDevice9	HRESULT	GetVertexDeclaration	IDirect3DVertexDeclaration9** ppDecl
+IDirect3DDevice9	HRESULT	SetFVF	DWORD FVF
+IDirect3DDevice9	HRESULT	GetFVF	DWORD* pFVF
+IDirect3DDevice9	HRESULT	CreateVertexShader	CONST DWORD* pFunction,IDirect3DVertexShader9** ppShader
+IDirect3DDevice9	HRESULT	SetVertexShader	IDirect3DVertexShader9* pShader
+IDirect3DDevice9	HRESULT	GetVertexShader	IDirect3DVertexShader9** ppShader
+IDirect3DDevice9	HRESULT	SetVertexShaderConstantF	UINT StartRegister,CONST float* pConstantData,UINT Vector4fCount
+IDirect3DDevice9	HRESULT	GetVertexShaderConstantF	UINT StartRegister,float* pConstantData,UINT Vector4fCount
+IDirect3DDevice9	HRESULT	SetVertexShaderConstantI	UINT StartRegister,CONST int* pConstantData,UINT Vector4iCount
+IDirect3DDevice9	HRESULT	GetVertexShaderConstantI	UINT StartRegister,int* pConstantData,UINT Vector4iCount
+IDirect3DDevice9	HRESULT	SetVertexShaderConstantB	UINT StartRegister,CONST BOOL* pConstantData,UINT BoolCount
+IDirect3DDevice9	HRESULT	GetVertexShaderConstantB	UINT StartRegister,BOOL* pConstantData,UINT BoolCount
+IDirect3DDevice9	HRESULT	SetStreamSource	UINT StreamNumber,IDirect3DVertexBuffer9* pStreamData,UINT OffsetInBytes,UINT Stride
+IDirect3DDevice9	HRESULT	GetStreamSource	UINT StreamNumber,IDirect3DVertexBuffer9** ppStreamData,UINT* pOffsetInBytes,UINT* pStride
+IDirect3DDevice9	HRESULT	SetStreamSourceFreq	UINT StreamNumber,UINT Setting
+IDirect3DDevice9	HRESULT	GetStreamSourceFreq	UINT StreamNumber,UINT* pSetting
+IDirect3DDevice9	HRESULT	SetIndices	IDirect3DIndexBuffer9* pIndexData
+IDirect3DDevice9	HRESULT	GetIndices	IDirect3DIndexBuffer9** ppIndexData
+IDirect3DDevice9	HRESULT	CreatePixelShader	CONST DWORD* pFunction,IDirect3DPixelShader9** ppShader
+IDirect3DDevice9	HRESULT	SetPixelShader	IDirect3DPixelShader9* pShader
+IDirect3DDevice9	HRESULT	GetPixelShader	IDirect3DPixelShader9** ppShader
+IDirect3DDevice9	HRESULT	SetPixelShaderConstantF	UINT StartRegister,CONST float* pConstantData,UINT Vector4fCount
+IDirect3DDevice9	HRESULT	GetPixelShaderConstantF	UINT StartRegister,float* pConstantData,UINT Vector4fCount
+IDirect3DDevice9	HRESULT	SetPixelShaderConstantI	UINT StartRegister,CONST int* pConstantData,UINT Vector4iCount
+IDirect3DDevice9	HRESULT	GetPixelShaderConstantI	UINT StartRegister,int* pConstantData,UINT Vector4iCount
+IDirect3DDevice9	HRESULT	SetPixelShaderConstantB	UINT StartRegister,CONST BOOL* pConstantData,UINT BoolCount
+IDirect3DDevice9	HRESULT	GetPixelShaderConstantB	UINT StartRegister,BOOL* pConstantData,UINT BoolCount
+IDirect3DDevice9	HRESULT	DrawRectPatch	UINT Handle,CONST float* pNumSegs,CONST D3DRECTPATCH_INFO* pRectPatchInfo
+IDirect3DDevice9	HRESULT	DrawTriPatch	UINT Handle,CONST float* pNumSegs,CONST D3DTRIPATCH_INFO* pTriPatchInfo
+IDirect3DDevice9	HRESULT	DeletePatch	UINT Handle
+IDirect3DDevice9	HRESULT	CreateQuery	D3DQUERYTYPE Type,IDirect3DQuery9** ppQuery
+IDirect3DStateBlock9	HRESULT	QueryInterface	REFIID riid, void** ppvObj
+IDirect3DStateBlock9	ULONG	AddRef	
+IDirect3DStateBlock9	ULONG	Release	
+IDirect3DStateBlock9	HRESULT	GetDevice	IDirect3DDevice9** ppDevice
+IDirect3DStateBlock9	HRESULT	Capture	
+IDirect3DStateBlock9	HRESULT	Apply	
+IDirect3DSwapChain9	HRESULT	QueryInterface	REFIID riid, void** ppvObj
+IDirect3DSwapChain9	ULONG	AddRef	
+IDirect3DSwapChain9	ULONG	Release	
+IDirect3DSwapChain9	HRESULT	Present	CONST RECT* pSourceRect,CONST RECT* pDestRect,HWND hDestWindowOverride,CONST RGNDATA* pDirtyRegion,DWORD dwFlags
+IDirect3DSwapChain9	HRESULT	GetFrontBufferData	IDirect3DSurface9* pDestSurface
+IDirect3DSwapChain9	HRESULT	GetBackBuffer	UINT iBackBuffer,D3DBACKBUFFER_TYPE Type,IDirect3DSurface9** ppBackBuffer
+IDirect3DSwapChain9	HRESULT	GetRasterStatus	D3DRASTER_STATUS* pRasterStatus
+IDirect3DSwapChain9	HRESULT	GetDisplayMode	D3DDISPLAYMODE* pMode
+IDirect3DSwapChain9	HRESULT	GetDevice	IDirect3DDevice9** ppDevice
+IDirect3DSwapChain9	HRESULT	GetPresentParameters	D3DPRESENT_PARAMETERS* pPresentationParameters
+IDirect3DVertexDeclaration9	HRESULT	QueryInterface	REFIID riid, void** ppvObj
+IDirect3DVertexDeclaration9	ULONG	AddRef	
+IDirect3DVertexDeclaration9	ULONG	Release	
+IDirect3DVertexDeclaration9	HRESULT	GetDevice	IDirect3DDevice9** ppDevice
+IDirect3DVertexDeclaration9	HRESULT	GetDeclaration	D3DVERTEXELEMENT9* pElement,UINT* pNumElements
+IDirect3DVertexShader9	HRESULT	QueryInterface	REFIID riid, void** ppvObj
+IDirect3DVertexShader9	ULONG	AddRef	
+IDirect3DVertexShader9	ULONG	Release	
+IDirect3DVertexShader9	HRESULT	GetDevice	IDirect3DDevice9** ppDevice
+IDirect3DVertexShader9	HRESULT	GetFunction	void*,UINT* pSizeOfData
+IDirect3DPixelShader9	HRESULT	QueryInterface	REFIID riid, void** ppvObj
+IDirect3DPixelShader9	ULONG	AddRef	
+IDirect3DPixelShader9	ULONG	Release	
+IDirect3DPixelShader9	HRESULT	GetDevice	IDirect3DDevice9** ppDevice
+IDirect3DPixelShader9	HRESULT	GetFunction	void*,UINT* pSizeOfData
+IDirect3DTexture9	HRESULT	QueryInterface	REFIID riid, void** ppvObj
+IDirect3DTexture9	ULONG	AddRef	
+IDirect3DTexture9	ULONG	Release	
+IDirect3DTexture9	HRESULT	GetDevice	IDirect3DDevice9** ppDevice
+IDirect3DTexture9	HRESULT	SetPrivateData	REFGUID refguid,CONST void* pData,DWORD SizeOfData,DWORD Flags
+IDirect3DTexture9	HRESULT	GetPrivateData	REFGUID refguid,void* pData,DWORD* pSizeOfData
+IDirect3DTexture9	HRESULT	FreePrivateData	REFGUID refguid
+IDirect3DTexture9	DWORD	SetPriority	DWORD PriorityNew
+IDirect3DTexture9	DWORD	GetPriority	
+IDirect3DTexture9	void	PreLoad	
+IDirect3DTexture9	D3DRESOURCETYPE	GetType	
+IDirect3DTexture9	DWORD	SetLOD	DWORD LODNew
+IDirect3DTexture9	DWORD	GetLOD	
+IDirect3DTexture9	DWORD	GetLevelCount	
+IDirect3DTexture9	HRESULT	SetAutoGenFilterType	D3DTEXTUREFILTERTYPE FilterType
+IDirect3DTexture9	D3DTEXTUREFILTERTYPE	GetAutoGenFilterType	
+IDirect3DTexture9	void	GenerateMipSubLevels	
+IDirect3DTexture9	HRESULT	GetLevelDesc	UINT Level,D3DSURFACE_DESC *pDesc
+IDirect3DTexture9	HRESULT	GetSurfaceLevel	UINT Level,IDirect3DSurface9** ppSurfaceLevel
+IDirect3DTexture9	HRESULT	LockRect	UINT Level,D3DLOCKED_RECT* pLockedRect,CONST RECT* pRect,DWORD Flags
+IDirect3DTexture9	HRESULT	UnlockRect	UINT Level
+IDirect3DTexture9	HRESULT	AddDirtyRect	CONST RECT* pDirtyRect
+IDirect3DVolumeTexture9	HRESULT	QueryInterface	REFIID riid, void** ppvObj
+IDirect3DVolumeTexture9	ULONG	AddRef	
+IDirect3DVolumeTexture9	ULONG	Release	
+IDirect3DVolumeTexture9	HRESULT	GetDevice	IDirect3DDevice9** ppDevice
+IDirect3DVolumeTexture9	HRESULT	SetPrivateData	REFGUID refguid,CONST void* pData,DWORD SizeOfData,DWORD Flags
+IDirect3DVolumeTexture9	HRESULT	GetPrivateData	REFGUID refguid,void* pData,DWORD* pSizeOfData
+IDirect3DVolumeTexture9	HRESULT	FreePrivateData	REFGUID refguid
+IDirect3DVolumeTexture9	DWORD	SetPriority	DWORD PriorityNew
+IDirect3DVolumeTexture9	DWORD	GetPriority	
+IDirect3DVolumeTexture9	void	PreLoad	
+IDirect3DVolumeTexture9	D3DRESOURCETYPE	GetType	
+IDirect3DVolumeTexture9	DWORD	SetLOD	DWORD LODNew
+IDirect3DVolumeTexture9	DWORD	GetLOD	
+IDirect3DVolumeTexture9	DWORD	GetLevelCount	
+IDirect3DVolumeTexture9	HRESULT	SetAutoGenFilterType	D3DTEXTUREFILTERTYPE FilterType
+IDirect3DVolumeTexture9	D3DTEXTUREFILTERTYPE	GetAutoGenFilterType	
+IDirect3DVolumeTexture9	void	GenerateMipSubLevels	
+IDirect3DVolumeTexture9	HRESULT	GetLevelDesc	UINT Level,D3DVOLUME_DESC *pDesc
+IDirect3DVolumeTexture9	HRESULT	GetVolumeLevel	UINT Level,IDirect3DVolume9** ppVolumeLevel
+IDirect3DVolumeTexture9	HRESULT	LockBox	UINT Level,D3DLOCKED_BOX* pLockedVolume,CONST D3DBOX* pBox,DWORD Flags
+IDirect3DVolumeTexture9	HRESULT	UnlockBox	UINT Level
+IDirect3DVolumeTexture9	HRESULT	AddDirtyBox	CONST D3DBOX* pDirtyBox
+IDirect3DCubeTexture9	HRESULT	QueryInterface	REFIID riid, void** ppvObj
+IDirect3DCubeTexture9	ULONG	AddRef	
+IDirect3DCubeTexture9	ULONG	Release	
+IDirect3DCubeTexture9	HRESULT	GetDevice	IDirect3DDevice9** ppDevice
+IDirect3DCubeTexture9	HRESULT	SetPrivateData	REFGUID refguid,CONST void* pData,DWORD SizeOfData,DWORD Flags
+IDirect3DCubeTexture9	HRESULT	GetPrivateData	REFGUID refguid,void* pData,DWORD* pSizeOfData
+IDirect3DCubeTexture9	HRESULT	FreePrivateData	REFGUID refguid
+IDirect3DCubeTexture9	DWORD	SetPriority	DWORD PriorityNew
+IDirect3DCubeTexture9	DWORD	GetPriority	
+IDirect3DCubeTexture9	void	PreLoad	
+IDirect3DCubeTexture9	D3DRESOURCETYPE	GetType	
+IDirect3DCubeTexture9	DWORD	SetLOD	DWORD LODNew
+IDirect3DCubeTexture9	DWORD	GetLOD	
+IDirect3DCubeTexture9	DWORD	GetLevelCount	
+IDirect3DCubeTexture9	HRESULT	SetAutoGenFilterType	D3DTEXTUREFILTERTYPE FilterType
+IDirect3DCubeTexture9	D3DTEXTUREFILTERTYPE	GetAutoGenFilterType	
+IDirect3DCubeTexture9	void	GenerateMipSubLevels	
+IDirect3DCubeTexture9	HRESULT	GetLevelDesc	UINT Level,D3DSURFACE_DESC *pDesc
+IDirect3DCubeTexture9	HRESULT	GetCubeMapSurface	D3DCUBEMAP_FACES FaceType,UINT Level,IDirect3DSurface9** ppCubeMapSurface
+IDirect3DCubeTexture9	HRESULT	LockRect	D3DCUBEMAP_FACES FaceType,UINT Level,D3DLOCKED_RECT* pLockedRect,CONST RECT* pRect,DWORD Flags
+IDirect3DCubeTexture9	HRESULT	UnlockRect	D3DCUBEMAP_FACES FaceType,UINT Level
+IDirect3DCubeTexture9	HRESULT	AddDirtyRect	D3DCUBEMAP_FACES FaceType,CONST RECT* pDirtyRect
+IDirect3DVertexBuffer9	HRESULT	QueryInterface	REFIID riid, void** ppvObj
+IDirect3DVertexBuffer9	ULONG	AddRef	
+IDirect3DVertexBuffer9	ULONG	Release	
+IDirect3DVertexBuffer9	HRESULT	GetDevice	IDirect3DDevice9** ppDevice
+IDirect3DVertexBuffer9	HRESULT	SetPrivateData	REFGUID refguid,CONST void* pData,DWORD SizeOfData,DWORD Flags
+IDirect3DVertexBuffer9	HRESULT	GetPrivateData	REFGUID refguid,void* pData,DWORD* pSizeOfData
+IDirect3DVertexBuffer9	HRESULT	FreePrivateData	REFGUID refguid
+IDirect3DVertexBuffer9	DWORD	SetPriority	DWORD PriorityNew
+IDirect3DVertexBuffer9	DWORD	GetPriority	
+IDirect3DVertexBuffer9	void	PreLoad	
+IDirect3DVertexBuffer9	D3DRESOURCETYPE	GetType	
+IDirect3DVertexBuffer9	HRESULT	Lock	UINT OffsetToLock,UINT SizeToLock,void** ppbData,DWORD Flags
+IDirect3DVertexBuffer9	HRESULT	Unlock	
+IDirect3DVertexBuffer9	HRESULT	GetDesc	D3DVERTEXBUFFER_DESC *pDesc
+IDirect3DIndexBuffer9	HRESULT	QueryInterface	REFIID riid, void** ppvObj
+IDirect3DIndexBuffer9	ULONG	AddRef	
+IDirect3DIndexBuffer9	ULONG	Release	
+IDirect3DIndexBuffer9	HRESULT	GetDevice	IDirect3DDevice9** ppDevice
+IDirect3DIndexBuffer9	HRESULT	SetPrivateData	REFGUID refguid,CONST void* pData,DWORD SizeOfData,DWORD Flags
+IDirect3DIndexBuffer9	HRESULT	GetPrivateData	REFGUID refguid,void* pData,DWORD* pSizeOfData
+IDirect3DIndexBuffer9	HRESULT	FreePrivateData	REFGUID refguid
+IDirect3DIndexBuffer9	DWORD	SetPriority	DWORD PriorityNew
+IDirect3DIndexBuffer9	DWORD	GetPriority	
+IDirect3DIndexBuffer9	void	PreLoad	
+IDirect3DIndexBuffer9	D3DRESOURCETYPE	GetType	
+IDirect3DIndexBuffer9	HRESULT	Lock	UINT OffsetToLock,UINT SizeToLock,void** ppbData,DWORD Flags
+IDirect3DIndexBuffer9	HRESULT	Unlock	
+IDirect3DIndexBuffer9	HRESULT	GetDesc	D3DINDEXBUFFER_DESC *pDesc
+IDirect3DSurface9	HRESULT	QueryInterface	REFIID riid, void** ppvObj
+IDirect3DSurface9	ULONG	AddRef	
+IDirect3DSurface9	ULONG	Release	
+IDirect3DSurface9	HRESULT	GetDevice	IDirect3DDevice9** ppDevice
+IDirect3DSurface9	HRESULT	SetPrivateData	REFGUID refguid,CONST void* pData,DWORD SizeOfData,DWORD Flags
+IDirect3DSurface9	HRESULT	GetPrivateData	REFGUID refguid,void* pData,DWORD* pSizeOfData
+IDirect3DSurface9	HRESULT	FreePrivateData	REFGUID refguid
+IDirect3DSurface9	DWORD	SetPriority	DWORD PriorityNew
+IDirect3DSurface9	DWORD	GetPriority	
+IDirect3DSurface9	void	PreLoad	
+IDirect3DSurface9	D3DRESOURCETYPE	GetType	
+IDirect3DSurface9	HRESULT	GetContainer	REFIID riid,void** ppContainer
+IDirect3DSurface9	HRESULT	GetDesc	D3DSURFACE_DESC *pDesc
+IDirect3DSurface9	HRESULT	LockRect	D3DLOCKED_RECT* pLockedRect,CONST RECT* pRect,DWORD Flags
+IDirect3DSurface9	HRESULT	UnlockRect	
+IDirect3DSurface9	HRESULT	GetDC	HDC *phdc
+IDirect3DSurface9	HRESULT	ReleaseDC	HDC hdc
+IDirect3DQuery9	HRESULT	QueryInterface	REFIID riid, void** ppvObj
+IDirect3DQuery9	ULONG	AddRef	
+IDirect3DQuery9	ULONG	Release	
+IDirect3DQuery9	HRESULT	GetDevice	IDirect3DDevice9** ppDevice
+IDirect3DQuery9	D3DQUERYTYPE	GetType	
+IDirect3DQuery9	DWORD	GetDataSize	
+IDirect3DQuery9	HRESULT	Issue	DWORD dwIssueFlags
+IDirect3DQuery9	HRESULT	GetData	void* pData,DWORD dwSize,DWORD dwGetDataFlags

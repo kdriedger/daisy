@@ -55,9 +55,11 @@ void lp_show(lgwin *w, int show);
 void lp_sync(lgwin *w);                   /* move/resize/focus the SDL window from w->x/y/ww/wh */
 void lp_present(lgwin *w);                /* upload pixels and present, if dirty */
 void lp_present_all(void);
+void lp_frame_argb(lgwin *w, const uint32_t *argb, int iw, int ih);  /* a device's back buffer, scaled into the client area */
+lgwin *lg_top(void);                       /* the first top-level window: the desktop a program actually has */
 void lp_close(lgwin *w);                  /* destroy the SDL window and free its pixels */
 void lp_pump(int wait_ms);                /* translate SDL events into messages (0 = poll) */
-void lp_dump(void);                       /* DAISY_SHOT: write the first top window to a PNG */
+void lp_dump(void);                      /* DAISY_SHOT: write the first top window to a PNG */
 void lp_event_script(void);               /* DAISY_EVENTS: apply due scripted input events */
 extern int g_lp_quit;                     /* set by SDL_EVENT_QUIT: windows get WM_CLOSE */
 extern int g_lp_down[512];                /* key state by virtual key (0/1) */

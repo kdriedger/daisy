@@ -15,6 +15,7 @@ typedef i64 LRESULT; typedef u64 WPARAM; typedef i64 LPARAM; typedef u32 UINT; t
 typedef struct { u32 cbSize, style; void *lpfnWndProc; int cbClsExtra, cbWndExtra; HINSTANCE hInstance;
     HICON hIcon; HCURSOR hCursor; HBRUSH hbrBackground; const wchar16 *lpszMenuName, *lpszClassName; HICON hIconSm; } WNDCLASSEXW;
 typedef struct { i64 h; u32 m, pad; WPARAM w; LPARAM l; u32 t; i32 x, y; } MSG;
+#define DAISY_WIN32_RECT
 typedef struct { i32 l, t, r, b; } RECT;
 typedef struct { i32 x, y; } POINT;
 
@@ -29,6 +30,10 @@ DECL(user32, BOOL, TranslateMessage, const MSG *);
 DECL(user32, LRESULT, DispatchMessageW, const MSG *);
 DECL(user32, void, PostQuitMessage, int);
 DECL(user32, BOOL, DestroyWindow, HWND);
+/* Direct3D 9: the one export, and the type it hands back (tests/linux/d3d9/d3d9.h declares the rest) */
+#define DAISY_WIN32_DECL_D3D9
+struct IDirect3D9;
+DECL(d3d9, struct IDirect3D9 *, Direct3DCreate9, u32);
 DECL(user32, HDC, BeginPaint, HWND, void *);
 DECL(user32, BOOL, EndPaint, HWND, const void *);
 DECL(user32, BOOL, InvalidateRect, HWND, const RECT *, BOOL);

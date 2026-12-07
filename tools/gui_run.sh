@@ -9,8 +9,8 @@ exe=$1; shift || true
 [ -f "$exe" ] || { echo "no such program: $exe"; exit 2; }
 exe=$(readlink -f "$exe"); name=$(basename "$exe"); name=${name%.*}; name=gui-$name
 B=build/linux/gui/$name; PY="python3 -I"
-W64SRC="w64/crt.c w64/gap.c w64/ini.c w64/k32.c w64/loader.c w64/natives.c w64/net.c w64/pro.c w64/seh.c w64/shell.c w64/d9_ff.c w64/d9_shader.c w64/dinput.c w64/linux/plat.c w64/linux/u32.c w64/linux/g32.c w64/linux/audio.c w64/linux/a32.c w64/linux/dsnd.c w64/linux/xinput.c"
-W64FLAGS="-O1 -g -Wno-unused -Wno-format -Wno-empty-body -Iw64 -I. -fuse-ld=lld -lpthread -lz -lcrypto -lm -ldl $(pkg-config --cflags --libs sdl3 freetype2)"
+W64SRC="w64/crt.c w64/gap.c w64/ini.c w64/k32.c w64/loader.c w64/natives.c w64/net.c w64/pro.c w64/seh.c w64/shell.c w64/d9_ff.c w64/d9_shader.c w64/dinput.c w64/linux/plat.c w64/linux/u32.c w64/linux/g32.c w64/linux/audio.c w64/linux/a32.c w64/linux/dsnd.c w64/linux/xinput.c w64/linux/d9v_core.c w64/linux/d9v_api.c w64/linux/d9v_dispatch.c w64/linux/d9v_state.c w64/linux/d9v_dev.c w64/linux/d9v_draw.c w64/linux/d9v_thunks.c"
+W64FLAGS="-O1 -g -Wno-unused -Wno-format -Wno-empty-body -Iw64 -I. -Ithird_party/vulkan/include -fuse-ld=lld -Wl,-z,now -lpthread -lz -lcrypto -lm -ldl -lvulkan $(pkg-config --cflags --libs sdl3 freetype2)"
 mkdir -p "$B" || exit 1
 
 $PY pe2mac/pe64.py build "$exe" prog "$B/prog" --elf || exit 1

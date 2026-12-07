@@ -31,8 +31,16 @@ static inline CGSize w64_screen(void) { return CGDisplayBounds(CGMainDisplayID()
 #include <unistd.h>
 #include <errno.h>
 static inline size_t malloc_size(const void *p) { return p ? malloc_usable_size((void *)(uintptr_t)p) : 0; }
+/* glibc 2.36 grew arc4random_buf/arc4random_uniform of its own, declared in stdlib.h. In a TU that
+   reaches stdlib.h before this header (Vulkan's headers do, through stddef/stdio), defining ours is a
+   static declaration after a non-static one and the link fails. On those libc versions use the libc
+   pair - the same calls over the same kernel random source. */
+#if defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 36))
+#include <stdlib.h>
+#else
 static inline void arc4random_buf(void *b, size_t n) { for (size_t o = 0; o < n; ) { ssize_t r = getrandom((char *)b + o, n - o, 0); o += r > 0 ? (size_t)r : 1; } }
 static inline uint32_t arc4random_uniform(uint32_t m) { uint32_t v = 0; arc4random_buf(&v, 4); return v % m; }
+#endif
 #define st_birthtimespec st_ctim    /* struct stat: Linux has no creation time; the change time stands in */
 #define st_atimespec st_atim
 #define st_mtimespec st_mtim

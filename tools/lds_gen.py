@@ -91,7 +91,18 @@ def main(out_path, args):
                 elif s in ('.tdata', '.tbss'):
                     phdr_tag = 'tls'
                 phdrs = ' :' + phdr_tag
-                if s in ('.init_array', '.fini_array', '.data.rel.ro', '.dynamic', '.got', '.got.plt'):
+                # .got holds GLOB_DAT entries the loader writes before RELRO is applied, so it can be
+                # read-only afterwards. .got.plt holds the PLT's lazy-binding slots, which the loader
+                # writes on first call - after that mprotect. It must therefore sit outside the RELRO
+                # range, and on its own page, because protection is applied per page.
+                if s == '.got':
+                    o.write('  .got : { *(.got) }' + phdrs + ' :relro\n')
+                    continue
+                if s == '.got.plt':
+                    o.write('  . = ALIGN(0x1000);\n')
+                    o.write('  .got.plt : { *(.got.plt) *(.got.plt.*) }' + phdrs + '\n')
+                    continue
+                if s in ('.init_array', '.fini_array', '.data.rel.ro', '.dynamic'):
                     phdrs += ' :relro'
                 if s == '.dynamic':
                     phdrs += ' :dyn'

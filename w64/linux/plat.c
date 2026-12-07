@@ -135,6 +135,31 @@ void lp_present(lgwin *w) {
 
 void lp_present_all(void) { for (lgwin *w = g_tops; w; w = w->next) lp_present(w); }
 
+/* A Direct3D back buffer, scaled into the client area. Nearest-neighbour only: a D3D program sets its
+ * own resolution, and a test that draws a 240x160 triangle wants those pixels, not a bilinear blur.
+ * Presenting a D3D frame is also the moment the desktop sees it, so the pixels are uploaded here
+ * rather than waiting for the program's message loop to run lp_present_all. */
+void lp_frame_argb(lgwin *w, const uint32_t *src, int iw, int ih) {
+    if (!w || !w->px || iw <= 0 || ih <= 0) return;
+    for (int y = 0; y < w->ch; y++) {
+        int sy = (int)((int64_t)y * ih / w->ch); if (sy >= ih) sy = ih - 1;
+        const uint32_t *s = src + (size_t)sy * iw;
+        uint32_t *d = w->px + (size_t)y * w->cw;
+        for (int x = 0; x < w->cw; x++) {
+            int sx = (int)((int64_t)x * iw / w->cw); if (sx >= iw) sx = iw - 1;
+            d[x] = s[sx] & 0x00ffffffu;
+        }
+    }
+    w->dirty = 1;
+    lp_present(w);
+}
+
+/* the first top-level window: the desktop a program actually has here */
+lgwin *lg_top(void) {
+    for (lgwin *w = g_tops; w; w = w->next) if (!w->dead && !w->client) return w;
+    return 0;
+}
+
 void lp_close(lgwin *w) {
     lgwin **p = &g_tops; while (*p && *p != w) p = &(*p)->next; if (*p) *p = w->next;
     if (w->tx) SDL_DestroyTexture(w->tx);
