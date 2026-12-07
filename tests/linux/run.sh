@@ -10,9 +10,6 @@
 # Windows binaries come from the msys2 mingw64 repo (cached in build/msys2/). Milestones b-d run only when
 # their inputs are present, so the script stays green where a DLL is still missing.
 cd "$(dirname "$0")/../.."; B=build/linux; PY="python3 -I"; M=build/msys2/mingw64/bin
-# no core dumps: a crashing fixture is a normal part of these tests and must not turn into a
-# crash notice on the desktop
-ulimit -c 0 2>/dev/null || true
 mkdir -p $B
 fails=0
 # the runtime compiles once for every milestone below (files the Mac-only backends need stay out: a64glue.c

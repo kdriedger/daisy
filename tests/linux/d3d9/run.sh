@@ -8,9 +8,6 @@
 #
 #   DISPLAY / WAYLAND_DISPLAY are cleared: nothing here may attach to the real session.
 set -u
-# no core dumps: a crashing fixture is a normal part of these tests and must not turn into a
-# crash notice on the desktop
-ulimit -c 0 2>/dev/null || true
 cd "$(dirname "$0")/../../.." || exit 1
 B=build/linux/d3d9; X=build/win; PY="python3 -I"
 mkdir -p $B $X

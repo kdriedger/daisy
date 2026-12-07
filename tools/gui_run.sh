@@ -4,9 +4,6 @@
 # Env: SDL_VIDEODRIVER=offscreen for headless runs, DAISY_SHOT=frame.png to capture the client
 # area, DAISY_EVENTS="100:keydown:0x41 200:keyup:0x41 300:close" to inject input.
 set -u
-# no core dumps: a crashing fixture is a normal part of these tests and must not turn into a
-# crash notice on the desktop
-ulimit -c 0 2>/dev/null || true
 cd "$(dirname "$0")/.." || exit 1
 exe=$1; shift || true
 [ -f "$exe" ] || { echo "no such program: $exe"; exit 2; }
