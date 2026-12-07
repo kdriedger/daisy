@@ -388,7 +388,8 @@ U(SendMessageA, int64_t, void *h, uint32_t m, uint64_t wp, int64_t lp) { return 
 U(PostMessageW, int, void *h, uint32_t m, uint64_t wp, int64_t lp) { if (h && (uintptr_t)h != 0xffff && !lg_win(h)) return 0; lg_post((uint64_t)(uintptr_t)h, m, wp, lp); return 1; }
 U(PostMessageA, int, void *h, uint32_t m, uint64_t wp, int64_t lp) { return w_user32_PostMessageW(h, m, wp, lp); }
 U(SendNotifyMessageW, int, void *h, uint32_t m, uint64_t a, int64_t b) { lg_send(lg_win(h), m, a, b); return 1; }
-U(PostQuitMessage, void, int code) { g_quit = 1; g_quit_code = code; }
+U(PostQuitMessage, void, int code) { if (lg_trace()) fprintf(stderr, "u32: PostQuitMessage %d\n", code);
+    g_quit = 1; g_quit_code = code; }
 U(CallWindowProcW, int64_t, wndproc p, void *h, uint32_t m, uint64_t a, int64_t b) { if (p) return WCALL(p, h, m, a, b); return lg_defp(lg_win(h), m, a, b); }
 U(CallWindowProcA, int64_t, wndproc p, void *h, uint32_t m, uint64_t a, int64_t b) { return w_user32_CallWindowProcW(p, h, m, a, b); }
 U(DefWindowProcW, int64_t, void *h, uint32_t m, uint64_t a, int64_t b) { return lg_defp(lg_win(h), m, a, b); }
@@ -414,20 +415,39 @@ static int paint_msg(msg64 *o, void *hwnd) {
     return 0;
 }
 
-static int take_msg(msg64 *o, void *hwnd, uint32_t lo, uint32_t hi, int remove) {
-    for (;;) {
-        if (g_quit && !remove) { memset(o, 0, sizeof *o); o->m = 0x0012; o->w = (uint64_t)(int64_t)g_quit_code; return 1; }
-        if (q_pop(o, hwnd, lo, hi, remove)) return 1;
-        if (g_quit) { memset(o, 0, sizeof *o); o->m = 0x0012; o->w = (uint64_t)(int64_t)g_quit_code; return 1; }
-        if ((!lo || (lo <= 0x113 && hi >= 0x113)) && g_ntm) { lg_timers(); if (q_pop(o, hwnd, lo, hi, remove)) return 1; }
-        if ((!lo || (lo <= 0xf && hi >= 0xf)) && paint_msg(o, hwnd)) return 1;
-        return 0;
-    }
+/* WM_QUIT is a thread message, not a window's, and it is consumed when it is taken: PostQuitMessage
+ * raises a flag, the next PeekMessage or GetMessage that asks for everything hands the message over
+ * once, and the flag is gone with it.
+ *
+ * Handing it over again is not the harmless repetition it looks like. A program's loop is
+ *
+ *     while (::PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE)) { dispatch; if (msg.message == WM_QUIT)
+ *     done = true; }
+ *
+ * and it only reaches the test when PeekMessage reports the queue empty. A quit that never leaves
+ * the queue keeps the inner loop turning, so `done` is set and the program never looks at it - this
+ * is exactly where Dear ImGui's DX9 example sat: its window closed at 200 ms, the WM_QUIT reached
+ * it, and the loop kept spinning on a destroyed window until the process was killed. */
+static int quit_msg(msg64 *o, int remove) {
+    memset(o, 0, sizeof *o); o->m = 0x0012; o->w = (uint64_t)(int64_t)g_quit_code;
+    if (remove) g_quit = 0;                          /* taking it is what ends the quit */
+    return 1;
 }
 
+static int take_msg(msg64 *o, void *hwnd, uint32_t lo, uint32_t hi, int remove) {
+    int want = !hwnd && (!lo || (lo <= 0x0012 && hi >= 0x0012));   /* WM_QUIT has no window */
+    if (q_pop(o, hwnd, lo, hi, remove)) return 1;
+    if (g_quit && want) return quit_msg(o, remove);
+    if ((!lo || (lo <= 0x113 && hi >= 0x113)) && g_ntm) { lg_timers(); if (q_pop(o, hwnd, lo, hi, remove)) return 1; }
+    if ((!lo || (lo <= 0xf && hi >= 0xf)) && paint_msg(o, hwnd)) return 1;
+    return 0;
+}
+
+/* The rm argument is PM_REMOVE (0x0001) or PM_NOREMOVE (0): a caller that only looks must not take
+ * the message away, or the next PeekMessage finds an empty queue and the program drops the input. */
 U(PeekMessageW, int, msg64 *o, void *h, uint32_t lo, uint32_t hi, uint32_t rm) {
     lp_pump(0);
-    if (take_msg(o, h, lo, hi, 1)) return 1;
+    if (take_msg(o, h, lo, hi, (int)(rm & 1))) return 1;
     lp_present_all();
     return 0;
 }
@@ -435,7 +455,7 @@ U(PeekMessageA, int, msg64 *o, void *h, uint32_t lo, uint32_t hi, uint32_t rm) {
 U(GetMessageW, int, msg64 *o, void *h, uint32_t lo, uint32_t hi) {
     for (;;) {
         if (take_msg(o, h, lo, hi, 1)) {
-            if (o->m == 0x0012) { g_quit = 0; g_quit_code = 0; return 0; }
+            if (o->m == 0x0012) return 0;            /* the quit itself is what ends a GetMessage loop */
             return 1;
         }
         lp_pump(4);
@@ -445,7 +465,9 @@ U(GetMessageA, int, msg64 *o, void *h, uint32_t lo, uint32_t hi) { return w_user
 U(WaitMessage, int, void) { lp_pump(8); return 1; }
 static int64_t disp(msg64 *m) {
     if (!m) return 0;
-    if (m->m == 0x0012) { g_quit = 1; g_quit_code = (int)m->w; return 0; }
+    /* DispatchMessage of WM_QUIT does nothing on Windows: the flag was already consumed when the
+     * message was taken, and a program can dispatch a queue it read with PM_NOREMOVE. */
+    if (m->m == 0x0012) return 0;
     return lg_send(lg_win(m->h), m->m, m->w, m->l);
 }
 U(DispatchMessageW, int64_t, msg64 *m) { return disp(m); }

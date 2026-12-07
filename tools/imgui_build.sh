@@ -1,0 +1,30 @@
+#!/bin/bash
+# imgui_build.sh [out.exe]: build Dear ImGui's own DX9 example as a Windows x64 PE, unmodified.
+#
+# The target is upstream Dear ImGui at a released tag, checked out OUTSIDE this repo (the source is
+# not vendored: it is a third party's tree, and the point of the rung is that the bytes the runtime
+# runs were written by someone else). Location: $DAISY_IMGUI_DIR, default ~/src/daisy-targets/imgui.
+#
+#   git clone https://github.com/ocornut/imgui ~/src/daisy-targets/imgui
+#   git -C ~/src/daisy-targets/imgui checkout v1.93.1
+#
+# Nothing in that tree is edited. The only build-side additions are flags and one small file of ours
+# (tools/imgui_cxxsup.cpp) for the two things a C++ program needs that this target has no C++
+# runtime for: the static-initialisation guard, and nothing else. zig brings the Windows headers
+# (d3d9.h, tchar.h, windows.h) and links the import libraries; tools/gui_run.sh then converts the PE
+# and runs it against the daisy runtime, which is where its D3D9 and USER32 calls are answered.
+set -eu
+cd "$(dirname "$0")/.." || exit 1
+I=${DAISY_IMGUI_DIR:-$HOME/src/daisy-targets/imgui}
+out=${1:-build/win/imgui-dx9.exe}
+[ -f "$I/imgui.cpp" ] || { echo "no Dear ImGui checkout at $I (set DAISY_IMGUI_DIR)"; exit 2; }
+rev=$(git -C "$I" describe --tags --always 2>/dev/null || echo unknown)
+mkdir -p "$(dirname "$out")"
+zig cc -target x86_64-windows-gnu -O1 -fno-exceptions -fno-rtti -Wl,--subsystem,windows \
+  -o "$out" tools/imgui_cxxsup.cpp \
+  "$I/examples/example_win32_directx9/main.cpp" \
+  "$I/imgui.cpp" "$I/imgui_draw.cpp" "$I/imgui_tables.cpp" "$I/imgui_widgets.cpp" "$I/imgui_demo.cpp" \
+  "$I/backends/imgui_impl_win32.cpp" "$I/backends/imgui_impl_dx9.cpp" \
+  -I"$I" -I"$I/backends" -I"$I/examples/example_win32_directx9" \
+  -ld3d9 -ldxguid -luser32 -lgdi32 -ldwmapi -limm32
+echo "built $out from Dear ImGui $rev (upstream source, unmodified)"

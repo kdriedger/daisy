@@ -51,4 +51,8 @@ if ! clang -no-pie -Wl,-T,"$B/daisy.lds" -o "$B/$name" "$B/main.c" $W64SRC w64/s
   echo "FAIL  link"; grep -E "error|undefined" "$B/link.err" | head -12; exit 1
 fi
 [ -n "${W64_ROOT:-}" ] && export W64_ROOT
+# DAISY_BUILD_ONLY=1 stops after the link: a run of the program is a separate, time-bounded thing
+# (tests/linux/gui/run.sh and the g1 gate run it themselves), and a build that also executes the
+# program cannot be timed or cancelled by whoever called it.
+[ -n "${DAISY_BUILD_ONLY:-}" ] && exit 0
 exec "$B/$name" "$@"
