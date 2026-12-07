@@ -201,12 +201,50 @@ Under the trace, each draw prints its vertex and index counts and its FVF, which
 of this rung was found: four draws, one staging buffer, and every one of them reading the last upload
 because the command buffer is only executed at `Present`.
 
+## f3 - the textured cube
+
+The third rung: the program's own shaders. `tests/linux/d3d9/f3_cube.c` hands two blocks of shader
+bytecode to `CreateVertexShader` and `CreatePixelShader` the way any D3D9 program does, sets a vertex
+declaration, a vertex and an index buffer, a 64x64 checker texture sampled through the pixel shader,
+and a world-view-projection matrix in `c0`. It draws twice: yaw 0, then 45 degrees.
+
+```sh
+bash tests/linux/d3d9/run.sh f3
+```
+
+This rung is two passes, and the first one is not a test of the frame:
+
+1. **learn.** With `DAISY_LEARN_DIR=build/linux/d3d9/learn`, the run records the bytecode the program
+   shipped. No SPIR-V exists yet, so nothing draws - and that is fine, nothing is being judged.
+2. **bake and check.** `tools/d9v_bake.py <learn-dir> -o w64/linux/d9v_bake.inc --check` must
+   reproduce the committed table byte for byte, and `tools/d9v_asm.py --check` must reproduce the
+   `.inc` from the `.asm` under `tests/linux/d3d9/shaders/`.
+
+Only then are the two frames judged, and they are judged exactly: at yaw 0 the front face fills
+x=45..194, y=30..129 and every one of those pixels is one of the two checker colours; at yaw 45 the
+silhouette is x=14..225. So the pixels that frame 1 calls clear colour are cube in frame 2 - the
+matrix arrived, and the texture and the sampler and the pixel shader's constant with it.
+
+When the lane fails, the useful next step is to run the passes by hand and look at what each wrote:
+
+```sh
+tools/gui_build.sh tests/linux/d3d9/f3_cube.c build/win/f3.exe
+rm -rf /tmp/learn && mkdir -p /tmp/learn
+env -u DISPLAY -u WAYLAND_DISPLAY SDL_VIDEODRIVER=offscreen \
+    DAISY_LEARN_DIR=/tmp/learn tools/gui_run.sh build/win/f3.exe     # records, draws nothing
+python3 -I tools/d9v_bake.py /tmp/learn -o /tmp/bake.inc                # one ok line per shader
+F3_FRAMES=1 DAISY_SHOT=/tmp/f3a.png tools/gui_run.sh build/win/f3.exe # yaw 0
+```
+
+`F3_FRAMES` is a fixture knob, not a runtime one: the runtime keeps every `DAISY_*` name out of the
+environment a Windows program sees (`w64/crt.c`, `env_mac`), so a fixture cannot read its settings.
+
 ## The whole ladder, judged
 
 ```sh
 bash tests/linux/gui/run.sh            # e1 e2 e3 e4 e5 e6
 bash tests/linux/gui/run.sh e6         # just one lane
-bash tests/linux/d3d9/run.sh           # f1, f2, and every rung phase 5 has
+bash tests/linux/d3d9/run.sh           # f1, f2, f3, and every rung phase 5 has
 ```
 
 Each lane builds its PE, runs it offscreen with `DAISY_EVENTS`/`DAISY_SHOT`, and judges the captured

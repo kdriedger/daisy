@@ -35,8 +35,9 @@ on, so the device selection asks for Vulkan 1.3 and says so when it cannot find 
 ## Shaders arrive as SPIR-V, from a build-time tool
 
 Nothing compiles or translates a shader while a program runs. A learn run records the bytecode a
-program hands to `CreateVertexShader` / `CreatePixelShader` into `W64_LEARN_DIR`; a build-time tool
-turns the recorded bytecode into SPIR-V; the device only ever sees those blobs. A program whose
+program hands to `CreateVertexShader` / `CreatePixelShader` into `DAISY_LEARN_DIR`; `tools/d9v_bake.py`
+turns each recording into SPIR-V, keyed by a hash of that bytecode, and writes the table the build
+compiles in (`w64/linux/d9v_bake.inc`); the device only ever sees those blobs. A program whose
 shaders were never recorded gets a traced `not implemented` line and a stubbed draw, not a silent
 translation - the same contract the rest of the Windows modules live under.
 
@@ -48,7 +49,7 @@ f1 needs no shader at all: it calls `Clear` twice and `Present`s each frame.
 |---|---|---|
 | **f1** | the object model and present path: `Direct3DCreate9`, `CreateDevice`, `Clear`, `Present` twice | exit 0, `f1 ok`, `f1 client 240 x 160`, PNG solid `2060c0` |
 | **f2** | geometry: `DrawPrimitiveUP`, `DrawPrimitive` from a locked vertex buffer, `DrawIndexedPrimitive` from a locked index buffer, FVF, the triangle | exit 0, `f2 ok`, four fills at four exact places, one interpolated colour |
-| f3 | shaders: SM2/SM3 recorded by a learn run, SPIR-V at build time, a textured spinning cube | PNG pixels at known frames |
+| **f3** | shaders: SM2/SM3 recorded by a learn run, SPIR-V at build time, a textured spinning cube | PNG pixels at two known yaws |
 | f4 | a small real third-party D3D9 demo, end to end, nothing stubbed that its frame needs | its own screen, read back |
 
 Every rung is headless. `tests/linux/d3d9/run.sh` clears `DISPLAY` and `WAYLAND_DISPLAY`, runs with
@@ -106,6 +107,59 @@ single triangle with red, green and blue corners, drawn from the stack, and its 
 checked with `sample:` - a new predicate that allows a per-channel tolerance at one pixel, because an
 interpolated corner is the driver's arithmetic over a barycentric weight of ~0.96, not a value the
 program chose.
+
+## f3: green
+
+```
+== shaders: learn and bake
+ok   f3: both shaders recorded from the bytecode the program shipped
+ok   f3: f3_shaders.inc is what the .asm assembles to
+ok   f3: w64/linux/d9v_bake.inc is what these shaders bake to
+== f3 textured cube
+f3 drew 2 frames of a textured cube, 2 shaders from the bake table
+f3 ok
+ok    solid:0,0,14,160,101820                    2240/2240 pixels are 101820
+ok    solid:226,0,240,160,101820                 2240/2240 pixels are 101820
+ok    sample:20,80,e04020,0                      is e04020, e04020 off by 0 (tolerance 0)
+ok    sample:220,80,2040e0,0                     is 2040e0, 2040e0 off by 0 (tolerance 0)
+ok    count:0,0,240,160,e04020,10000             10600 pixels of e04020 (need 10000)
+ok    count:0,0,240,160,2040e0,10000             10600 pixels of 2040e0 (need 10000)
+ok   f3 yaw 45: the second frame is the cube turned, wider than the first by the matrix
+```
+
+`tests/linux/d3d9/f3_cube.c` ships its two shaders the way a program does - as bytecode. The `.asm`
+files under `tests/linux/d3d9/shaders/` are the source a person edits; `tools/d9v_asm.py` assembles
+them into `f3_shaders.inc`, and the fixture hands those words to `CreateVertexShader` /
+`CreatePixelShader`. Nothing in the runtime reads assembly. The test is two passes:
+
+1. **learn** - `DAISY_LEARN_DIR` set, no SPIR-V needed: the run records the bytecode and exits 0.
+2. **bake and check** - `tools/d9v_bake.py <learn-dir> -o w64/linux/d9v_bake.inc --check` must
+   reproduce the committed table exactly, and `tools/d9v_asm.py --check` must reproduce the `.inc`
+   from the `.asm`. Then the frames are judged.
+
+The camera is orthographic and the cube turns 45 degrees per frame by one fixed matrix multiplied in
+(no trig, so every run is bit-identical). At yaw 0 the front face is exactly x=45..194, y=30..129 and
+the checker's blocks are 7252 pixels each; at yaw 45 the silhouette is exactly x=14..225. The pixels
+the first frame calls background are cube in the second, which is the transform proven to have
+reached the shader rather than the clear colour.
+
+## Three defects f3 found
+
+* **`CreateTexture` read its arguments one slot low.** Every other helper takes `a[0]` as the
+  interface - the generated thunks put `this` in slot zero - but `d9v_create_texture` read `a[0]` as
+  Width, so the `Usage` flag arrived as the format and every texture was refused as
+  `format 0 has no Vulkan format`. The 1x1 white fallback texture had the matching bug the other way,
+  which is how the two conventions could both look plausible; both are on `a[0] == this` now.
+* **The header could not name a vertex declaration.** `tools/d3d9_enums.txt` had no
+  `D3DDECLTYPE`/`D3DDECLUSAGE` enums and no `D3DTS_WORLD`, and its `D3DTEXTUREFILTERTYPE` was eight
+  comment lines where POINT/LINEAR/ANISOTROPIC had been, so no fixture could ask for point sampling.
+  The generator also emitted those placeholder lines as `//,` into the header; it now drops them.
+* **Shader constants are the transpose.** `m4x4` bakes to `dot(v, c#)`, so the constant registers
+  hold the matrix's *columns*, not the row-major matrix a program keeps. Uploading the row-major
+  matrix turned the cube about the wrong axis - the first render was 94 pixels wide and 127 tall
+  instead of 212 by 100 - and nothing in the API says so, because on Windows every program gets this
+  from D3DX or from `SetTransform`. The fixture transposes, and says why in a comment for the next
+  person who writes one.
 
 ## Three defects f2 found
 
