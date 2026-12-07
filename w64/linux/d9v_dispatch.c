@@ -44,7 +44,9 @@ static uint64_t dev9_call(d9v_dev *d, uint32_t idx, const uint64_t *a) {
         return D3D_OK;
     }
     case D9V_M_IDirect3DDevice9_GetDisplayMode: {
-        uint32_t *m = (uint32_t *)(uintptr_t)a[1];
+        /* GetDisplayMode(SwapChain, pMode): the out parameter is the second argument after `this` */
+        uint32_t *m = (uint32_t *)(uintptr_t)a[2];
+        if (!m) return D3DERR_INVALIDCALL;
         m[0] = (uint32_t)d->w; m[1] = (uint32_t)d->h; m[2] = 60; m[3] = d->vfmt == VK_FORMAT_B8G8R8A8_UNORM ? 22 : 21;
         return D3D_OK;
     }
