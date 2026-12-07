@@ -315,3 +315,35 @@ bash tests/linux/d3d9/run.sh           # f1, f2, f3, f4 - every rung phase 5 has
 Each lane builds its PE, runs it offscreen with `DAISY_EVENTS`/`DAISY_SHOT`, and judges the captured
 PNG (or the raw PCM) with `pngcheck.py`/`pcmcheck.py`. Exit 0 means every milestone passed; the log
 of each run is left in `build/linux/gui/`.
+
+## g1 - Dear ImGui, watched rather than judged
+
+Every program above was written here, so every one of them knows what this runtime does. This one
+does not: it is Dear ImGui v1.93.1's own `examples/example_win32_directx9`, built from the tag with
+nothing changed. It puts a state block, pre-transformed vertices, an A8B8G8R8 font atlas and a
+64-bit C++ build in front of the runtime all at once, and the frame it draws is the closest thing to
+"a real program" this ladder has.
+
+```sh
+bash tools/imgui_build.sh                      # 6 s, upstream source, unmodified
+tools/gui_run.sh build/win/imgui-dx9.exe       # a real window, on your desktop
+```
+
+There is no `DAISY_SHOT` here and no `SDL_VIDEODRIVER=offscreen`: this is the run you watch. Close
+the window and the program must end by itself - that is the whole point of the quit path, and the
+reason the rung exists. If it keeps spinning after the window is gone, the message loop is being
+handed a `WM_QUIT` it can never take.
+
+Worth doing in the window: drag the *Hello, world!* window by its title bar, collapse it, click the
+*Button* (the counter goes up), untick *Demo Window* (the demo closes), tick *Another Window*, and
+scroll the demo's long lists. Text that renders red instead of grey is a font atlas that arrived as
+one channel; text that renders as boxes is a glyph quads bug; a demo window that will not resize is
+the state block.
+
+```sh
+bash tests/linux/d3d9/run.sh g1                # the same program, judged
+```
+
+That lane runs it twice, offscreen: once closing at 300 ms and once clicking the demo window's
+checkbox first, then checks the two PNGs - the demo window is there in the first and gone in the
+second, and the text is neutral rather than one channel of the atlas.

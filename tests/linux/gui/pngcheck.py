@@ -4,11 +4,19 @@
     pngcheck.py frame.png 200x120 solid:0,0,200,40,cc2020 count:0,0,200,40,ffffff,100
 
 Assertions, one per argument after the size:
-    solid:X0,Y0,X1,Y1,RRGGBB     every pixel in the half-open box is exactly that colour
+    solid:X0,Y0,X1,Y1,RRGGBB[,TOL] every pixel in the half-open box is that colour, by default
+                                 exactly; a tolerance is for a colour the driver rounds - Clear's
+                                 0.45 reaches the image as 0x72 on a conversion that truncates and
+                                 0x73 on one that rounds
     count:X0,Y0,X1,Y1,RRGGBB,MIN at least MIN pixels in the box are that colour
     diff:X0,Y0,X1,Y1,RRGGBB,MIN  at least MIN pixels in the box are NOT that colour
     ink:X0,Y0,X1,Y1,RRGGBB,MIN   at least MIN pixels in the box differ from that colour by more
                                  than 24 in some channel - antialiased glyph edges included
+    grey:X0,Y0,X1,Y1,MIN[,LVL,TOL] at least MIN pixels in the box are neutral - all three channels
+                                 within TOL (16) of each other - and at least LVL (170) bright.
+                                 This is how a text-covered box proves the font atlas arrived with
+                                 its three colour channels: a single-channel texture samples as
+                                 (r, 0, 0, 1), so glyphs drawn from it are red, not grey
     sample:X,Y,RRGGBB,TOL        the pixel at X,Y is within TOL of that colour in every channel -
                                  for a point a rasteriser interpolated, where the exact value is
                                  the driver's arithmetic rather than the program's intent
@@ -91,6 +99,10 @@ def main(argv):
         hits = sum(1 for y in range(y0, y1) for x in range(x0, x1) if px[y * W + x][:3] == c)
         total = (x1 - x0) * (y1 - y0)
         if kind == 'solid':
+            if len(f) > 5:
+                tol = int(f[5])
+                hits = sum(1 for y in range(y0, y1) for x in range(x0, x1)
+                           if max(abs(px[y * W + x][i] - c[i]) for i in range(3)) <= tol)
             ok = hits == total
             print('%s  %-42s %d/%d pixels are %02x%02x%02x' % ('ok  ' if ok else 'FAIL', spec, hits, total, *c))
         elif kind == 'ink':
@@ -98,6 +110,14 @@ def main(argv):
                        if max(abs(px[y * W + x][i] - c[i]) for i in range(3)) > 24)
             ok = hits >= int(f[5])
             print('%s  %-42s %d inked pixels (need %s)' % ('ok  ' if ok else 'FAIL', spec, hits, f[5]))
+        elif kind == 'grey':
+            lvl = int(f[5]) if len(f) > 5 else 170
+            tol = int(f[6]) if len(f) > 6 else 16
+            hits = sum(1 for y in range(y0, y1) for x in range(x0, x1)
+                       if min(px[y * W + x][:3]) >= lvl
+                       and max(px[y * W + x][:3]) - min(px[y * W + x][:3]) <= tol)
+            ok = hits >= int(f[4])
+            print('%s  %-42s %d neutral, bright pixels (need %s)' % ('ok  ' if ok else 'FAIL', spec, hits, f[4]))
         elif kind == 'count':
             ok = hits >= int(f[5])
             print('%s  %-42s %d pixels of %02x%02x%02x (need %s)' % ('ok  ' if ok else 'FAIL', spec, hits, *c, f[5]))

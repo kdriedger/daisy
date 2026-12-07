@@ -1,5 +1,5 @@
 #!/bin/bash
-# tests/linux/d3d9/run.sh [f1 f2 f3 f4]: the Direct3D 9-on-Vulkan milestones, headless.
+# tests/linux/d3d9/run.sh [f1 f2 f3 f4 g1]: the Direct3D 9-on-Vulkan milestones, headless.
 #
 # Same shape as tests/linux/gui/run.sh: a real PE32+ Windows program, built with clang/lld against
 # the same import stubs, converted to a native Linux ELF and run with SDL_VIDEODRIVER=offscreen so
@@ -11,7 +11,7 @@ set -u
 cd "$(dirname "$0")/../../.." || exit 1
 B=build/linux/d3d9; X=build/win; PY="python3 -I"
 mkdir -p $B $X
-IMPL="f1 f2 f3 f4"
+IMPL="f1 f2 f3 f4 g1"
 want="${*:-$IMPL}"
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
@@ -181,6 +181,66 @@ if sel f4; then
             count:235,138,560,483,8080a0,20000 \
             && ok "f4: the demo's cube is where its own matrices put it, both checker colours present" \
             || bad "f4: the frame is not the third party demo's cube at the place its matrices name"
+    fi
+fi
+
+# ---- g1: Dear ImGui's DX9 example, upstream source unmodified, driven headless --------------------
+# Every rung above is a program written here, which means each of them was written by someone who
+# knew what this runtime does. This one was not. It is Dear ImGui v1.93.1's
+# examples/example_win32_directx9, built straight from the tag by tools/imgui_build.sh, and it
+# arrives with a renderer's assumptions already baked in: one state block captured and applied per
+# draw list, pre-transformed vertices through D3DFVF_XYZRHW, an A8B8G8R8 font atlas, and a message
+# loop that ends when its window does. A frame drawn correctly here is evidence about a program
+# nobody in this repository wrote.
+#
+# Two runs, because the second one carries the interesting pixels. The first closes the window at
+# 300 ms and must *exit on its own*: PeekMessage handing WM_QUIT over more than once never gives the
+# program an empty queue, its inner loop never ends, and this rung's timeout kills it instead. The
+# second clicks the demo window's checkbox and the demo window must be gone afterwards while the
+# window that stays is still drawing - input reached Dear ImGui and the frame after it is the new
+# frame. Client (76,113) is desktop (176,213) because the example creates its window at 100,100.
+if sel g1; then
+    echo "== g1 dear imgui dx9 example"
+    G1IMG=$(pwd)/build/linux/gui/gui-imgui-dx9/gui-imgui-dx9
+    BABS=$(pwd)/$B
+    bash tools/imgui_build.sh > "$B/g1.build" 2>&1
+    if ! grep -q 'upstream source, unmodified' "$B/g1.build"; then
+        bad "g1: the example did not build"; tail -12 "$B/g1.build"
+    elif ! DAISY_BUILD_ONLY=1 tools/gui_run.sh "$X/imgui-dx9.exe" > "$B/g1.link" 2>&1; then
+        bad "g1: the example did not link"; tail -12 "$B/g1.link"
+    else
+        # the example writes imgui.ini beside its working directory, so it runs with $B as one
+        rm -f "$B/g1_open.png" "$B/g1_click.png"
+        ( cd "$B" && env -u DISPLAY -u WAYLAND_DISPLAY SDL_VIDEODRIVER=offscreen \
+              DAISY_SHOT="$BABS/g1_open.png" DAISY_EVENTS="300:close" \
+              timeout -s KILL 60 "$G1IMG" > g1_open.log 2>&1 )
+        rc=$?
+        ( cd "$B" && env -u DISPLAY -u WAYLAND_DISPLAY SDL_VIDEODRIVER=offscreen \
+              DAISY_SHOT="$BABS/g1_click.png" DAISY_EVENTS="400:move:176,213 450:down 520:up 700:close" \
+              timeout -s KILL 60 "$G1IMG" > g1_click.log 2>&1 )
+        rc2=$?
+        if [ $rc -ne 0 ]; then
+            bad "g1 open: exit $rc - the message loop did not end when the window closed"
+        elif [ $rc2 -ne 0 ]; then
+            bad "g1 click: exit $rc2"
+        elif ! $PY tests/linux/gui/pngcheck.py "$B/g1_open.png" 1280x800 \
+                diff:700,60,1100,240,728c99,30000 \
+                grey:68,64,386,230,200 \
+                > "$B/g1_open.check"; then
+            bad "g1 open: the frame is not Dear ImGui's demo window over Clear's colour"
+            sed 's/^/    /' "$B/g1_open.check"
+        else
+            ok "g1 open: the demo window drew, its text is neutral rather than one channel of the atlas"
+        fi
+        if [ $rc2 -eq 0 ] && ! $PY tests/linux/gui/pngcheck.py "$B/g1_click.png" 1280x800 \
+                solid:700,60,1100,240,728c99,1 \
+                grey:68,64,386,230,150 \
+                > "$B/g1_click.check"; then
+            bad "g1 click: the demo window is still there after its checkbox was clicked"
+            sed 's/^/    /' "$B/g1_click.check"
+        elif [ $rc2 -eq 0 ]; then
+            ok "g1 click: the click closed the demo window and the other window still drew"
+        fi
     fi
 fi
 
