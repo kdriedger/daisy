@@ -1,0 +1,3 @@
+/* <cmath> for a target with no C++ library: the trigonometry the demo uses. */
+#pragma once
+#include "daisy_cxx_shim.h"

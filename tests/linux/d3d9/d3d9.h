@@ -7,6 +7,12 @@
  * is why the runtime reads its tail at dword 11 rather than dword 10.
  */
 #pragma once
+/* A Direct3D 9 program includes <windows.h> for these; here the Direct3D header is the whole SDK, so
+ * the two constants windows.h would have brought in are here, guarded so a real windows.h still wins. */
+#ifndef TRUE
+#define TRUE 1
+#define FALSE 0
+#endif
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32;
 typedef unsigned long long u64; typedef long long i64; typedef int i32;
 typedef short i16;
@@ -44,11 +50,33 @@ typedef struct {
 typedef struct { u32 w, h; D3DFORMAT fmt; u32 refresh; } D3DDISPLAYMODE;
 typedef struct { u32 x, y, w, h; float minz, maxz; } D3DVIEWPORT9;
 typedef struct { u32 adapter, devtype, pad; HWND focus; u32 flags; } D3DDEVICE_CREATION_PARAMETERS;
+/* The fields a real program names (BackBufferWidth, hDeviceWindow, EnableAutoDepthStencil, ...) beside
+ * the short names the fixtures here use, in anonymous unions so both spellings address the same dword
+ * and the layout stays the one the runtime reads by offset. */
 typedef struct {
-    u32 w, h, fmt, count; u32 ms, msq, swap; HWND hwnd; u32 windowed, autods, dsfmt, flags, refresh, interval;
+    union { u32 w; u32 BackBufferWidth; };
+    union { u32 h; u32 BackBufferHeight; };
+    union { u32 fmt; u32 BackBufferFormat; };
+    union { u32 count; u32 BackBufferCount; };
+    union { u32 ms; u32 MultiSampleType; };
+    union { u32 msq; u32 MultiSampleQuality; };
+    union { u32 swap; u32 SwapEffect; };
+    union { HWND hwnd; HWND hDeviceWindow; };
+    union { u32 windowed; BOOL Windowed; };
+    union { u32 autods; BOOL EnableAutoDepthStencil; };
+    union { u32 dsfmt; D3DFORMAT AutoDepthStencilFormat; };
+    union { u32 flags; u32 Flags; };
+    union { u32 refresh; u32 FullScreen_RefreshRateInHz; };
+    union { u32 interval; u32 PresentationInterval; };
 } D3DPRESENT_PARAMETERS;
+#ifndef FAILED
+#define FAILED(hr) (((HRESULT)(hr)) < 0)
+#endif
+#ifndef SUCCEEDED
+#define SUCCEEDED(hr) (((HRESULT)(hr)) >= 0)
+#endif
 typedef struct { u32 w, h, fmt, pool, ms, msq, usage; } D3DSURFACE_DESC;
-typedef struct { u32 pitch; void *bits; } D3DLOCKED_RECT;
+typedef struct { union { u32 pitch; u32 Pitch; }; union { void *bits; void *pBits; }; } D3DLOCKED_RECT;
 typedef struct { u32 size, usage, fvf, pool; } D3DVERTEXBUFFER_DESC;
 typedef struct { u32 size, usage, fmt, pool; } D3DINDEXBUFFER_DESC;
 typedef struct { u16 stream, offset, type, method, usage, usageindex; } D3DVERTEXELEMENT9;
@@ -73,6 +101,7 @@ typedef struct { u32 pitch, slicepitch; void *bits; } D3DLOCKED_BOX;
 #define D3DCOLOR_RGBA(r,g,b,a) D3DCOLOR_ARGB(a,r,g,b)
 #define D3DCOLOR_XRGB(r,g,b) D3DCOLOR_ARGB(0xff,r,g,b)
 typedef int HRESULT;
+#define D3D_SDK_VERSION 32
 enum {
     D3DFMT_UNKNOWN = 0,
     D3DFMT_R8G8B8 = 20,
@@ -588,6 +617,88 @@ typedef struct IDirect3DVertexBuffer9 IDirect3DVertexBuffer9;
 typedef struct IDirect3DIndexBuffer9 IDirect3DIndexBuffer9;
 typedef struct IDirect3DSurface9 IDirect3DSurface9;
 typedef struct IDirect3DQuery9 IDirect3DQuery9;
+typedef struct IDirect3DResource9 IDirect3DResource9;
+typedef struct IDirect3DBaseTexture9 IDirect3DBaseTexture9;
+
+/* IDirect3DResource9: the slots IDirect3DVertexBuffer9, IDirect3DIndexBuffer9, IDirect3DSurface9 share, in vtable order. */
+typedef struct IDirect3DResource9Vtbl {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(IDirect3DResource9 *This, REFIID riid, void** ppvObj);
+    ULONG (STDMETHODCALLTYPE *AddRef)(IDirect3DResource9 *This);
+    ULONG (STDMETHODCALLTYPE *Release)(IDirect3DResource9 *This);
+    HRESULT (STDMETHODCALLTYPE *GetDevice)(IDirect3DResource9 *This, IDirect3DDevice9** ppDevice);
+    HRESULT (STDMETHODCALLTYPE *SetPrivateData)(IDirect3DResource9 *This, REFGUID refguid,CONST void* pData,DWORD SizeOfData,DWORD Flags);
+    HRESULT (STDMETHODCALLTYPE *GetPrivateData)(IDirect3DResource9 *This, REFGUID refguid,void* pData,DWORD* pSizeOfData);
+    HRESULT (STDMETHODCALLTYPE *FreePrivateData)(IDirect3DResource9 *This, REFGUID refguid);
+    DWORD (STDMETHODCALLTYPE *SetPriority)(IDirect3DResource9 *This, DWORD PriorityNew);
+    DWORD (STDMETHODCALLTYPE *GetPriority)(IDirect3DResource9 *This);
+    void (STDMETHODCALLTYPE *PreLoad)(IDirect3DResource9 *This);
+    D3DRESOURCETYPE (STDMETHODCALLTYPE *GetType)(IDirect3DResource9 *This);
+} IDirect3DResource9Vtbl;
+struct IDirect3DResource9 {
+    IDirect3DResource9Vtbl *lpVtbl;
+#ifdef __cplusplus
+    HRESULT QueryInterface(REFIID riid, void** ppvObj) { return ((IDirect3DResource9Vtbl *)lpVtbl)->QueryInterface(this, riid, ppvObj); }
+    ULONG AddRef(void) { return ((IDirect3DResource9Vtbl *)lpVtbl)->AddRef(this); }
+    ULONG Release(void) { return ((IDirect3DResource9Vtbl *)lpVtbl)->Release(this); }
+    HRESULT GetDevice(IDirect3DDevice9** ppDevice) { return ((IDirect3DResource9Vtbl *)lpVtbl)->GetDevice(this, ppDevice); }
+    HRESULT SetPrivateData(REFGUID refguid, CONST void* pData, DWORD SizeOfData, DWORD Flags) { return ((IDirect3DResource9Vtbl *)lpVtbl)->SetPrivateData(this, refguid, pData, SizeOfData, Flags); }
+    HRESULT GetPrivateData(REFGUID refguid, void* pData, DWORD* pSizeOfData) { return ((IDirect3DResource9Vtbl *)lpVtbl)->GetPrivateData(this, refguid, pData, pSizeOfData); }
+    HRESULT FreePrivateData(REFGUID refguid) { return ((IDirect3DResource9Vtbl *)lpVtbl)->FreePrivateData(this, refguid); }
+    DWORD SetPriority(DWORD PriorityNew) { return ((IDirect3DResource9Vtbl *)lpVtbl)->SetPriority(this, PriorityNew); }
+    DWORD GetPriority(void) { return ((IDirect3DResource9Vtbl *)lpVtbl)->GetPriority(this); }
+    void PreLoad(void) { ((IDirect3DResource9Vtbl *)lpVtbl)->PreLoad(this); }
+    D3DRESOURCETYPE GetType(void) { return ((IDirect3DResource9Vtbl *)lpVtbl)->GetType(this); }
+#endif
+};
+
+
+/* IDirect3DBaseTexture9: the slots IDirect3DTexture9, IDirect3DVolumeTexture9, IDirect3DCubeTexture9 share, in vtable order. */
+typedef struct IDirect3DBaseTexture9Vtbl {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(IDirect3DBaseTexture9 *This, REFIID riid, void** ppvObj);
+    ULONG (STDMETHODCALLTYPE *AddRef)(IDirect3DBaseTexture9 *This);
+    ULONG (STDMETHODCALLTYPE *Release)(IDirect3DBaseTexture9 *This);
+    HRESULT (STDMETHODCALLTYPE *GetDevice)(IDirect3DBaseTexture9 *This, IDirect3DDevice9** ppDevice);
+    HRESULT (STDMETHODCALLTYPE *SetPrivateData)(IDirect3DBaseTexture9 *This, REFGUID refguid,CONST void* pData,DWORD SizeOfData,DWORD Flags);
+    HRESULT (STDMETHODCALLTYPE *GetPrivateData)(IDirect3DBaseTexture9 *This, REFGUID refguid,void* pData,DWORD* pSizeOfData);
+    HRESULT (STDMETHODCALLTYPE *FreePrivateData)(IDirect3DBaseTexture9 *This, REFGUID refguid);
+    DWORD (STDMETHODCALLTYPE *SetPriority)(IDirect3DBaseTexture9 *This, DWORD PriorityNew);
+    DWORD (STDMETHODCALLTYPE *GetPriority)(IDirect3DBaseTexture9 *This);
+    void (STDMETHODCALLTYPE *PreLoad)(IDirect3DBaseTexture9 *This);
+    D3DRESOURCETYPE (STDMETHODCALLTYPE *GetType)(IDirect3DBaseTexture9 *This);
+    DWORD (STDMETHODCALLTYPE *SetLOD)(IDirect3DBaseTexture9 *This, DWORD LODNew);
+    DWORD (STDMETHODCALLTYPE *GetLOD)(IDirect3DBaseTexture9 *This);
+    DWORD (STDMETHODCALLTYPE *GetLevelCount)(IDirect3DBaseTexture9 *This);
+    HRESULT (STDMETHODCALLTYPE *SetAutoGenFilterType)(IDirect3DBaseTexture9 *This, D3DTEXTUREFILTERTYPE FilterType);
+    D3DTEXTUREFILTERTYPE (STDMETHODCALLTYPE *GetAutoGenFilterType)(IDirect3DBaseTexture9 *This);
+    void (STDMETHODCALLTYPE *GenerateMipSubLevels)(IDirect3DBaseTexture9 *This);
+} IDirect3DBaseTexture9Vtbl;
+#ifdef __cplusplus
+struct IDirect3DBaseTexture9 : public IDirect3DResource9 {
+#else
+struct IDirect3DBaseTexture9 {
+    IDirect3DBaseTexture9Vtbl *lpVtbl;
+#endif
+#ifdef __cplusplus
+    HRESULT QueryInterface(REFIID riid, void** ppvObj) { return ((IDirect3DBaseTexture9Vtbl *)lpVtbl)->QueryInterface(this, riid, ppvObj); }
+    ULONG AddRef(void) { return ((IDirect3DBaseTexture9Vtbl *)lpVtbl)->AddRef(this); }
+    ULONG Release(void) { return ((IDirect3DBaseTexture9Vtbl *)lpVtbl)->Release(this); }
+    HRESULT GetDevice(IDirect3DDevice9** ppDevice) { return ((IDirect3DBaseTexture9Vtbl *)lpVtbl)->GetDevice(this, ppDevice); }
+    HRESULT SetPrivateData(REFGUID refguid, CONST void* pData, DWORD SizeOfData, DWORD Flags) { return ((IDirect3DBaseTexture9Vtbl *)lpVtbl)->SetPrivateData(this, refguid, pData, SizeOfData, Flags); }
+    HRESULT GetPrivateData(REFGUID refguid, void* pData, DWORD* pSizeOfData) { return ((IDirect3DBaseTexture9Vtbl *)lpVtbl)->GetPrivateData(this, refguid, pData, pSizeOfData); }
+    HRESULT FreePrivateData(REFGUID refguid) { return ((IDirect3DBaseTexture9Vtbl *)lpVtbl)->FreePrivateData(this, refguid); }
+    DWORD SetPriority(DWORD PriorityNew) { return ((IDirect3DBaseTexture9Vtbl *)lpVtbl)->SetPriority(this, PriorityNew); }
+    DWORD GetPriority(void) { return ((IDirect3DBaseTexture9Vtbl *)lpVtbl)->GetPriority(this); }
+    void PreLoad(void) { ((IDirect3DBaseTexture9Vtbl *)lpVtbl)->PreLoad(this); }
+    D3DRESOURCETYPE GetType(void) { return ((IDirect3DBaseTexture9Vtbl *)lpVtbl)->GetType(this); }
+    DWORD SetLOD(DWORD LODNew) { return ((IDirect3DBaseTexture9Vtbl *)lpVtbl)->SetLOD(this, LODNew); }
+    DWORD GetLOD(void) { return ((IDirect3DBaseTexture9Vtbl *)lpVtbl)->GetLOD(this); }
+    DWORD GetLevelCount(void) { return ((IDirect3DBaseTexture9Vtbl *)lpVtbl)->GetLevelCount(this); }
+    HRESULT SetAutoGenFilterType(D3DTEXTUREFILTERTYPE FilterType) { return ((IDirect3DBaseTexture9Vtbl *)lpVtbl)->SetAutoGenFilterType(this, FilterType); }
+    D3DTEXTUREFILTERTYPE GetAutoGenFilterType(void) { return ((IDirect3DBaseTexture9Vtbl *)lpVtbl)->GetAutoGenFilterType(this); }
+    void GenerateMipSubLevels(void) { ((IDirect3DBaseTexture9Vtbl *)lpVtbl)->GenerateMipSubLevels(this); }
+#endif
+};
+
 
 typedef struct IDirect3D9Vtbl {
     HRESULT (STDMETHODCALLTYPE *QueryInterface)(IDirect3D9 *This, REFIID riid, void** ppvObj);
@@ -608,7 +719,29 @@ typedef struct IDirect3D9Vtbl {
     HMONITOR (STDMETHODCALLTYPE *GetAdapterMonitor)(IDirect3D9 *This, UINT Adapter);
     HRESULT (STDMETHODCALLTYPE *CreateDevice)(IDirect3D9 *This, UINT Adapter,D3DDEVTYPE DeviceType,HWND hFocusWindow,DWORD BehaviorFlags,D3DPRESENT_PARAMETERS* pPresentationParameters,IDirect3DDevice9** ppReturnedDeviceInterface);
 } IDirect3D9Vtbl;
-struct IDirect3D9 { IDirect3D9Vtbl *lpVtbl; };
+struct IDirect3D9 {
+    IDirect3D9Vtbl *lpVtbl;
+#ifdef __cplusplus
+    HRESULT QueryInterface(REFIID riid, void** ppvObj) { return ((IDirect3D9Vtbl *)lpVtbl)->QueryInterface(this, riid, ppvObj); }
+    ULONG AddRef(void) { return ((IDirect3D9Vtbl *)lpVtbl)->AddRef(this); }
+    ULONG Release(void) { return ((IDirect3D9Vtbl *)lpVtbl)->Release(this); }
+    HRESULT RegisterSoftwareDevice(void* pInitializeFunction) { return ((IDirect3D9Vtbl *)lpVtbl)->RegisterSoftwareDevice(this, pInitializeFunction); }
+    UINT GetAdapterCount(void) { return ((IDirect3D9Vtbl *)lpVtbl)->GetAdapterCount(this); }
+    HRESULT GetAdapterIdentifier(UINT Adapter, DWORD Flags, D3DADAPTER_IDENTIFIER9* pIdentifier) { return ((IDirect3D9Vtbl *)lpVtbl)->GetAdapterIdentifier(this, Adapter, Flags, pIdentifier); }
+    UINT GetAdapterModeCount(UINT Adapter, D3DFORMAT Format) { return ((IDirect3D9Vtbl *)lpVtbl)->GetAdapterModeCount(this, Adapter, Format); }
+    HRESULT EnumAdapterModes(UINT Adapter, D3DFORMAT Format, UINT Mode, D3DDISPLAYMODE* pMode) { return ((IDirect3D9Vtbl *)lpVtbl)->EnumAdapterModes(this, Adapter, Format, Mode, pMode); }
+    HRESULT GetAdapterDisplayMode(UINT Adapter, D3DDISPLAYMODE* pMode) { return ((IDirect3D9Vtbl *)lpVtbl)->GetAdapterDisplayMode(this, Adapter, pMode); }
+    HRESULT CheckDeviceType(UINT Adapter, D3DDEVTYPE DevType, D3DFORMAT AdapterFormat, D3DFORMAT BackBufferFormat, BOOL bWindowed) { return ((IDirect3D9Vtbl *)lpVtbl)->CheckDeviceType(this, Adapter, DevType, AdapterFormat, BackBufferFormat, bWindowed); }
+    HRESULT CheckDeviceFormat(UINT Adapter, D3DDEVTYPE DeviceType, D3DFORMAT AdapterFormat, DWORD Usage, D3DRESOURCETYPE RType, D3DFORMAT CheckFormat) { return ((IDirect3D9Vtbl *)lpVtbl)->CheckDeviceFormat(this, Adapter, DeviceType, AdapterFormat, Usage, RType, CheckFormat); }
+    HRESULT CheckDeviceMultiSampleType(UINT Adapter, D3DDEVTYPE DeviceType, D3DFORMAT SurfaceFormat, BOOL Windowed, D3DMULTISAMPLE_TYPE MultiSampleType, DWORD* pQualityLevels) { return ((IDirect3D9Vtbl *)lpVtbl)->CheckDeviceMultiSampleType(this, Adapter, DeviceType, SurfaceFormat, Windowed, MultiSampleType, pQualityLevels); }
+    HRESULT CheckDepthStencilMatch(UINT Adapter, D3DDEVTYPE DeviceType, D3DFORMAT AdapterFormat, D3DFORMAT RenderTargetFormat, D3DFORMAT DepthStencilFormat) { return ((IDirect3D9Vtbl *)lpVtbl)->CheckDepthStencilMatch(this, Adapter, DeviceType, AdapterFormat, RenderTargetFormat, DepthStencilFormat); }
+    HRESULT CheckDeviceFormatConversion(UINT Adapter, D3DDEVTYPE DeviceType, D3DFORMAT SourceFormat, D3DFORMAT TargetFormat) { return ((IDirect3D9Vtbl *)lpVtbl)->CheckDeviceFormatConversion(this, Adapter, DeviceType, SourceFormat, TargetFormat); }
+    HRESULT GetDeviceCaps(UINT Adapter, D3DDEVTYPE DeviceType, D3DCAPS9* pCaps) { return ((IDirect3D9Vtbl *)lpVtbl)->GetDeviceCaps(this, Adapter, DeviceType, pCaps); }
+    HMONITOR GetAdapterMonitor(UINT Adapter) { return ((IDirect3D9Vtbl *)lpVtbl)->GetAdapterMonitor(this, Adapter); }
+    HRESULT CreateDevice(UINT Adapter, D3DDEVTYPE DeviceType, HWND hFocusWindow, DWORD BehaviorFlags, D3DPRESENT_PARAMETERS* pPresentationParameters, IDirect3DDevice9** ppReturnedDeviceInterface) { return ((IDirect3D9Vtbl *)lpVtbl)->CreateDevice(this, Adapter, DeviceType, hFocusWindow, BehaviorFlags, pPresentationParameters, ppReturnedDeviceInterface); }
+#endif
+};
+
 
 typedef struct IDirect3DDevice9Vtbl {
     HRESULT (STDMETHODCALLTYPE *QueryInterface)(IDirect3DDevice9 *This, REFIID riid, void** ppvObj);
@@ -731,7 +864,131 @@ typedef struct IDirect3DDevice9Vtbl {
     HRESULT (STDMETHODCALLTYPE *DeletePatch)(IDirect3DDevice9 *This, UINT Handle);
     HRESULT (STDMETHODCALLTYPE *CreateQuery)(IDirect3DDevice9 *This, D3DQUERYTYPE Type,IDirect3DQuery9** ppQuery);
 } IDirect3DDevice9Vtbl;
-struct IDirect3DDevice9 { IDirect3DDevice9Vtbl *lpVtbl; };
+struct IDirect3DDevice9 {
+    IDirect3DDevice9Vtbl *lpVtbl;
+#ifdef __cplusplus
+    HRESULT QueryInterface(REFIID riid, void** ppvObj) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->QueryInterface(this, riid, ppvObj); }
+    ULONG AddRef(void) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->AddRef(this); }
+    ULONG Release(void) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->Release(this); }
+    HRESULT TestCooperativeLevel(void) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->TestCooperativeLevel(this); }
+    UINT GetAvailableTextureMem(void) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetAvailableTextureMem(this); }
+    HRESULT EvictManagedResources(void) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->EvictManagedResources(this); }
+    HRESULT GetDirect3D(IDirect3D9** ppD3D9) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetDirect3D(this, ppD3D9); }
+    HRESULT GetDeviceCaps(D3DCAPS9* pCaps) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetDeviceCaps(this, pCaps); }
+    HRESULT GetDisplayMode(UINT iSwapChain, D3DDISPLAYMODE* pMode) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetDisplayMode(this, iSwapChain, pMode); }
+    HRESULT GetCreationParameters(D3DDEVICE_CREATION_PARAMETERS *pParameters) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetCreationParameters(this, pParameters); }
+    HRESULT SetCursorProperties(UINT XHotSpot, UINT YHotSpot, IDirect3DSurface9* pCursorBitmap) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetCursorProperties(this, XHotSpot, YHotSpot, pCursorBitmap); }
+    void SetCursorPosition(int X, int Y, DWORD Flags) { ((IDirect3DDevice9Vtbl *)lpVtbl)->SetCursorPosition(this, X, Y, Flags); }
+    BOOL ShowCursor(BOOL bShow) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->ShowCursor(this, bShow); }
+    HRESULT CreateAdditionalSwapChain(D3DPRESENT_PARAMETERS* pPresentationParameters, IDirect3DSwapChain9** pSwapChain) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->CreateAdditionalSwapChain(this, pPresentationParameters, pSwapChain); }
+    HRESULT GetSwapChain(UINT iSwapChain, IDirect3DSwapChain9** pSwapChain) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetSwapChain(this, iSwapChain, pSwapChain); }
+    UINT GetNumberOfSwapChains(void) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetNumberOfSwapChains(this); }
+    HRESULT Reset(D3DPRESENT_PARAMETERS* pPresentationParameters) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->Reset(this, pPresentationParameters); }
+    HRESULT Present(CONST RECT* pSourceRect, CONST RECT* pDestRect, HWND hDestWindowOverride, CONST RGNDATA* pDirtyRegion) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->Present(this, pSourceRect, pDestRect, hDestWindowOverride, pDirtyRegion); }
+    HRESULT GetBackBuffer(UINT iSwapChain, UINT iBackBuffer, D3DBACKBUFFER_TYPE Type, IDirect3DSurface9** ppBackBuffer) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetBackBuffer(this, iSwapChain, iBackBuffer, Type, ppBackBuffer); }
+    HRESULT GetRasterStatus(UINT iSwapChain, D3DRASTER_STATUS* pRasterStatus) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetRasterStatus(this, iSwapChain, pRasterStatus); }
+    HRESULT SetDialogBoxMode(BOOL bEnableDialogs) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetDialogBoxMode(this, bEnableDialogs); }
+    void SetGammaRamp(UINT iSwapChain, DWORD Flags, CONST D3DGAMMARAMP* pRamp) { ((IDirect3DDevice9Vtbl *)lpVtbl)->SetGammaRamp(this, iSwapChain, Flags, pRamp); }
+    void GetGammaRamp(UINT iSwapChain, D3DGAMMARAMP* pRamp) { ((IDirect3DDevice9Vtbl *)lpVtbl)->GetGammaRamp(this, iSwapChain, pRamp); }
+    HRESULT CreateTexture(UINT Width, UINT Height, UINT Levels, DWORD Usage, D3DFORMAT Format, D3DPOOL Pool, IDirect3DTexture9** ppTexture, HANDLE* pSharedHandle) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->CreateTexture(this, Width, Height, Levels, Usage, Format, Pool, ppTexture, pSharedHandle); }
+    HRESULT CreateVolumeTexture(UINT Width, UINT Height, UINT Depth, UINT Levels, DWORD Usage, D3DFORMAT Format, D3DPOOL Pool, IDirect3DVolumeTexture9** ppVolumeTexture, HANDLE* pSharedHandle) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->CreateVolumeTexture(this, Width, Height, Depth, Levels, Usage, Format, Pool, ppVolumeTexture, pSharedHandle); }
+    HRESULT CreateCubeTexture(UINT EdgeLength, UINT Levels, DWORD Usage, D3DFORMAT Format, D3DPOOL Pool, IDirect3DCubeTexture9** ppCubeTexture, HANDLE* pSharedHandle) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->CreateCubeTexture(this, EdgeLength, Levels, Usage, Format, Pool, ppCubeTexture, pSharedHandle); }
+    HRESULT CreateVertexBuffer(UINT Length, DWORD Usage, DWORD FVF, D3DPOOL Pool, IDirect3DVertexBuffer9** ppVertexBuffer, HANDLE* pSharedHandle) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->CreateVertexBuffer(this, Length, Usage, FVF, Pool, ppVertexBuffer, pSharedHandle); }
+    HRESULT CreateIndexBuffer(UINT Length, DWORD Usage, D3DFORMAT Format, D3DPOOL Pool, IDirect3DIndexBuffer9** ppIndexBuffer, HANDLE* pSharedHandle) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->CreateIndexBuffer(this, Length, Usage, Format, Pool, ppIndexBuffer, pSharedHandle); }
+    HRESULT CreateRenderTarget(UINT Width, UINT Height, D3DFORMAT Format, D3DMULTISAMPLE_TYPE MultiSample, DWORD MultisampleQuality, BOOL Lockable, IDirect3DSurface9** ppSurface, HANDLE* pSharedHandle) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->CreateRenderTarget(this, Width, Height, Format, MultiSample, MultisampleQuality, Lockable, ppSurface, pSharedHandle); }
+    HRESULT CreateDepthStencilSurface(UINT Width, UINT Height, D3DFORMAT Format, D3DMULTISAMPLE_TYPE MultiSample, DWORD MultisampleQuality, BOOL Discard, IDirect3DSurface9** ppSurface, HANDLE* pSharedHandle) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->CreateDepthStencilSurface(this, Width, Height, Format, MultiSample, MultisampleQuality, Discard, ppSurface, pSharedHandle); }
+    HRESULT UpdateSurface(IDirect3DSurface9* pSourceSurface, CONST RECT* pSourceRect, IDirect3DSurface9* pDestinationSurface, CONST POINT* pDestPoint) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->UpdateSurface(this, pSourceSurface, pSourceRect, pDestinationSurface, pDestPoint); }
+    HRESULT UpdateTexture(IDirect3DBaseTexture9* pSourceTexture, IDirect3DBaseTexture9* pDestinationTexture) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->UpdateTexture(this, pSourceTexture, pDestinationTexture); }
+    HRESULT GetRenderTargetData(IDirect3DSurface9* pRenderTarget, IDirect3DSurface9* pDestSurface) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetRenderTargetData(this, pRenderTarget, pDestSurface); }
+    HRESULT GetFrontBufferData(UINT iSwapChain, IDirect3DSurface9* pDestSurface) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetFrontBufferData(this, iSwapChain, pDestSurface); }
+    HRESULT StretchRect(IDirect3DSurface9* pSourceSurface, CONST RECT* pSourceRect, IDirect3DSurface9* pDestSurface, CONST RECT* pDestRect, D3DTEXTUREFILTERTYPE Filter) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->StretchRect(this, pSourceSurface, pSourceRect, pDestSurface, pDestRect, Filter); }
+    HRESULT ColorFill(IDirect3DSurface9* pSurface, CONST RECT* pRect, D3DCOLOR color) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->ColorFill(this, pSurface, pRect, color); }
+    HRESULT CreateOffscreenPlainSurface(UINT Width, UINT Height, D3DFORMAT Format, D3DPOOL Pool, IDirect3DSurface9** ppSurface, HANDLE* pSharedHandle) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->CreateOffscreenPlainSurface(this, Width, Height, Format, Pool, ppSurface, pSharedHandle); }
+    HRESULT SetRenderTarget(DWORD RenderTargetIndex, IDirect3DSurface9* pRenderTarget) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetRenderTarget(this, RenderTargetIndex, pRenderTarget); }
+    HRESULT GetRenderTarget(DWORD RenderTargetIndex, IDirect3DSurface9** ppRenderTarget) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetRenderTarget(this, RenderTargetIndex, ppRenderTarget); }
+    HRESULT SetDepthStencilSurface(IDirect3DSurface9* pNewZStencil) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetDepthStencilSurface(this, pNewZStencil); }
+    HRESULT GetDepthStencilSurface(IDirect3DSurface9** ppZStencilSurface) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetDepthStencilSurface(this, ppZStencilSurface); }
+    HRESULT BeginScene(void) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->BeginScene(this); }
+    HRESULT EndScene(void) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->EndScene(this); }
+    HRESULT Clear(DWORD Count, CONST D3DRECT* pRects, DWORD Flags, D3DCOLOR Color, float Z, DWORD Stencil) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->Clear(this, Count, pRects, Flags, Color, Z, Stencil); }
+    HRESULT SetTransform(D3DTRANSFORMSTATETYPE State, CONST D3DMATRIX* pMatrix) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetTransform(this, State, pMatrix); }
+    HRESULT GetTransform(D3DTRANSFORMSTATETYPE State, D3DMATRIX* pMatrix) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetTransform(this, State, pMatrix); }
+    HRESULT MultiplyTransform(D3DTRANSFORMSTATETYPE a0, CONST D3DMATRIX* a1) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->MultiplyTransform(this, a0, a1); }
+    HRESULT SetViewport(CONST D3DVIEWPORT9* pViewport) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetViewport(this, pViewport); }
+    HRESULT GetViewport(D3DVIEWPORT9* pViewport) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetViewport(this, pViewport); }
+    HRESULT SetMaterial(CONST D3DMATERIAL9* pMaterial) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetMaterial(this, pMaterial); }
+    HRESULT GetMaterial(D3DMATERIAL9* pMaterial) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetMaterial(this, pMaterial); }
+    HRESULT SetLight(DWORD Index, CONST D3DLIGHT9* a1) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetLight(this, Index, a1); }
+    HRESULT GetLight(DWORD Index, D3DLIGHT9* a1) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetLight(this, Index, a1); }
+    HRESULT LightEnable(DWORD Index, BOOL Enable) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->LightEnable(this, Index, Enable); }
+    HRESULT GetLightEnable(DWORD Index, BOOL* pEnable) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetLightEnable(this, Index, pEnable); }
+    HRESULT SetClipPlane(DWORD Index, CONST float* pPlane) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetClipPlane(this, Index, pPlane); }
+    HRESULT GetClipPlane(DWORD Index, float* pPlane) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetClipPlane(this, Index, pPlane); }
+    HRESULT SetRenderState(D3DRENDERSTATETYPE State, DWORD Value) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetRenderState(this, State, Value); }
+    HRESULT GetRenderState(D3DRENDERSTATETYPE State, DWORD* pValue) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetRenderState(this, State, pValue); }
+    HRESULT CreateStateBlock(D3DSTATEBLOCKTYPE Type, IDirect3DStateBlock9** ppSB) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->CreateStateBlock(this, Type, ppSB); }
+    HRESULT BeginStateBlock(void) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->BeginStateBlock(this); }
+    HRESULT EndStateBlock(IDirect3DStateBlock9** ppSB) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->EndStateBlock(this, ppSB); }
+    HRESULT SetClipStatus(CONST D3DCLIPSTATUS9* pClipStatus) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetClipStatus(this, pClipStatus); }
+    HRESULT GetClipStatus(D3DCLIPSTATUS9* pClipStatus) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetClipStatus(this, pClipStatus); }
+    HRESULT GetTexture(DWORD Stage, IDirect3DBaseTexture9** ppTexture) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetTexture(this, Stage, ppTexture); }
+    HRESULT SetTexture(DWORD Stage, IDirect3DBaseTexture9* pTexture) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetTexture(this, Stage, pTexture); }
+    HRESULT GetTextureStageState(DWORD Stage, D3DTEXTURESTAGESTATETYPE Type, DWORD* pValue) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetTextureStageState(this, Stage, Type, pValue); }
+    HRESULT SetTextureStageState(DWORD Stage, D3DTEXTURESTAGESTATETYPE Type, DWORD Value) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetTextureStageState(this, Stage, Type, Value); }
+    HRESULT GetSamplerState(DWORD Sampler, D3DSAMPLERSTATETYPE Type, DWORD* pValue) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetSamplerState(this, Sampler, Type, pValue); }
+    HRESULT SetSamplerState(DWORD Sampler, D3DSAMPLERSTATETYPE Type, DWORD Value) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetSamplerState(this, Sampler, Type, Value); }
+    HRESULT ValidateDevice(DWORD* pNumPasses) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->ValidateDevice(this, pNumPasses); }
+    HRESULT SetPaletteEntries(UINT PaletteNumber, CONST PALETTEENTRY* pEntries) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetPaletteEntries(this, PaletteNumber, pEntries); }
+    HRESULT GetPaletteEntries(UINT PaletteNumber, PALETTEENTRY* pEntries) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetPaletteEntries(this, PaletteNumber, pEntries); }
+    HRESULT SetCurrentTexturePalette(UINT PaletteNumber) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetCurrentTexturePalette(this, PaletteNumber); }
+    HRESULT GetCurrentTexturePalette(UINT *PaletteNumber) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetCurrentTexturePalette(this, PaletteNumber); }
+    HRESULT SetScissorRect(CONST RECT* pRect) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetScissorRect(this, pRect); }
+    HRESULT GetScissorRect(RECT* pRect) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetScissorRect(this, pRect); }
+    HRESULT SetSoftwareVertexProcessing(BOOL bSoftware) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetSoftwareVertexProcessing(this, bSoftware); }
+    BOOL GetSoftwareVertexProcessing(void) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetSoftwareVertexProcessing(this); }
+    HRESULT SetNPatchMode(float nSegments) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetNPatchMode(this, nSegments); }
+    float GetNPatchMode(void) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetNPatchMode(this); }
+    HRESULT DrawPrimitive(D3DPRIMITIVETYPE PrimitiveType, UINT StartVertex, UINT PrimitiveCount) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->DrawPrimitive(this, PrimitiveType, StartVertex, PrimitiveCount); }
+    HRESULT DrawIndexedPrimitive(D3DPRIMITIVETYPE a0, INT BaseVertexIndex, UINT MinVertexIndex, UINT NumVertices, UINT startIndex, UINT primCount) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->DrawIndexedPrimitive(this, a0, BaseVertexIndex, MinVertexIndex, NumVertices, startIndex, primCount); }
+    HRESULT DrawPrimitiveUP(D3DPRIMITIVETYPE PrimitiveType, UINT PrimitiveCount, CONST void* pVertexStreamZeroData, UINT VertexStreamZeroStride) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->DrawPrimitiveUP(this, PrimitiveType, PrimitiveCount, pVertexStreamZeroData, VertexStreamZeroStride); }
+    HRESULT DrawIndexedPrimitiveUP(D3DPRIMITIVETYPE PrimitiveType, UINT MinVertexIndex, UINT NumVertices, UINT PrimitiveCount, CONST void* pIndexData, D3DFORMAT IndexDataFormat, CONST void* pVertexStreamZeroData, UINT VertexStreamZeroStride) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->DrawIndexedPrimitiveUP(this, PrimitiveType, MinVertexIndex, NumVertices, PrimitiveCount, pIndexData, IndexDataFormat, pVertexStreamZeroData, VertexStreamZeroStride); }
+    HRESULT ProcessVertices(UINT SrcStartIndex, UINT DestIndex, UINT VertexCount, IDirect3DVertexBuffer9* pDestBuffer, IDirect3DVertexDeclaration9* pVertexDecl, DWORD Flags) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->ProcessVertices(this, SrcStartIndex, DestIndex, VertexCount, pDestBuffer, pVertexDecl, Flags); }
+    HRESULT CreateVertexDeclaration(CONST D3DVERTEXELEMENT9* pVertexElements, IDirect3DVertexDeclaration9** ppDecl) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->CreateVertexDeclaration(this, pVertexElements, ppDecl); }
+    HRESULT SetVertexDeclaration(IDirect3DVertexDeclaration9* pDecl) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetVertexDeclaration(this, pDecl); }
+    HRESULT GetVertexDeclaration(IDirect3DVertexDeclaration9** ppDecl) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetVertexDeclaration(this, ppDecl); }
+    HRESULT SetFVF(DWORD FVF) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetFVF(this, FVF); }
+    HRESULT GetFVF(DWORD* pFVF) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetFVF(this, pFVF); }
+    HRESULT CreateVertexShader(CONST DWORD* pFunction, IDirect3DVertexShader9** ppShader) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->CreateVertexShader(this, pFunction, ppShader); }
+    HRESULT SetVertexShader(IDirect3DVertexShader9* pShader) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetVertexShader(this, pShader); }
+    HRESULT GetVertexShader(IDirect3DVertexShader9** ppShader) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetVertexShader(this, ppShader); }
+    HRESULT SetVertexShaderConstantF(UINT StartRegister, CONST float* pConstantData, UINT Vector4fCount) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetVertexShaderConstantF(this, StartRegister, pConstantData, Vector4fCount); }
+    HRESULT GetVertexShaderConstantF(UINT StartRegister, float* pConstantData, UINT Vector4fCount) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetVertexShaderConstantF(this, StartRegister, pConstantData, Vector4fCount); }
+    HRESULT SetVertexShaderConstantI(UINT StartRegister, CONST int* pConstantData, UINT Vector4iCount) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetVertexShaderConstantI(this, StartRegister, pConstantData, Vector4iCount); }
+    HRESULT GetVertexShaderConstantI(UINT StartRegister, int* pConstantData, UINT Vector4iCount) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetVertexShaderConstantI(this, StartRegister, pConstantData, Vector4iCount); }
+    HRESULT SetVertexShaderConstantB(UINT StartRegister, CONST BOOL* pConstantData, UINT BoolCount) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetVertexShaderConstantB(this, StartRegister, pConstantData, BoolCount); }
+    HRESULT GetVertexShaderConstantB(UINT StartRegister, BOOL* pConstantData, UINT BoolCount) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetVertexShaderConstantB(this, StartRegister, pConstantData, BoolCount); }
+    HRESULT SetStreamSource(UINT StreamNumber, IDirect3DVertexBuffer9* pStreamData, UINT OffsetInBytes, UINT Stride) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetStreamSource(this, StreamNumber, pStreamData, OffsetInBytes, Stride); }
+    HRESULT GetStreamSource(UINT StreamNumber, IDirect3DVertexBuffer9** ppStreamData, UINT* pOffsetInBytes, UINT* pStride) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetStreamSource(this, StreamNumber, ppStreamData, pOffsetInBytes, pStride); }
+    HRESULT SetStreamSourceFreq(UINT StreamNumber, UINT Setting) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetStreamSourceFreq(this, StreamNumber, Setting); }
+    HRESULT GetStreamSourceFreq(UINT StreamNumber, UINT* pSetting) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetStreamSourceFreq(this, StreamNumber, pSetting); }
+    HRESULT SetIndices(IDirect3DIndexBuffer9* pIndexData) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetIndices(this, pIndexData); }
+    HRESULT GetIndices(IDirect3DIndexBuffer9** ppIndexData) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetIndices(this, ppIndexData); }
+    HRESULT CreatePixelShader(CONST DWORD* pFunction, IDirect3DPixelShader9** ppShader) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->CreatePixelShader(this, pFunction, ppShader); }
+    HRESULT SetPixelShader(IDirect3DPixelShader9* pShader) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetPixelShader(this, pShader); }
+    HRESULT GetPixelShader(IDirect3DPixelShader9** ppShader) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetPixelShader(this, ppShader); }
+    HRESULT SetPixelShaderConstantF(UINT StartRegister, CONST float* pConstantData, UINT Vector4fCount) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetPixelShaderConstantF(this, StartRegister, pConstantData, Vector4fCount); }
+    HRESULT GetPixelShaderConstantF(UINT StartRegister, float* pConstantData, UINT Vector4fCount) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetPixelShaderConstantF(this, StartRegister, pConstantData, Vector4fCount); }
+    HRESULT SetPixelShaderConstantI(UINT StartRegister, CONST int* pConstantData, UINT Vector4iCount) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetPixelShaderConstantI(this, StartRegister, pConstantData, Vector4iCount); }
+    HRESULT GetPixelShaderConstantI(UINT StartRegister, int* pConstantData, UINT Vector4iCount) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetPixelShaderConstantI(this, StartRegister, pConstantData, Vector4iCount); }
+    HRESULT SetPixelShaderConstantB(UINT StartRegister, CONST BOOL* pConstantData, UINT BoolCount) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->SetPixelShaderConstantB(this, StartRegister, pConstantData, BoolCount); }
+    HRESULT GetPixelShaderConstantB(UINT StartRegister, BOOL* pConstantData, UINT BoolCount) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->GetPixelShaderConstantB(this, StartRegister, pConstantData, BoolCount); }
+    HRESULT DrawRectPatch(UINT Handle, CONST float* pNumSegs, CONST D3DRECTPATCH_INFO* pRectPatchInfo) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->DrawRectPatch(this, Handle, pNumSegs, pRectPatchInfo); }
+    HRESULT DrawTriPatch(UINT Handle, CONST float* pNumSegs, CONST D3DTRIPATCH_INFO* pTriPatchInfo) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->DrawTriPatch(this, Handle, pNumSegs, pTriPatchInfo); }
+    HRESULT DeletePatch(UINT Handle) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->DeletePatch(this, Handle); }
+    HRESULT CreateQuery(D3DQUERYTYPE Type, IDirect3DQuery9** ppQuery) { return ((IDirect3DDevice9Vtbl *)lpVtbl)->CreateQuery(this, Type, ppQuery); }
+#endif
+};
+
 
 typedef struct IDirect3DStateBlock9Vtbl {
     HRESULT (STDMETHODCALLTYPE *QueryInterface)(IDirect3DStateBlock9 *This, REFIID riid, void** ppvObj);
@@ -741,7 +998,18 @@ typedef struct IDirect3DStateBlock9Vtbl {
     HRESULT (STDMETHODCALLTYPE *Capture)(IDirect3DStateBlock9 *This);
     HRESULT (STDMETHODCALLTYPE *Apply)(IDirect3DStateBlock9 *This);
 } IDirect3DStateBlock9Vtbl;
-struct IDirect3DStateBlock9 { IDirect3DStateBlock9Vtbl *lpVtbl; };
+struct IDirect3DStateBlock9 {
+    IDirect3DStateBlock9Vtbl *lpVtbl;
+#ifdef __cplusplus
+    HRESULT QueryInterface(REFIID riid, void** ppvObj) { return ((IDirect3DStateBlock9Vtbl *)lpVtbl)->QueryInterface(this, riid, ppvObj); }
+    ULONG AddRef(void) { return ((IDirect3DStateBlock9Vtbl *)lpVtbl)->AddRef(this); }
+    ULONG Release(void) { return ((IDirect3DStateBlock9Vtbl *)lpVtbl)->Release(this); }
+    HRESULT GetDevice(IDirect3DDevice9** ppDevice) { return ((IDirect3DStateBlock9Vtbl *)lpVtbl)->GetDevice(this, ppDevice); }
+    HRESULT Capture(void) { return ((IDirect3DStateBlock9Vtbl *)lpVtbl)->Capture(this); }
+    HRESULT Apply(void) { return ((IDirect3DStateBlock9Vtbl *)lpVtbl)->Apply(this); }
+#endif
+};
+
 
 typedef struct IDirect3DSwapChain9Vtbl {
     HRESULT (STDMETHODCALLTYPE *QueryInterface)(IDirect3DSwapChain9 *This, REFIID riid, void** ppvObj);
@@ -755,7 +1023,22 @@ typedef struct IDirect3DSwapChain9Vtbl {
     HRESULT (STDMETHODCALLTYPE *GetDevice)(IDirect3DSwapChain9 *This, IDirect3DDevice9** ppDevice);
     HRESULT (STDMETHODCALLTYPE *GetPresentParameters)(IDirect3DSwapChain9 *This, D3DPRESENT_PARAMETERS* pPresentationParameters);
 } IDirect3DSwapChain9Vtbl;
-struct IDirect3DSwapChain9 { IDirect3DSwapChain9Vtbl *lpVtbl; };
+struct IDirect3DSwapChain9 {
+    IDirect3DSwapChain9Vtbl *lpVtbl;
+#ifdef __cplusplus
+    HRESULT QueryInterface(REFIID riid, void** ppvObj) { return ((IDirect3DSwapChain9Vtbl *)lpVtbl)->QueryInterface(this, riid, ppvObj); }
+    ULONG AddRef(void) { return ((IDirect3DSwapChain9Vtbl *)lpVtbl)->AddRef(this); }
+    ULONG Release(void) { return ((IDirect3DSwapChain9Vtbl *)lpVtbl)->Release(this); }
+    HRESULT Present(CONST RECT* pSourceRect, CONST RECT* pDestRect, HWND hDestWindowOverride, CONST RGNDATA* pDirtyRegion, DWORD dwFlags) { return ((IDirect3DSwapChain9Vtbl *)lpVtbl)->Present(this, pSourceRect, pDestRect, hDestWindowOverride, pDirtyRegion, dwFlags); }
+    HRESULT GetFrontBufferData(IDirect3DSurface9* pDestSurface) { return ((IDirect3DSwapChain9Vtbl *)lpVtbl)->GetFrontBufferData(this, pDestSurface); }
+    HRESULT GetBackBuffer(UINT iBackBuffer, D3DBACKBUFFER_TYPE Type, IDirect3DSurface9** ppBackBuffer) { return ((IDirect3DSwapChain9Vtbl *)lpVtbl)->GetBackBuffer(this, iBackBuffer, Type, ppBackBuffer); }
+    HRESULT GetRasterStatus(D3DRASTER_STATUS* pRasterStatus) { return ((IDirect3DSwapChain9Vtbl *)lpVtbl)->GetRasterStatus(this, pRasterStatus); }
+    HRESULT GetDisplayMode(D3DDISPLAYMODE* pMode) { return ((IDirect3DSwapChain9Vtbl *)lpVtbl)->GetDisplayMode(this, pMode); }
+    HRESULT GetDevice(IDirect3DDevice9** ppDevice) { return ((IDirect3DSwapChain9Vtbl *)lpVtbl)->GetDevice(this, ppDevice); }
+    HRESULT GetPresentParameters(D3DPRESENT_PARAMETERS* pPresentationParameters) { return ((IDirect3DSwapChain9Vtbl *)lpVtbl)->GetPresentParameters(this, pPresentationParameters); }
+#endif
+};
+
 
 typedef struct IDirect3DVertexDeclaration9Vtbl {
     HRESULT (STDMETHODCALLTYPE *QueryInterface)(IDirect3DVertexDeclaration9 *This, REFIID riid, void** ppvObj);
@@ -764,7 +1047,17 @@ typedef struct IDirect3DVertexDeclaration9Vtbl {
     HRESULT (STDMETHODCALLTYPE *GetDevice)(IDirect3DVertexDeclaration9 *This, IDirect3DDevice9** ppDevice);
     HRESULT (STDMETHODCALLTYPE *GetDeclaration)(IDirect3DVertexDeclaration9 *This, D3DVERTEXELEMENT9* pElement,UINT* pNumElements);
 } IDirect3DVertexDeclaration9Vtbl;
-struct IDirect3DVertexDeclaration9 { IDirect3DVertexDeclaration9Vtbl *lpVtbl; };
+struct IDirect3DVertexDeclaration9 {
+    IDirect3DVertexDeclaration9Vtbl *lpVtbl;
+#ifdef __cplusplus
+    HRESULT QueryInterface(REFIID riid, void** ppvObj) { return ((IDirect3DVertexDeclaration9Vtbl *)lpVtbl)->QueryInterface(this, riid, ppvObj); }
+    ULONG AddRef(void) { return ((IDirect3DVertexDeclaration9Vtbl *)lpVtbl)->AddRef(this); }
+    ULONG Release(void) { return ((IDirect3DVertexDeclaration9Vtbl *)lpVtbl)->Release(this); }
+    HRESULT GetDevice(IDirect3DDevice9** ppDevice) { return ((IDirect3DVertexDeclaration9Vtbl *)lpVtbl)->GetDevice(this, ppDevice); }
+    HRESULT GetDeclaration(D3DVERTEXELEMENT9* pElement, UINT* pNumElements) { return ((IDirect3DVertexDeclaration9Vtbl *)lpVtbl)->GetDeclaration(this, pElement, pNumElements); }
+#endif
+};
+
 
 typedef struct IDirect3DVertexShader9Vtbl {
     HRESULT (STDMETHODCALLTYPE *QueryInterface)(IDirect3DVertexShader9 *This, REFIID riid, void** ppvObj);
@@ -773,7 +1066,17 @@ typedef struct IDirect3DVertexShader9Vtbl {
     HRESULT (STDMETHODCALLTYPE *GetDevice)(IDirect3DVertexShader9 *This, IDirect3DDevice9** ppDevice);
     HRESULT (STDMETHODCALLTYPE *GetFunction)(IDirect3DVertexShader9 *This, void*,UINT* pSizeOfData);
 } IDirect3DVertexShader9Vtbl;
-struct IDirect3DVertexShader9 { IDirect3DVertexShader9Vtbl *lpVtbl; };
+struct IDirect3DVertexShader9 {
+    IDirect3DVertexShader9Vtbl *lpVtbl;
+#ifdef __cplusplus
+    HRESULT QueryInterface(REFIID riid, void** ppvObj) { return ((IDirect3DVertexShader9Vtbl *)lpVtbl)->QueryInterface(this, riid, ppvObj); }
+    ULONG AddRef(void) { return ((IDirect3DVertexShader9Vtbl *)lpVtbl)->AddRef(this); }
+    ULONG Release(void) { return ((IDirect3DVertexShader9Vtbl *)lpVtbl)->Release(this); }
+    HRESULT GetDevice(IDirect3DDevice9** ppDevice) { return ((IDirect3DVertexShader9Vtbl *)lpVtbl)->GetDevice(this, ppDevice); }
+    HRESULT GetFunction(void* a0, UINT* pSizeOfData) { return ((IDirect3DVertexShader9Vtbl *)lpVtbl)->GetFunction(this, a0, pSizeOfData); }
+#endif
+};
+
 
 typedef struct IDirect3DPixelShader9Vtbl {
     HRESULT (STDMETHODCALLTYPE *QueryInterface)(IDirect3DPixelShader9 *This, REFIID riid, void** ppvObj);
@@ -782,7 +1085,17 @@ typedef struct IDirect3DPixelShader9Vtbl {
     HRESULT (STDMETHODCALLTYPE *GetDevice)(IDirect3DPixelShader9 *This, IDirect3DDevice9** ppDevice);
     HRESULT (STDMETHODCALLTYPE *GetFunction)(IDirect3DPixelShader9 *This, void*,UINT* pSizeOfData);
 } IDirect3DPixelShader9Vtbl;
-struct IDirect3DPixelShader9 { IDirect3DPixelShader9Vtbl *lpVtbl; };
+struct IDirect3DPixelShader9 {
+    IDirect3DPixelShader9Vtbl *lpVtbl;
+#ifdef __cplusplus
+    HRESULT QueryInterface(REFIID riid, void** ppvObj) { return ((IDirect3DPixelShader9Vtbl *)lpVtbl)->QueryInterface(this, riid, ppvObj); }
+    ULONG AddRef(void) { return ((IDirect3DPixelShader9Vtbl *)lpVtbl)->AddRef(this); }
+    ULONG Release(void) { return ((IDirect3DPixelShader9Vtbl *)lpVtbl)->Release(this); }
+    HRESULT GetDevice(IDirect3DDevice9** ppDevice) { return ((IDirect3DPixelShader9Vtbl *)lpVtbl)->GetDevice(this, ppDevice); }
+    HRESULT GetFunction(void* a0, UINT* pSizeOfData) { return ((IDirect3DPixelShader9Vtbl *)lpVtbl)->GetFunction(this, a0, pSizeOfData); }
+#endif
+};
+
 
 typedef struct IDirect3DTexture9Vtbl {
     HRESULT (STDMETHODCALLTYPE *QueryInterface)(IDirect3DTexture9 *This, REFIID riid, void** ppvObj);
@@ -808,7 +1121,38 @@ typedef struct IDirect3DTexture9Vtbl {
     HRESULT (STDMETHODCALLTYPE *UnlockRect)(IDirect3DTexture9 *This, UINT Level);
     HRESULT (STDMETHODCALLTYPE *AddDirtyRect)(IDirect3DTexture9 *This, CONST RECT* pDirtyRect);
 } IDirect3DTexture9Vtbl;
-struct IDirect3DTexture9 { IDirect3DTexture9Vtbl *lpVtbl; };
+#ifdef __cplusplus
+struct IDirect3DTexture9 : public IDirect3DBaseTexture9 {
+#else
+struct IDirect3DTexture9 {
+    IDirect3DTexture9Vtbl *lpVtbl;
+#endif
+#ifdef __cplusplus
+    HRESULT QueryInterface(REFIID riid, void** ppvObj) { return ((IDirect3DTexture9Vtbl *)lpVtbl)->QueryInterface(this, riid, ppvObj); }
+    ULONG AddRef(void) { return ((IDirect3DTexture9Vtbl *)lpVtbl)->AddRef(this); }
+    ULONG Release(void) { return ((IDirect3DTexture9Vtbl *)lpVtbl)->Release(this); }
+    HRESULT GetDevice(IDirect3DDevice9** ppDevice) { return ((IDirect3DTexture9Vtbl *)lpVtbl)->GetDevice(this, ppDevice); }
+    HRESULT SetPrivateData(REFGUID refguid, CONST void* pData, DWORD SizeOfData, DWORD Flags) { return ((IDirect3DTexture9Vtbl *)lpVtbl)->SetPrivateData(this, refguid, pData, SizeOfData, Flags); }
+    HRESULT GetPrivateData(REFGUID refguid, void* pData, DWORD* pSizeOfData) { return ((IDirect3DTexture9Vtbl *)lpVtbl)->GetPrivateData(this, refguid, pData, pSizeOfData); }
+    HRESULT FreePrivateData(REFGUID refguid) { return ((IDirect3DTexture9Vtbl *)lpVtbl)->FreePrivateData(this, refguid); }
+    DWORD SetPriority(DWORD PriorityNew) { return ((IDirect3DTexture9Vtbl *)lpVtbl)->SetPriority(this, PriorityNew); }
+    DWORD GetPriority(void) { return ((IDirect3DTexture9Vtbl *)lpVtbl)->GetPriority(this); }
+    void PreLoad(void) { ((IDirect3DTexture9Vtbl *)lpVtbl)->PreLoad(this); }
+    D3DRESOURCETYPE GetType(void) { return ((IDirect3DTexture9Vtbl *)lpVtbl)->GetType(this); }
+    DWORD SetLOD(DWORD LODNew) { return ((IDirect3DTexture9Vtbl *)lpVtbl)->SetLOD(this, LODNew); }
+    DWORD GetLOD(void) { return ((IDirect3DTexture9Vtbl *)lpVtbl)->GetLOD(this); }
+    DWORD GetLevelCount(void) { return ((IDirect3DTexture9Vtbl *)lpVtbl)->GetLevelCount(this); }
+    HRESULT SetAutoGenFilterType(D3DTEXTUREFILTERTYPE FilterType) { return ((IDirect3DTexture9Vtbl *)lpVtbl)->SetAutoGenFilterType(this, FilterType); }
+    D3DTEXTUREFILTERTYPE GetAutoGenFilterType(void) { return ((IDirect3DTexture9Vtbl *)lpVtbl)->GetAutoGenFilterType(this); }
+    void GenerateMipSubLevels(void) { ((IDirect3DTexture9Vtbl *)lpVtbl)->GenerateMipSubLevels(this); }
+    HRESULT GetLevelDesc(UINT Level, D3DSURFACE_DESC *pDesc) { return ((IDirect3DTexture9Vtbl *)lpVtbl)->GetLevelDesc(this, Level, pDesc); }
+    HRESULT GetSurfaceLevel(UINT Level, IDirect3DSurface9** ppSurfaceLevel) { return ((IDirect3DTexture9Vtbl *)lpVtbl)->GetSurfaceLevel(this, Level, ppSurfaceLevel); }
+    HRESULT LockRect(UINT Level, D3DLOCKED_RECT* pLockedRect, CONST RECT* pRect, DWORD Flags) { return ((IDirect3DTexture9Vtbl *)lpVtbl)->LockRect(this, Level, pLockedRect, pRect, Flags); }
+    HRESULT UnlockRect(UINT Level) { return ((IDirect3DTexture9Vtbl *)lpVtbl)->UnlockRect(this, Level); }
+    HRESULT AddDirtyRect(CONST RECT* pDirtyRect) { return ((IDirect3DTexture9Vtbl *)lpVtbl)->AddDirtyRect(this, pDirtyRect); }
+#endif
+};
+
 
 typedef struct IDirect3DVolumeTexture9Vtbl {
     HRESULT (STDMETHODCALLTYPE *QueryInterface)(IDirect3DVolumeTexture9 *This, REFIID riid, void** ppvObj);
@@ -834,7 +1178,38 @@ typedef struct IDirect3DVolumeTexture9Vtbl {
     HRESULT (STDMETHODCALLTYPE *UnlockBox)(IDirect3DVolumeTexture9 *This, UINT Level);
     HRESULT (STDMETHODCALLTYPE *AddDirtyBox)(IDirect3DVolumeTexture9 *This, CONST D3DBOX* pDirtyBox);
 } IDirect3DVolumeTexture9Vtbl;
-struct IDirect3DVolumeTexture9 { IDirect3DVolumeTexture9Vtbl *lpVtbl; };
+#ifdef __cplusplus
+struct IDirect3DVolumeTexture9 : public IDirect3DBaseTexture9 {
+#else
+struct IDirect3DVolumeTexture9 {
+    IDirect3DVolumeTexture9Vtbl *lpVtbl;
+#endif
+#ifdef __cplusplus
+    HRESULT QueryInterface(REFIID riid, void** ppvObj) { return ((IDirect3DVolumeTexture9Vtbl *)lpVtbl)->QueryInterface(this, riid, ppvObj); }
+    ULONG AddRef(void) { return ((IDirect3DVolumeTexture9Vtbl *)lpVtbl)->AddRef(this); }
+    ULONG Release(void) { return ((IDirect3DVolumeTexture9Vtbl *)lpVtbl)->Release(this); }
+    HRESULT GetDevice(IDirect3DDevice9** ppDevice) { return ((IDirect3DVolumeTexture9Vtbl *)lpVtbl)->GetDevice(this, ppDevice); }
+    HRESULT SetPrivateData(REFGUID refguid, CONST void* pData, DWORD SizeOfData, DWORD Flags) { return ((IDirect3DVolumeTexture9Vtbl *)lpVtbl)->SetPrivateData(this, refguid, pData, SizeOfData, Flags); }
+    HRESULT GetPrivateData(REFGUID refguid, void* pData, DWORD* pSizeOfData) { return ((IDirect3DVolumeTexture9Vtbl *)lpVtbl)->GetPrivateData(this, refguid, pData, pSizeOfData); }
+    HRESULT FreePrivateData(REFGUID refguid) { return ((IDirect3DVolumeTexture9Vtbl *)lpVtbl)->FreePrivateData(this, refguid); }
+    DWORD SetPriority(DWORD PriorityNew) { return ((IDirect3DVolumeTexture9Vtbl *)lpVtbl)->SetPriority(this, PriorityNew); }
+    DWORD GetPriority(void) { return ((IDirect3DVolumeTexture9Vtbl *)lpVtbl)->GetPriority(this); }
+    void PreLoad(void) { ((IDirect3DVolumeTexture9Vtbl *)lpVtbl)->PreLoad(this); }
+    D3DRESOURCETYPE GetType(void) { return ((IDirect3DVolumeTexture9Vtbl *)lpVtbl)->GetType(this); }
+    DWORD SetLOD(DWORD LODNew) { return ((IDirect3DVolumeTexture9Vtbl *)lpVtbl)->SetLOD(this, LODNew); }
+    DWORD GetLOD(void) { return ((IDirect3DVolumeTexture9Vtbl *)lpVtbl)->GetLOD(this); }
+    DWORD GetLevelCount(void) { return ((IDirect3DVolumeTexture9Vtbl *)lpVtbl)->GetLevelCount(this); }
+    HRESULT SetAutoGenFilterType(D3DTEXTUREFILTERTYPE FilterType) { return ((IDirect3DVolumeTexture9Vtbl *)lpVtbl)->SetAutoGenFilterType(this, FilterType); }
+    D3DTEXTUREFILTERTYPE GetAutoGenFilterType(void) { return ((IDirect3DVolumeTexture9Vtbl *)lpVtbl)->GetAutoGenFilterType(this); }
+    void GenerateMipSubLevels(void) { ((IDirect3DVolumeTexture9Vtbl *)lpVtbl)->GenerateMipSubLevels(this); }
+    HRESULT GetLevelDesc(UINT Level, D3DVOLUME_DESC *pDesc) { return ((IDirect3DVolumeTexture9Vtbl *)lpVtbl)->GetLevelDesc(this, Level, pDesc); }
+    HRESULT GetVolumeLevel(UINT Level, IDirect3DVolume9** ppVolumeLevel) { return ((IDirect3DVolumeTexture9Vtbl *)lpVtbl)->GetVolumeLevel(this, Level, ppVolumeLevel); }
+    HRESULT LockBox(UINT Level, D3DLOCKED_BOX* pLockedVolume, CONST D3DBOX* pBox, DWORD Flags) { return ((IDirect3DVolumeTexture9Vtbl *)lpVtbl)->LockBox(this, Level, pLockedVolume, pBox, Flags); }
+    HRESULT UnlockBox(UINT Level) { return ((IDirect3DVolumeTexture9Vtbl *)lpVtbl)->UnlockBox(this, Level); }
+    HRESULT AddDirtyBox(CONST D3DBOX* pDirtyBox) { return ((IDirect3DVolumeTexture9Vtbl *)lpVtbl)->AddDirtyBox(this, pDirtyBox); }
+#endif
+};
+
 
 typedef struct IDirect3DCubeTexture9Vtbl {
     HRESULT (STDMETHODCALLTYPE *QueryInterface)(IDirect3DCubeTexture9 *This, REFIID riid, void** ppvObj);
@@ -860,7 +1235,38 @@ typedef struct IDirect3DCubeTexture9Vtbl {
     HRESULT (STDMETHODCALLTYPE *UnlockRect)(IDirect3DCubeTexture9 *This, D3DCUBEMAP_FACES FaceType,UINT Level);
     HRESULT (STDMETHODCALLTYPE *AddDirtyRect)(IDirect3DCubeTexture9 *This, D3DCUBEMAP_FACES FaceType,CONST RECT* pDirtyRect);
 } IDirect3DCubeTexture9Vtbl;
-struct IDirect3DCubeTexture9 { IDirect3DCubeTexture9Vtbl *lpVtbl; };
+#ifdef __cplusplus
+struct IDirect3DCubeTexture9 : public IDirect3DBaseTexture9 {
+#else
+struct IDirect3DCubeTexture9 {
+    IDirect3DCubeTexture9Vtbl *lpVtbl;
+#endif
+#ifdef __cplusplus
+    HRESULT QueryInterface(REFIID riid, void** ppvObj) { return ((IDirect3DCubeTexture9Vtbl *)lpVtbl)->QueryInterface(this, riid, ppvObj); }
+    ULONG AddRef(void) { return ((IDirect3DCubeTexture9Vtbl *)lpVtbl)->AddRef(this); }
+    ULONG Release(void) { return ((IDirect3DCubeTexture9Vtbl *)lpVtbl)->Release(this); }
+    HRESULT GetDevice(IDirect3DDevice9** ppDevice) { return ((IDirect3DCubeTexture9Vtbl *)lpVtbl)->GetDevice(this, ppDevice); }
+    HRESULT SetPrivateData(REFGUID refguid, CONST void* pData, DWORD SizeOfData, DWORD Flags) { return ((IDirect3DCubeTexture9Vtbl *)lpVtbl)->SetPrivateData(this, refguid, pData, SizeOfData, Flags); }
+    HRESULT GetPrivateData(REFGUID refguid, void* pData, DWORD* pSizeOfData) { return ((IDirect3DCubeTexture9Vtbl *)lpVtbl)->GetPrivateData(this, refguid, pData, pSizeOfData); }
+    HRESULT FreePrivateData(REFGUID refguid) { return ((IDirect3DCubeTexture9Vtbl *)lpVtbl)->FreePrivateData(this, refguid); }
+    DWORD SetPriority(DWORD PriorityNew) { return ((IDirect3DCubeTexture9Vtbl *)lpVtbl)->SetPriority(this, PriorityNew); }
+    DWORD GetPriority(void) { return ((IDirect3DCubeTexture9Vtbl *)lpVtbl)->GetPriority(this); }
+    void PreLoad(void) { ((IDirect3DCubeTexture9Vtbl *)lpVtbl)->PreLoad(this); }
+    D3DRESOURCETYPE GetType(void) { return ((IDirect3DCubeTexture9Vtbl *)lpVtbl)->GetType(this); }
+    DWORD SetLOD(DWORD LODNew) { return ((IDirect3DCubeTexture9Vtbl *)lpVtbl)->SetLOD(this, LODNew); }
+    DWORD GetLOD(void) { return ((IDirect3DCubeTexture9Vtbl *)lpVtbl)->GetLOD(this); }
+    DWORD GetLevelCount(void) { return ((IDirect3DCubeTexture9Vtbl *)lpVtbl)->GetLevelCount(this); }
+    HRESULT SetAutoGenFilterType(D3DTEXTUREFILTERTYPE FilterType) { return ((IDirect3DCubeTexture9Vtbl *)lpVtbl)->SetAutoGenFilterType(this, FilterType); }
+    D3DTEXTUREFILTERTYPE GetAutoGenFilterType(void) { return ((IDirect3DCubeTexture9Vtbl *)lpVtbl)->GetAutoGenFilterType(this); }
+    void GenerateMipSubLevels(void) { ((IDirect3DCubeTexture9Vtbl *)lpVtbl)->GenerateMipSubLevels(this); }
+    HRESULT GetLevelDesc(UINT Level, D3DSURFACE_DESC *pDesc) { return ((IDirect3DCubeTexture9Vtbl *)lpVtbl)->GetLevelDesc(this, Level, pDesc); }
+    HRESULT GetCubeMapSurface(D3DCUBEMAP_FACES FaceType, UINT Level, IDirect3DSurface9** ppCubeMapSurface) { return ((IDirect3DCubeTexture9Vtbl *)lpVtbl)->GetCubeMapSurface(this, FaceType, Level, ppCubeMapSurface); }
+    HRESULT LockRect(D3DCUBEMAP_FACES FaceType, UINT Level, D3DLOCKED_RECT* pLockedRect, CONST RECT* pRect, DWORD Flags) { return ((IDirect3DCubeTexture9Vtbl *)lpVtbl)->LockRect(this, FaceType, Level, pLockedRect, pRect, Flags); }
+    HRESULT UnlockRect(D3DCUBEMAP_FACES FaceType, UINT Level) { return ((IDirect3DCubeTexture9Vtbl *)lpVtbl)->UnlockRect(this, FaceType, Level); }
+    HRESULT AddDirtyRect(D3DCUBEMAP_FACES FaceType, CONST RECT* pDirtyRect) { return ((IDirect3DCubeTexture9Vtbl *)lpVtbl)->AddDirtyRect(this, FaceType, pDirtyRect); }
+#endif
+};
+
 
 typedef struct IDirect3DVertexBuffer9Vtbl {
     HRESULT (STDMETHODCALLTYPE *QueryInterface)(IDirect3DVertexBuffer9 *This, REFIID riid, void** ppvObj);
@@ -878,7 +1284,30 @@ typedef struct IDirect3DVertexBuffer9Vtbl {
     HRESULT (STDMETHODCALLTYPE *Unlock)(IDirect3DVertexBuffer9 *This);
     HRESULT (STDMETHODCALLTYPE *GetDesc)(IDirect3DVertexBuffer9 *This, D3DVERTEXBUFFER_DESC *pDesc);
 } IDirect3DVertexBuffer9Vtbl;
-struct IDirect3DVertexBuffer9 { IDirect3DVertexBuffer9Vtbl *lpVtbl; };
+#ifdef __cplusplus
+struct IDirect3DVertexBuffer9 : public IDirect3DResource9 {
+#else
+struct IDirect3DVertexBuffer9 {
+    IDirect3DVertexBuffer9Vtbl *lpVtbl;
+#endif
+#ifdef __cplusplus
+    HRESULT QueryInterface(REFIID riid, void** ppvObj) { return ((IDirect3DVertexBuffer9Vtbl *)lpVtbl)->QueryInterface(this, riid, ppvObj); }
+    ULONG AddRef(void) { return ((IDirect3DVertexBuffer9Vtbl *)lpVtbl)->AddRef(this); }
+    ULONG Release(void) { return ((IDirect3DVertexBuffer9Vtbl *)lpVtbl)->Release(this); }
+    HRESULT GetDevice(IDirect3DDevice9** ppDevice) { return ((IDirect3DVertexBuffer9Vtbl *)lpVtbl)->GetDevice(this, ppDevice); }
+    HRESULT SetPrivateData(REFGUID refguid, CONST void* pData, DWORD SizeOfData, DWORD Flags) { return ((IDirect3DVertexBuffer9Vtbl *)lpVtbl)->SetPrivateData(this, refguid, pData, SizeOfData, Flags); }
+    HRESULT GetPrivateData(REFGUID refguid, void* pData, DWORD* pSizeOfData) { return ((IDirect3DVertexBuffer9Vtbl *)lpVtbl)->GetPrivateData(this, refguid, pData, pSizeOfData); }
+    HRESULT FreePrivateData(REFGUID refguid) { return ((IDirect3DVertexBuffer9Vtbl *)lpVtbl)->FreePrivateData(this, refguid); }
+    DWORD SetPriority(DWORD PriorityNew) { return ((IDirect3DVertexBuffer9Vtbl *)lpVtbl)->SetPriority(this, PriorityNew); }
+    DWORD GetPriority(void) { return ((IDirect3DVertexBuffer9Vtbl *)lpVtbl)->GetPriority(this); }
+    void PreLoad(void) { ((IDirect3DVertexBuffer9Vtbl *)lpVtbl)->PreLoad(this); }
+    D3DRESOURCETYPE GetType(void) { return ((IDirect3DVertexBuffer9Vtbl *)lpVtbl)->GetType(this); }
+    HRESULT Lock(UINT OffsetToLock, UINT SizeToLock, void** ppbData, DWORD Flags) { return ((IDirect3DVertexBuffer9Vtbl *)lpVtbl)->Lock(this, OffsetToLock, SizeToLock, ppbData, Flags); }
+    HRESULT Unlock(void) { return ((IDirect3DVertexBuffer9Vtbl *)lpVtbl)->Unlock(this); }
+    HRESULT GetDesc(D3DVERTEXBUFFER_DESC *pDesc) { return ((IDirect3DVertexBuffer9Vtbl *)lpVtbl)->GetDesc(this, pDesc); }
+#endif
+};
+
 
 typedef struct IDirect3DIndexBuffer9Vtbl {
     HRESULT (STDMETHODCALLTYPE *QueryInterface)(IDirect3DIndexBuffer9 *This, REFIID riid, void** ppvObj);
@@ -896,7 +1325,30 @@ typedef struct IDirect3DIndexBuffer9Vtbl {
     HRESULT (STDMETHODCALLTYPE *Unlock)(IDirect3DIndexBuffer9 *This);
     HRESULT (STDMETHODCALLTYPE *GetDesc)(IDirect3DIndexBuffer9 *This, D3DINDEXBUFFER_DESC *pDesc);
 } IDirect3DIndexBuffer9Vtbl;
-struct IDirect3DIndexBuffer9 { IDirect3DIndexBuffer9Vtbl *lpVtbl; };
+#ifdef __cplusplus
+struct IDirect3DIndexBuffer9 : public IDirect3DResource9 {
+#else
+struct IDirect3DIndexBuffer9 {
+    IDirect3DIndexBuffer9Vtbl *lpVtbl;
+#endif
+#ifdef __cplusplus
+    HRESULT QueryInterface(REFIID riid, void** ppvObj) { return ((IDirect3DIndexBuffer9Vtbl *)lpVtbl)->QueryInterface(this, riid, ppvObj); }
+    ULONG AddRef(void) { return ((IDirect3DIndexBuffer9Vtbl *)lpVtbl)->AddRef(this); }
+    ULONG Release(void) { return ((IDirect3DIndexBuffer9Vtbl *)lpVtbl)->Release(this); }
+    HRESULT GetDevice(IDirect3DDevice9** ppDevice) { return ((IDirect3DIndexBuffer9Vtbl *)lpVtbl)->GetDevice(this, ppDevice); }
+    HRESULT SetPrivateData(REFGUID refguid, CONST void* pData, DWORD SizeOfData, DWORD Flags) { return ((IDirect3DIndexBuffer9Vtbl *)lpVtbl)->SetPrivateData(this, refguid, pData, SizeOfData, Flags); }
+    HRESULT GetPrivateData(REFGUID refguid, void* pData, DWORD* pSizeOfData) { return ((IDirect3DIndexBuffer9Vtbl *)lpVtbl)->GetPrivateData(this, refguid, pData, pSizeOfData); }
+    HRESULT FreePrivateData(REFGUID refguid) { return ((IDirect3DIndexBuffer9Vtbl *)lpVtbl)->FreePrivateData(this, refguid); }
+    DWORD SetPriority(DWORD PriorityNew) { return ((IDirect3DIndexBuffer9Vtbl *)lpVtbl)->SetPriority(this, PriorityNew); }
+    DWORD GetPriority(void) { return ((IDirect3DIndexBuffer9Vtbl *)lpVtbl)->GetPriority(this); }
+    void PreLoad(void) { ((IDirect3DIndexBuffer9Vtbl *)lpVtbl)->PreLoad(this); }
+    D3DRESOURCETYPE GetType(void) { return ((IDirect3DIndexBuffer9Vtbl *)lpVtbl)->GetType(this); }
+    HRESULT Lock(UINT OffsetToLock, UINT SizeToLock, void** ppbData, DWORD Flags) { return ((IDirect3DIndexBuffer9Vtbl *)lpVtbl)->Lock(this, OffsetToLock, SizeToLock, ppbData, Flags); }
+    HRESULT Unlock(void) { return ((IDirect3DIndexBuffer9Vtbl *)lpVtbl)->Unlock(this); }
+    HRESULT GetDesc(D3DINDEXBUFFER_DESC *pDesc) { return ((IDirect3DIndexBuffer9Vtbl *)lpVtbl)->GetDesc(this, pDesc); }
+#endif
+};
+
 
 typedef struct IDirect3DSurface9Vtbl {
     HRESULT (STDMETHODCALLTYPE *QueryInterface)(IDirect3DSurface9 *This, REFIID riid, void** ppvObj);
@@ -917,7 +1369,33 @@ typedef struct IDirect3DSurface9Vtbl {
     HRESULT (STDMETHODCALLTYPE *GetDC)(IDirect3DSurface9 *This, HDC *phdc);
     HRESULT (STDMETHODCALLTYPE *ReleaseDC)(IDirect3DSurface9 *This, HDC hdc);
 } IDirect3DSurface9Vtbl;
-struct IDirect3DSurface9 { IDirect3DSurface9Vtbl *lpVtbl; };
+#ifdef __cplusplus
+struct IDirect3DSurface9 : public IDirect3DResource9 {
+#else
+struct IDirect3DSurface9 {
+    IDirect3DSurface9Vtbl *lpVtbl;
+#endif
+#ifdef __cplusplus
+    HRESULT QueryInterface(REFIID riid, void** ppvObj) { return ((IDirect3DSurface9Vtbl *)lpVtbl)->QueryInterface(this, riid, ppvObj); }
+    ULONG AddRef(void) { return ((IDirect3DSurface9Vtbl *)lpVtbl)->AddRef(this); }
+    ULONG Release(void) { return ((IDirect3DSurface9Vtbl *)lpVtbl)->Release(this); }
+    HRESULT GetDevice(IDirect3DDevice9** ppDevice) { return ((IDirect3DSurface9Vtbl *)lpVtbl)->GetDevice(this, ppDevice); }
+    HRESULT SetPrivateData(REFGUID refguid, CONST void* pData, DWORD SizeOfData, DWORD Flags) { return ((IDirect3DSurface9Vtbl *)lpVtbl)->SetPrivateData(this, refguid, pData, SizeOfData, Flags); }
+    HRESULT GetPrivateData(REFGUID refguid, void* pData, DWORD* pSizeOfData) { return ((IDirect3DSurface9Vtbl *)lpVtbl)->GetPrivateData(this, refguid, pData, pSizeOfData); }
+    HRESULT FreePrivateData(REFGUID refguid) { return ((IDirect3DSurface9Vtbl *)lpVtbl)->FreePrivateData(this, refguid); }
+    DWORD SetPriority(DWORD PriorityNew) { return ((IDirect3DSurface9Vtbl *)lpVtbl)->SetPriority(this, PriorityNew); }
+    DWORD GetPriority(void) { return ((IDirect3DSurface9Vtbl *)lpVtbl)->GetPriority(this); }
+    void PreLoad(void) { ((IDirect3DSurface9Vtbl *)lpVtbl)->PreLoad(this); }
+    D3DRESOURCETYPE GetType(void) { return ((IDirect3DSurface9Vtbl *)lpVtbl)->GetType(this); }
+    HRESULT GetContainer(REFIID riid, void** ppContainer) { return ((IDirect3DSurface9Vtbl *)lpVtbl)->GetContainer(this, riid, ppContainer); }
+    HRESULT GetDesc(D3DSURFACE_DESC *pDesc) { return ((IDirect3DSurface9Vtbl *)lpVtbl)->GetDesc(this, pDesc); }
+    HRESULT LockRect(D3DLOCKED_RECT* pLockedRect, CONST RECT* pRect, DWORD Flags) { return ((IDirect3DSurface9Vtbl *)lpVtbl)->LockRect(this, pLockedRect, pRect, Flags); }
+    HRESULT UnlockRect(void) { return ((IDirect3DSurface9Vtbl *)lpVtbl)->UnlockRect(this); }
+    HRESULT GetDC(HDC *phdc) { return ((IDirect3DSurface9Vtbl *)lpVtbl)->GetDC(this, phdc); }
+    HRESULT ReleaseDC(HDC hdc) { return ((IDirect3DSurface9Vtbl *)lpVtbl)->ReleaseDC(this, hdc); }
+#endif
+};
+
 
 typedef struct IDirect3DQuery9Vtbl {
     HRESULT (STDMETHODCALLTYPE *QueryInterface)(IDirect3DQuery9 *This, REFIID riid, void** ppvObj);
@@ -929,8 +1407,26 @@ typedef struct IDirect3DQuery9Vtbl {
     HRESULT (STDMETHODCALLTYPE *Issue)(IDirect3DQuery9 *This, DWORD dwIssueFlags);
     HRESULT (STDMETHODCALLTYPE *GetData)(IDirect3DQuery9 *This, void* pData,DWORD dwSize,DWORD dwGetDataFlags);
 } IDirect3DQuery9Vtbl;
-struct IDirect3DQuery9 { IDirect3DQuery9Vtbl *lpVtbl; };
+struct IDirect3DQuery9 {
+    IDirect3DQuery9Vtbl *lpVtbl;
+#ifdef __cplusplus
+    HRESULT QueryInterface(REFIID riid, void** ppvObj) { return ((IDirect3DQuery9Vtbl *)lpVtbl)->QueryInterface(this, riid, ppvObj); }
+    ULONG AddRef(void) { return ((IDirect3DQuery9Vtbl *)lpVtbl)->AddRef(this); }
+    ULONG Release(void) { return ((IDirect3DQuery9Vtbl *)lpVtbl)->Release(this); }
+    HRESULT GetDevice(IDirect3DDevice9** ppDevice) { return ((IDirect3DQuery9Vtbl *)lpVtbl)->GetDevice(this, ppDevice); }
+    D3DQUERYTYPE GetType(void) { return ((IDirect3DQuery9Vtbl *)lpVtbl)->GetType(this); }
+    DWORD GetDataSize(void) { return ((IDirect3DQuery9Vtbl *)lpVtbl)->GetDataSize(this); }
+    HRESULT Issue(DWORD dwIssueFlags) { return ((IDirect3DQuery9Vtbl *)lpVtbl)->Issue(this, dwIssueFlags); }
+    HRESULT GetData(void* pData, DWORD dwSize, DWORD dwGetDataFlags) { return ((IDirect3DQuery9Vtbl *)lpVtbl)->GetData(this, pData, dwSize, dwGetDataFlags); }
+#endif
+};
 
 #ifndef DAISY_WIN32_DECL_D3D9
+#ifdef __cplusplus
+extern "C" {
+#endif
 __declspec(dllimport) IDirect3D9 *__stdcall Direct3DCreate9(UINT SDKVersion);
+#ifdef __cplusplus
+}
+#endif
 #endif

@@ -132,12 +132,16 @@ VkDescriptorSet d9v_desc_new(d9v_dev *d, VkBuffer cbuf, VkDeviceSize coff, d9v_r
     VkDescriptorBufferInfo bi = {cbuf, coff, D9V_CB_BYTES};
     VkWriteDescriptorSet w[9];
     memset(w, 0, sizeof w);
-    w[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    w[0].dstSet = set; w[0].dstBinding = 0; w[0].descriptorCount = 1;
-    w[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER; w[0].pBufferInfo = &bi;
+    int nw = 0;
+    if (cbuf) {          /* a set for a draw with no constant buffer leaves binding 0 unwritten: its
+                          * shaders do not declare it, and writing a null buffer would be invalid */
+        w[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        w[0].dstSet = set; w[0].dstBinding = 0; w[0].descriptorCount = 1;
+        w[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER; w[0].pBufferInfo = &bi;
+        nw = 1;
+    }
     VkDescriptorImageInfo ii[8];
     memset(ii, 0, sizeof ii);
-    int nw = 1;
     for (int i = 0; i < 8; i++) {
         VkImageView v = d9v_tex_view(d, tex ? tex[i] : 0);
         VkSampler s = sampler(d, (uint32_t)i);

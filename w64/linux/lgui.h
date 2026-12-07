@@ -56,6 +56,9 @@ void lp_sync(lgwin *w);                   /* move/resize/focus the SDL window fr
 void lp_present(lgwin *w);                /* upload pixels and present, if dirty */
 void lp_present_all(void);
 void lp_frame_argb(lgwin *w, const uint32_t *argb, int iw, int ih);  /* a device's back buffer, scaled into the client area */
+/* A device created with no window still has frames; this keeps the last one for the shot path, which
+   is the only way a headless run can read a program that never had a window to show. */
+void lp_frame_snap(const uint32_t *argb, int iw, int ih);
 lgwin *lg_top(void);                       /* the first top-level window: the desktop a program actually has */
 void lp_close(lgwin *w);                  /* destroy the SDL window and free its pixels */
 void lp_pump(int wait_ms);                /* translate SDL events into messages (0 = poll) */

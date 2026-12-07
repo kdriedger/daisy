@@ -7,6 +7,12 @@
  * is why the runtime reads its tail at dword 11 rather than dword 10.
  */
 #pragma once
+/* A Direct3D 9 program includes <windows.h> for these; here the Direct3D header is the whole SDK, so
+ * the two constants windows.h would have brought in are here, guarded so a real windows.h still wins. */
+#ifndef TRUE
+#define TRUE 1
+#define FALSE 0
+#endif
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32;
 typedef unsigned long long u64; typedef long long i64; typedef int i32;
 typedef short i16;
@@ -44,11 +50,33 @@ typedef struct {
 typedef struct { u32 w, h; D3DFORMAT fmt; u32 refresh; } D3DDISPLAYMODE;
 typedef struct { u32 x, y, w, h; float minz, maxz; } D3DVIEWPORT9;
 typedef struct { u32 adapter, devtype, pad; HWND focus; u32 flags; } D3DDEVICE_CREATION_PARAMETERS;
+/* The fields a real program names (BackBufferWidth, hDeviceWindow, EnableAutoDepthStencil, ...) beside
+ * the short names the fixtures here use, in anonymous unions so both spellings address the same dword
+ * and the layout stays the one the runtime reads by offset. */
 typedef struct {
-    u32 w, h, fmt, count; u32 ms, msq, swap; HWND hwnd; u32 windowed, autods, dsfmt, flags, refresh, interval;
+    union { u32 w; u32 BackBufferWidth; };
+    union { u32 h; u32 BackBufferHeight; };
+    union { u32 fmt; u32 BackBufferFormat; };
+    union { u32 count; u32 BackBufferCount; };
+    union { u32 ms; u32 MultiSampleType; };
+    union { u32 msq; u32 MultiSampleQuality; };
+    union { u32 swap; u32 SwapEffect; };
+    union { HWND hwnd; HWND hDeviceWindow; };
+    union { u32 windowed; BOOL Windowed; };
+    union { u32 autods; BOOL EnableAutoDepthStencil; };
+    union { u32 dsfmt; D3DFORMAT AutoDepthStencilFormat; };
+    union { u32 flags; u32 Flags; };
+    union { u32 refresh; u32 FullScreen_RefreshRateInHz; };
+    union { u32 interval; u32 PresentationInterval; };
 } D3DPRESENT_PARAMETERS;
+#ifndef FAILED
+#define FAILED(hr) (((HRESULT)(hr)) < 0)
+#endif
+#ifndef SUCCEEDED
+#define SUCCEEDED(hr) (((HRESULT)(hr)) >= 0)
+#endif
 typedef struct { u32 w, h, fmt, pool, ms, msq, usage; } D3DSURFACE_DESC;
-typedef struct { u32 pitch; void *bits; } D3DLOCKED_RECT;
+typedef struct { union { u32 pitch; u32 Pitch; }; union { void *bits; void *pBits; }; } D3DLOCKED_RECT;
 typedef struct { u32 size, usage, fvf, pool; } D3DVERTEXBUFFER_DESC;
 typedef struct { u32 size, usage, fmt, pool; } D3DINDEXBUFFER_DESC;
 typedef struct { u16 stream, offset, type, method, usage, usageindex; } D3DVERTEXELEMENT9;

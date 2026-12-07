@@ -87,17 +87,22 @@ static VkBlendFactor blend(uint32_t f) {
 #define D3DFVF_XYZ           0x002
 #define D3DFVF_NORMAL        0x010
 #define D3DFVF_DIFFUSE       0x040
+#define D3DFVF_TEX1          0x100
 #define D3DFVF_TEXCOUNT_MASK 0xf00
 
 /* Only the layouts the compiled fixed-function shader declares. A FVF outside this set is traced and
  * drawn as nothing rather than as something wrong: a plausible-looking triangle in the wrong place is
- * harder to notice than no triangle at all. */
-static int fvf_layout(uint32_t fvf, uint32_t *stride, int *has_color) {
+ * harder to notice than no triangle at all. The set is small on purpose - it is the number of
+ * ff_xyz_* shader pairs in w64/linux/shaders, and a new layout means a new pair compiled by
+ * tools/d9v_shaders.py, never a layout the runtime makes up at draw time. */
+static int fvf_layout(uint32_t fvf, uint32_t *stride, int *has_color, int *has_tex) {
     if ((fvf & D3DFVF_POSITION_MASK) != D3DFVF_XYZ) return 0;
     if (fvf & D3DFVF_NORMAL) return 0;
-    if ((fvf & D3DFVF_TEXCOUNT_MASK) >> 8) return 0;
+    uint32_t ntex = (fvf & D3DFVF_TEXCOUNT_MASK) >> 8;
+    if (ntex > 1) return 0;
     *has_color = (fvf & D3DFVF_DIFFUSE) != 0;
-    *stride = 12 + (*has_color ? 4 : 0);
+    *has_tex = ntex == 1;
+    *stride = 12 + (*has_color ? 4 : 0) + (*has_tex ? 8 : 0);
     return 1;
 }
 
@@ -110,9 +115,10 @@ static uint32_t decl_as_fvf(const d9v_res *decl) {
     for (uint32_t i = 0; i < decl->nelem; i++) {
         const uint16_t *e = decl->elems + i * 6;
         uint32_t stream = e[0], off = e[1], type = e[2], method = e[3], usage = e[4], uidx = e[5];
-        if (stream || method != 0 || off > 12) return 0;
+        if (stream || method != 0 || off > 16) return 0;
         if (usage == 0 && uidx == 0 && type == 2 && off == 0) fvf |= D3DFVF_XYZ;            /* POSITION, D3DDECLTYPE_FLOAT3 */
         else if (usage == 10 && uidx == 0 && type == 5 && off == 12) fvf |= D3DFVF_DIFFUSE; /* COLOR, D3DDECLTYPE_UBYTE4 */
+        else if (usage == 5 && uidx == 0 && type == 1 && (off == 12 || off == 16)) fvf |= D3DFVF_TEX1; /* TEXCOORD, FLOAT2 */
         else return 0;
     }
     return fvf;
@@ -257,29 +263,39 @@ static VkPipeline build_pipeline(d9v_dev *d, VkPrimitiveTopology top, uint32_t s
     return p;
 }
 
-/* the fixed-function program: one vertex layout, XYZ plus an optional diffuse colour (fvf_layout) */
-static VkPipeline make_pipeline(d9v_dev *d, VkPrimitiveTopology top, uint32_t stride, int has_color, uint64_t key) {
-    VkShaderModule vs = shader(d9v_spv_ff_xyz_diffuse_vert, sizeof d9v_spv_ff_xyz_diffuse_vert / 4);
-    VkShaderModule fs = shader(d9v_spv_ff_xyz_diffuse_frag, sizeof d9v_spv_ff_xyz_diffuse_frag / 4);
+/* the fixed-function program: one vertex layout, XYZ, an optional diffuse colour and an optional
+ * texture coordinate (fvf_layout) */
+static VkPipeline make_pipeline(d9v_dev *d, VkPrimitiveTopology top, uint32_t stride, int has_color,
+                                int has_tex, uint64_t key) {
+    const uint32_t *vsc = has_tex ? d9v_spv_ff_xyz_diffuse_tex1_vert : d9v_spv_ff_xyz_diffuse_vert;
+    const uint32_t *fsc = has_tex ? d9v_spv_ff_xyz_diffuse_tex1_frag : d9v_spv_ff_xyz_diffuse_frag;
+    uint32_t vsn = has_tex ? sizeof d9v_spv_ff_xyz_diffuse_tex1_vert / 4 : sizeof d9v_spv_ff_xyz_diffuse_vert / 4;
+    uint32_t fsn = has_tex ? sizeof d9v_spv_ff_xyz_diffuse_tex1_frag / 4 : sizeof d9v_spv_ff_xyz_diffuse_frag / 4;
+    VkShaderModule vs = shader(vsc, vsn);
+    VkShaderModule fs = shader(fsc, fsn);
     if (!vs || !fs) {
         if (vs) vkDestroyShaderModule(g_vk.dev, vs, 0);
         if (fs) vkDestroyShaderModule(g_vk.dev, fs, 0);
         return 0;
     }
-    VkVertexInputAttributeDescription at[2] = {
+    /* the offsets are fvf_layout's stride: position, then the dword colour, then the two floats of
+     * the texture coordinate - the layout D3D's FVF packs and the one the demo's struct declares */
+    VkVertexInputAttributeDescription at[3] = {
         {0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0},
         {1, 0, VK_FORMAT_B8G8R8A8_UNORM, 12},
+        {2, 0, VK_FORMAT_R32G32_SFLOAT, 16},
     };
-    return build_pipeline(d, top, stride, at, (uint32_t)(has_color ? 2 : 1), vs, fs, key);
+    return build_pipeline(d, top, stride, at, (uint32_t)(1 + (has_color ? 1 : 0) + (has_tex ? 1 : 0)), vs, fs, key);
 }
 
-static VkPipeline pipeline(d9v_dev *d, uint32_t fvf, VkPrimitiveTopology top, uint32_t stride, int has_color) {
+static VkPipeline pipeline(d9v_dev *d, uint32_t fvf, VkPrimitiveTopology top, uint32_t stride, int has_color,
+                           int has_tex) {
     uint64_t key = fvf | ((uint64_t)top << 20) | ((uint64_t)d->rs[22] << 32) | ((uint64_t)(d->rs[7] & 1) << 36)
                  | ((uint64_t)(d->rs[14] ? 1 : 0) << 37) | ((uint64_t)d->rs[23] << 40) | ((uint64_t)(d->rs[27] & 1) << 44)
                  | ((uint64_t)d->rs[19] << 45) | ((uint64_t)d->rs[20] << 49) | ((uint64_t)(d->rs[168] & 0xf) << 53)
                  | ((uint64_t)(d->depv ? 1 : 0) << 57) | ((uint64_t)(d->dfmt & 0xff) << 58);
     for (int i = 0; i < d->npipes; i++) if (d->pipes[i].key == key) return d->pipes[i].p;
-    VkPipeline p = make_pipeline(d, top, stride, has_color, key);
+    VkPipeline p = make_pipeline(d, top, stride, has_color, has_tex, key);
     if (!p) return 0;
     struct d9v_pipe *np = realloc(d->pipes, (size_t)(d->npipes + 1) * sizeof *np);
     if (!np) return p;
@@ -460,8 +476,8 @@ static uint64_t draw(d9v_dev *d, int kind, const void *verts, uint32_t stride, u
         return draw_shaded(d, kind, verts, stride, first, count, idx, idxfmt, start, icount, nverts);
     uint32_t fvf = d->fvf ? d->fvf : decl_as_fvf(d->decl);
     uint32_t lstride = 0;
-    int has_color = 0;
-    if (!fvf || !fvf_layout(fvf, &lstride, &has_color)) {
+    int has_color = 0, has_tex = 0;
+    if (!fvf || !fvf_layout(fvf, &lstride, &has_color, &has_tex)) {
         if (d9v_trace()) say("no fixed-function layout for FVF %#x: nothing drawn", (unsigned)fvf);
         return D3D_OK;
     }
@@ -471,7 +487,7 @@ static uint64_t draw(d9v_dev *d, int kind, const void *verts, uint32_t stride, u
 
     d9v_scope_open(d);
     VkPipelineLayout pl = layout(d);
-    VkPipeline p = pipeline(d, fvf, topo(kind), lstride, has_color);
+    VkPipeline p = pipeline(d, fvf, topo(kind), lstride, has_color, has_tex);
     if (!p) return D3D_OK;
 
     VkDeviceSize vn = (VkDeviceSize)(nverts ? nverts : count) * stride;
@@ -484,12 +500,19 @@ static uint64_t draw(d9v_dev *d, int kind, const void *verts, uint32_t stride, u
         if (!d9v_stage(d, idx, in, &ibuf, &ioff, 0)) return D3D_OK;
     }
 
+    /* the textured layout is the only fixed-function one whose shader reads a sampler, so it is the
+     * only one that needs a descriptor set; the constant buffer at binding 0 goes unwritten because
+     * no fixed-function shader declares it */
+    VkDescriptorSet set = 0;
+    if (has_tex && !(set = d9v_desc_new(d, 0, 0, d->tex))) return D3D_OK;
+
     if (d9v_trace())
         say("draw: %u verts, %u indices, fvf %#x, stride %u, pipeline %d", nverts ? nverts : count, icount,
             (unsigned)fvf, stride, p ? 1 : 0);
     vkCmdBindPipeline(d->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
     push_wvp(d, pl);
     set_viewport(d);
+    if (set) vkCmdBindDescriptorSets(d->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pl, 0, 1, &set, 0, 0);
     vkCmdBindVertexBuffers(d->cmd, 0, 1, &vbuf, &voff);
     if (idx) {
         vkCmdBindIndexBuffer(d->cmd, ibuf, ioff, idxfmt == 102 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);

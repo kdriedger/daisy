@@ -154,6 +154,20 @@ void lp_frame_argb(lgwin *w, const uint32_t *src, int iw, int ih) {
     lp_present(w);
 }
 
+/* A D3D9 device can be created with no window at all - the demo rung does exactly that - and its
+ * frames still exist. Present uploads them here so a headless run can read the frame the program
+ * drew; write_png() only ever looks at the low 24 bits, which is the same colour a window would get. */
+void lp_frame_snap(const uint32_t *argb, int iw, int ih) {
+    if (!lp_init()) return;       /* a windowless device may be the first thing that needs the platform:
+                                   * this is what registers the shot writer the headless run depends on */
+    if (!argb || iw <= 0 || ih <= 0) return;
+    if (g_snapw != iw || g_snaph != ih) {
+        free(g_snap); g_snap = malloc((size_t)iw * ih * 4);
+        g_snapw = g_snap ? iw : 0; g_snaph = g_snap ? ih : 0;
+    }
+    if (g_snap) memcpy(g_snap, argb, (size_t)iw * ih * 4);
+}
+
 /* the first top-level window: the desktop a program actually has here */
 lgwin *lg_top(void) {
     for (lgwin *w = g_tops; w; w = w->next) if (!w->dead && !w->client) return w;

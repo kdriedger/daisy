@@ -2,6 +2,7 @@
 # tools/gen_d3d9_h.py turns this into the enums a test program compiles against. The values are
 # the ABI: a fixture that passes D3DCULL_CW must mean what the runtime reads.
 # ENUM <type> / "<name> = <expr>" / DEFINE <name> <value>
+DEFINE D3D_SDK_VERSION 32
 ENUM D3DFORMAT
   D3DFMT_UNKNOWN = 0
   D3DFMT_R8G8B8 = 20

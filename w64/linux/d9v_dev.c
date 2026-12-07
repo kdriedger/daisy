@@ -231,5 +231,6 @@ void d9v_present(d9v_dev *d) {
 
     /* B8G8R8A8 in memory is A,R,G,B by dword: exactly the 0xAARRGGBB this layer's surfaces use */
     if (d->win) lp_frame_argb(d->win, d->rhost, d->w, d->h);
+    else lp_frame_snap(d->rhost, d->w, d->h);     /* no window: the frame still has to reach a shot */
     d->frames++;
 }

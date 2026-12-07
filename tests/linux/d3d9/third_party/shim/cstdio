@@ -1,0 +1,3 @@
+/* <cstdio> for a target with no C++ library: printf. */
+#pragma once
+#include "daisy_cxx_shim.h"
