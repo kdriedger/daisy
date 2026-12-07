@@ -51,6 +51,7 @@ f1 needs no shader at all: it calls `Clear` twice and `Present`s each frame.
 | **f2** | geometry: `DrawPrimitiveUP`, `DrawPrimitive` from a locked vertex buffer, `DrawIndexedPrimitive` from a locked index buffer, FVF, the triangle | exit 0, `f2 ok`, four fills at four exact places, one interpolated colour |
 | **f3** | shaders: SM2/SM3 recorded by a learn run, SPIR-V at build time, a textured spinning cube | PNG pixels at two known yaws |
 | **f4** | a small real third-party D3D9 demo, end to end, nothing stubbed that its frame needs | exit 0, `f4: ran 1 frame(s)`, the cube at x 235..559 y 138..482, both checker colours present, Clear's navy everywhere outside |
+| **g1** | Dear ImGui v1.93.1's own `example_win32_directx9`, upstream source unmodified: state block per draw list, pre-transformed vertices, an A8B8G8R8 atlas, a 64-bit C++ build | exit 0 after the window closes by itself, the demo window in the first frame and gone after a click, its text neutral rather than red |
 
 Every rung is headless. `tests/linux/d3d9/run.sh` clears `DISPLAY` and `WAYLAND_DISPLAY`, runs with
 `SDL_VIDEODRIVER=offscreen`, and captures through `DAISY_SHOT`; nothing in the lane may open a window
@@ -268,16 +269,80 @@ through), and nothing for a `.c`, where clang already picks C.
   `BehaviorFlags`, `Clear` read `Count` as its flags. `tools/gen_d9v_vtbl.py` emits `this` as `a[0]`
   now and both tables are regenerated from `tools/d9v_ifaces.txt`.
 
+## g1: green
+
+Every rung above was written here, so each of them was written by someone who knew what the runtime
+does. Dear ImGui's DX9 example was not: it is v1.93.1's `examples/example_win32_directx9`, built
+from the tag by `tools/imgui_build.sh` with nothing changed but the flags, and it needs four things
+at once that no earlier rung asked for.
+
+A **state block per draw list** - `CreateStateBlock` with `D3DSBT_ALL`, `Capture`, then `Apply`
+before each `DrawIndexedPrimitive`, because ImGui snapshots the D3D state around its own draws and
+expects the snapshot to come back - which is why the block is a whole-state copy rather than a
+diff. **Pre-transformed vertices**: `D3DFVF_XYZRHW|DIFFUSE|TEX1`, stride 28, so the fixed function
+pipeline gained a baked `ff_xyzrhw_diffuse_tex1` pair whose push constants are 96 bytes (wvp, then
+viewport, then depth range) because the w divide has already happened and the viewport has to be
+applied by hand. **An A8B8G8R8 atlas**, which is D3DFMT 32 and not D3DFMT 28. And a **message loop
+that ends when its window does**.
+
+```
+d3d9: device 1280x800 format 0 (no window)
+d3d9: draw: 900 verts, 177 indices, fvf 0x144, stride 28, pipeline 1
+d3d9:   pre-transformed: viewport 0 0 1280 800, depth 0..1
+shot build/linux/d3d9/g1_open.png 1280x800 (last frame)
+```
+
+### The defect g1 found: a quit that could never be taken
+
+The first run drew every frame correctly and then never ended. The trace said why:
+
+```
+u32: 0x1779af410 msg 10 wp 0 lp 0        WM_CLOSE
+u32: 0x1779af410 msg 2 wp 0 lp 0         WM_DESTROY, PostQuitMessage
+u32: PeekMessage yields WM_QUIT 0        ... 731388 times in two seconds
+```
+
+`take_msg` handed `WM_QUIT` over on *every* `PeekMessage` call and never cleared the flag. The shape
+most programs write is
+
+```c
+while (::PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE)) {
+    TranslateMessage(&msg); DispatchMessage(&msg);
+    if (msg.message == WM_QUIT) done = true;
+}
+```
+
+and that loop only looks at `done` once `PeekMessage` reports the queue empty, which never happened:
+the program set `done` 731388 times and read it none. Disassembling the PE at the call site showed
+the comparison was right - `cmpl $0x12,-0x18(%rbp)` on the same `msg` the runtime had filled - so the
+message loop was not misreading the message, it was never given an empty queue. `WM_QUIT` is now a
+thread message that is taken once and cleared by the removal, is invisible to a `PeekMessage`
+filtered by `hwnd`, and `rm` is honoured instead of forced to `PM_REMOVE`.
+
+### The defect g1 found: a four-byte format read as one byte
+
+With the loop fixed the frame appeared, and it was red. `A8B8G8R8` is `D3DFORMAT` 32 and had been
+falling through to the same case as `A8`, which is 28: the texture was created single-channel over
+four-byte pixels, so every texel sampled as `(r, 0, 0, 1)`. Nothing failed - `CheckDeviceFormat`
+answered yes for 32, the CreateTexture succeeded, and the font atlas arrived as red text on windows
+tinted dark red while the clear colour, which no texture touches, was correct.
+
+That is what `pngcheck.py`'s `grey:` assertion is for. It counts pixels that are neutral and bright,
+which text in a box of a known colour has and one channel of an atlas never does: the fixed frame
+scores 1939 of them, the red frame 0.
+
 ## Running it
 
 ```sh
 bash tests/linux/d3d9/run.sh f1          # build the PE, convert, run headless, judge the PNG
 bash tests/linux/d3d9/run.sh f4          # the third party demo, and its 800x600 frame
+bash tests/linux/d3d9/run.sh g1          # Dear ImGui's example, closed once and clicked once
 DAISY_D3D_TRACE=1 bash tests/linux/d3d9/run.sh f1   # plus the device's own trace on stderr
 ```
 
 `bash tests/linux/d3d9/run.sh` with no argument runs every rung in order; `PLAYTEST.md` carries the
-hand-run commands, including how to watch the f4 demo turn.
+hand-run commands, including how to watch the f4 demo turn and how to run Dear ImGui in a real
+window.
 
 A rung can also be run by hand, which is what to do when the lane says something surprising:
 
