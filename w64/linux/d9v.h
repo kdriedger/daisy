@@ -72,7 +72,7 @@ void d9v_one_shot(VkCommandBuffer *cb);               /* begin a command buffer 
 void d9v_submit(VkCommandBuffer cb);                  /* end, submit, wait */
 
 /* ---- the device object ---- */
-typedef struct d9v_tex d9v_tex;
+typedef struct d9v_res d9v_tex;            /* a texture is a d9v_res: the name marks the role */
 typedef struct d9v_res d9v_res;
 
 typedef struct d9v_dev {
@@ -101,6 +101,10 @@ typedef struct d9v_dev {
     d9v_res *stream[16]; uint32_t stream_off[16], stream_stride[16];
     d9v_res *indices; uint32_t index_base, index_stride;
     d9v_res *decl, *vs, *ps;
+    VkDescriptorSetLayout dsl;                        /* one set: constants + eight samplers */
+    VkDescriptorPool dpool;
+    VkSampler sampc[16]; uint32_t sampkey[16]; int nsamp;
+    d9v_res *white;                                   /* 1x1 the stage reads when nothing is bound */
     uint32_t fvf;
     uint32_t vp[6];                                   /* viewport as the program set it */
     struct d9v_arena *arena; int narena;              /* staging: every upload this frame, appended */
@@ -146,13 +150,13 @@ struct d9v_res {
     uint32_t *code; uint32_t ncode;                   /* shader bytecode as given */
     uint32_t nelem, stride; uint16_t *elems;          /* vertex declaration */
     int lockcount, lockoff, lockflags;
-    const struct d9v_bake *baked;                     /* the SPIR-V this bytecode became at build time */
+    const struct d9v_baked *baked;                    /* the SPIR-V this bytecode became at build time */
 };
 
 typedef struct d9v_surf d9v_surf;
 
-/* a baked shader: hash of its bytecode -> SPIR-V, or one of the fixed-function pipelines' blobs */
-typedef struct d9v_bake { uint64_t hash; const uint32_t *spv; uint32_t n; const char *name; } d9v_bake;
+/* a baked shader: hash of its bytecode -> SPIR-V, as tools/d9v_bake.py writes it into d9v_bake.inc */
+typedef struct d9v_baked { uint64_t hash; const uint32_t *code; uint32_t n; int ps; const char *what; } d9v_baked;
 
 /* ---- dispatch ---- */
 uint64_t d9v_call(void *self, uint32_t iface, uint32_t idx, const uint64_t *a);
@@ -192,7 +196,20 @@ uint64_t d9v_create_texture(d9v_dev *d, const uint64_t *a);
 uint64_t d9v_create_buffer(d9v_dev *d, int ib, const uint64_t *a);
 uint64_t d9v_res_lock(d9v_res *r, uint32_t off, uint32_t size, uint32_t flags, uint64_t *pp);
 
+/* d9v_shader.c */
+uint64_t d9v_create_texture(d9v_dev *d, const uint64_t *a);
+uint64_t d9v_tex_call(void *self, uint32_t idx, const uint64_t *a);
+uint64_t d9v_surf_call(void *self, uint32_t idx, const uint64_t *a);
+uint64_t d9v_shader_new(d9v_dev *d, int ps, const uint64_t *a);
+uint64_t d9v_shader_call(void *self, uint32_t idx, const uint64_t *a);
+VkDescriptorSetLayout d9v_desc_layout(d9v_dev *d);
+VkDescriptorSet d9v_desc_new(d9v_dev *d, VkBuffer cbuf, VkDeviceSize coff, d9v_res **tex);
+VkImageView d9v_tex_view(d9v_dev *d, d9v_res *t);
+void d9v_tex_upload(d9v_res *t);
+int d9v_build_constants(d9v_dev *d, VkBuffer *buf, VkDeviceSize *off);
+
 /* d9v_draw.c */
+int d9v_stage(d9v_dev *d, const void *p, VkDeviceSize n, VkBuffer *buf, VkDeviceSize *off, void **map);
 void d9v_scope_open(d9v_dev *d);
 void d9v_scope_close(d9v_dev *d);
 uint64_t d9v_draw_prim(d9v_dev *d, int kind, uint32_t start, uint32_t count);

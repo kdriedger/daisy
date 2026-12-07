@@ -122,6 +122,9 @@ static uint64_t dev9_call(d9v_dev *d, uint32_t idx, const uint64_t *a) {
     case D9V_M_IDirect3DDevice9_SetPixelShaderConstantB:
         for (uint32_t i = 0; i < a[3] && a[1] + i < 16; i++) d->psb[a[1] + i] = ((const uint32_t *)(uintptr_t)a[2])[i] != 0;
         return D3D_OK;
+    case D9V_M_IDirect3DDevice9_CreateTexture: return d9v_create_texture(d, a);
+    case D9V_M_IDirect3DDevice9_CreateVertexShader: return d9v_shader_new(d, 0, a);
+    case D9V_M_IDirect3DDevice9_CreatePixelShader: return d9v_shader_new(d, 1, a);
     case D9V_M_IDirect3DDevice9_CreateVertexBuffer: return d9v_vb_new(d, a);
     case D9V_M_IDirect3DDevice9_CreateIndexBuffer: return d9v_ib_new(d, a);
     case D9V_M_IDirect3DDevice9_CreateVertexDeclaration: return d9v_decl_new(d, a);
@@ -161,6 +164,9 @@ uint64_t d9v_call(void *self, uint32_t iface, uint32_t idx, const uint64_t *a) {
     if (iface == D9V_IF_IDirect3DDevice9) return dev9_call((d9v_dev *)self, idx, a);
     if (iface == D9V_IF_IDirect3DVertexBuffer9 || iface == D9V_IF_IDirect3DIndexBuffer9) return d9v_buf_call(self, idx, a);
     if (iface == D9V_IF_IDirect3DVertexDeclaration9) return d9v_decl_call(self, idx, a);
+    if (iface == D9V_IF_IDirect3DTexture9) return d9v_tex_call(self, idx, a);
+    if (iface == D9V_IF_IDirect3DSurface9) return d9v_surf_call(self, idx, a);
+    if (iface == D9V_IF_IDirect3DVertexShader9 || iface == D9V_IF_IDirect3DPixelShader9) return d9v_shader_call(self, idx, a);
     if (d9v_trace())
         fprintf(stderr, "d3d9: %s.%s not implemented\n", d9v_ifaces[iface].name, d9v_ifaces[iface].meths[idx]);
     return E_NOTIMPL;

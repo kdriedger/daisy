@@ -226,6 +226,8 @@ void d9v_present(d9v_dev *d) {
     vkQueueWaitIdle(g_vk.q);
     vkFreeCommandBuffers(g_vk.dev, g_vk.pool, 1, &cb);
     d->open = 0; d->cmd = 0;
+    /* the queue has been waited on, so every descriptor set this frame allocated is idle too */
+    if (d->dpool) vkResetDescriptorPool(g_vk.dev, d->dpool, 0);
 
     /* B8G8R8A8 in memory is A,R,G,B by dword: exactly the 0xAARRGGBB this layer's surfaces use */
     if (d->win) lp_frame_argb(d->win, d->rhost, d->w, d->h);

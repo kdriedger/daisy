@@ -123,8 +123,10 @@ static uint32_t decl_as_fvf(const d9v_res *decl) {
 /* Carve n bytes out of this frame's arena: the buffer to bind, the offset into it, and where to
  * write. A new arena is started only when the last one is full, and the old one stays alive because
  * commands already recorded point into it. */
-static int stage(d9v_dev *d, VkDeviceSize n, VkBuffer *buf, VkDeviceSize *off, void **map) {
-    n = (n + 15) & ~(VkDeviceSize)15;                    /* 4 is D3D's minimum, 16 keeps the slices apart */
+static int stage_raw(d9v_dev *d, VkDeviceSize n, VkBuffer *buf, VkDeviceSize *off, void **map) {
+    /* 256, not 16: a uniform buffer's offset must satisfy minUniformBufferOffsetAlignment, and every
+       slice here can be one */
+    n = (n + 255) & ~(VkDeviceSize)255;
     if (n < 16) n = 16;
     for (int i = 0; i < d->narena; i++) {
         d9v_arena *a = &d->arena[i];
@@ -140,7 +142,8 @@ static int stage(d9v_dev *d, VkDeviceSize n, VkBuffer *buf, VkDeviceSize *off, v
     d9v_arena *a = &d->arena[d->narena];
     memset(a, 0, sizeof *a);
     a->cap = n + (n >> 1) + (1u << 20);                  /* one arena per megabyte of geometry */
-    a->buf = d9v_buffer(a->cap, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT, &a->mem);
+    a->buf = d9v_buffer(a->cap, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT
+                                 | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, &a->mem);
     if (!a->buf) return 0;
     if (vkMapMemory(g_vk.dev, a->mem, 0, VK_WHOLE_SIZE, 0, &a->map) != VK_SUCCESS) { a->map = 0; return 0; }
     d->narena++;
@@ -149,40 +152,46 @@ static int stage(d9v_dev *d, VkDeviceSize n, VkBuffer *buf, VkDeviceSize *off, v
     return 1;
 }
 
+/* Copy bytes into this frame's staging memory; the draw binds the buffer and offset it returns. */
+int d9v_stage(d9v_dev *d, const void *p, VkDeviceSize n, VkBuffer *buf, VkDeviceSize *off, void **map) {
+    void *m = 0;
+    if (!stage_raw(d, n, buf, off, &m)) return 0;
+    if (p) memcpy(m, p, (size_t)n);
+    if (map) *map = m;
+    return 1;
+}
+
 /* ---- the pipeline ----------------------------------------------------------------------------- */
 
 static VkPipelineLayout layout(d9v_dev *d) {
     if (d->playout) return d->playout;
     VkPushConstantRange r = {VK_SHADER_STAGE_VERTEX_BIT, 0, 64};
+    VkDescriptorSetLayout dsl = d9v_desc_layout(d);       /* constants + samplers, for both kinds of draw */
     VkPipelineLayoutCreateInfo ci = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     ci.pushConstantRangeCount = 1; ci.pPushConstantRanges = &r;
+    if (dsl) { ci.setLayoutCount = 1; ci.pSetLayouts = &dsl; }
     if (vkCreatePipelineLayout(g_vk.dev, &ci, 0, &d->playout) != VK_SUCCESS) { say("vkCreatePipelineLayout"); d->playout = 0; }
     return d->playout;
 }
 
-static VkPipeline make_pipeline(d9v_dev *d, VkPrimitiveTopology top, uint32_t stride, int has_color, uint64_t key) {
+/* The pipeline a draw gets, once the two modules and the vertex attributes are known: the state on
+ * both sides of them is the same whether the program's shaders came from the bake table or the
+ * fixed-function pipeline was compiled at build time. The caller hands its modules in and does not
+ * keep them. */
+static VkPipeline build_pipeline(d9v_dev *d, VkPrimitiveTopology top, uint32_t stride,
+                                 const VkVertexInputAttributeDescription *at, uint32_t nat,
+                                 VkShaderModule vs, VkShaderModule fs, uint64_t key) {
     VkPipelineLayout pl = layout(d);
-    if (!pl) return 0;
-    VkShaderModule vs = shader(d9v_spv_ff_xyz_diffuse_vert, sizeof d9v_spv_ff_xyz_diffuse_vert / 4);
-    VkShaderModule fs = shader(d9v_spv_ff_xyz_diffuse_frag, sizeof d9v_spv_ff_xyz_diffuse_frag / 4);
-    if (!vs || !fs) {
-        if (vs) vkDestroyShaderModule(g_vk.dev, vs, 0);
-        if (fs) vkDestroyShaderModule(g_vk.dev, fs, 0);
-        return 0;
-    }
+    if (!pl || !vs || !fs) return 0;
 
     VkPipelineShaderStageCreateInfo st[2] = {
         {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, 0, 0, VK_SHADER_STAGE_VERTEX_BIT, vs, "main"},
         {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, 0, 0, VK_SHADER_STAGE_FRAGMENT_BIT, fs, "main"},
     };
     VkVertexInputBindingDescription vb = {0, stride, VK_VERTEX_INPUT_RATE_VERTEX};
-    VkVertexInputAttributeDescription at[2] = {
-        {0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0},
-        {1, 0, VK_FORMAT_B8G8R8A8_UNORM, 12},
-    };
     VkPipelineVertexInputStateCreateInfo vin = {VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     vin.vertexBindingDescriptionCount = 1; vin.pVertexBindingDescriptions = &vb;
-    vin.vertexAttributeDescriptionCount = (uint32_t)(has_color ? 2 : 1); vin.pVertexAttributeDescriptions = at;
+    vin.vertexAttributeDescriptionCount = nat; vin.pVertexAttributeDescriptions = at;
 
     VkPipelineInputAssemblyStateCreateInfo ia = {VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
     ia.topology = top; ia.primitiveRestartEnable = VK_FALSE;
@@ -248,6 +257,22 @@ static VkPipeline make_pipeline(d9v_dev *d, VkPrimitiveTopology top, uint32_t st
     return p;
 }
 
+/* the fixed-function program: one vertex layout, XYZ plus an optional diffuse colour (fvf_layout) */
+static VkPipeline make_pipeline(d9v_dev *d, VkPrimitiveTopology top, uint32_t stride, int has_color, uint64_t key) {
+    VkShaderModule vs = shader(d9v_spv_ff_xyz_diffuse_vert, sizeof d9v_spv_ff_xyz_diffuse_vert / 4);
+    VkShaderModule fs = shader(d9v_spv_ff_xyz_diffuse_frag, sizeof d9v_spv_ff_xyz_diffuse_frag / 4);
+    if (!vs || !fs) {
+        if (vs) vkDestroyShaderModule(g_vk.dev, vs, 0);
+        if (fs) vkDestroyShaderModule(g_vk.dev, fs, 0);
+        return 0;
+    }
+    VkVertexInputAttributeDescription at[2] = {
+        {0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0},
+        {1, 0, VK_FORMAT_B8G8R8A8_UNORM, 12},
+    };
+    return build_pipeline(d, top, stride, at, (uint32_t)(has_color ? 2 : 1), vs, fs, key);
+}
+
 static VkPipeline pipeline(d9v_dev *d, uint32_t fvf, VkPrimitiveTopology top, uint32_t stride, int has_color) {
     uint64_t key = fvf | ((uint64_t)top << 20) | ((uint64_t)d->rs[22] << 32) | ((uint64_t)(d->rs[7] & 1) << 36)
                  | ((uint64_t)(d->rs[14] ? 1 : 0) << 37) | ((uint64_t)d->rs[23] << 40) | ((uint64_t)(d->rs[27] & 1) << 44)
@@ -285,12 +310,154 @@ static void push_wvp(d9v_dev *d, VkPipelineLayout pl) {
     vkCmdPushConstants(d->cmd, pl, VK_SHADER_STAGE_VERTEX_BIT, 0, 64, wvp);
 }
 
-static uint64_t draw(d9v_dev *d, int kind, const void *verts, uint32_t stride, uint32_t first, uint32_t count,
-                     const void *idx, uint32_t idxfmt, uint32_t start, uint32_t icount, uint32_t nverts) {
-    if (d->vs || d->ps) {                       /* a program's own shader: the bake path, f3 */
-        if (d9v_trace()) say("draw with a program shader is not baked yet (f3)");
+/* ---- a draw with the program's own shaders ----------------------------------------------------- */
+
+static VkFormat elem_fmt(uint32_t t) {
+    switch (t) {
+    case 0: return VK_FORMAT_R32_SFLOAT;              /* D3DDECLTYPE_FLOAT1 */
+    case 1: return VK_FORMAT_R32G32_SFLOAT;           /* FLOAT2 */
+    case 2: return VK_FORMAT_R32G32B32_SFLOAT;        /* FLOAT3 */
+    case 3: return VK_FORMAT_R32G32B32A32_SFLOAT;     /* FLOAT4 */
+    case 4: return VK_FORMAT_B8G8R8A8_UNORM;          /* D3DCOLOR, 0xAARRGGBB in a dword */
+    case 5: return VK_FORMAT_R8G8B8A8_UNORM;          /* UBYTE4, bytes in R,G,B,A order */
+    default: return VK_FORMAT_UNDEFINED;
+    }
+}
+
+static uint32_t elem_bytes(uint32_t t) {
+    switch (t) {
+    case 0: return 4;
+    case 1: return 8;
+    case 2: return 12;
+    case 3: return 16;
+    case 4: case 5: return 4;
+    default: return 0;
+    }
+}
+
+/* The locations the bake tool gives a declaration (tools/d9v_bake.py, gen_vs): POSITION0 = 0,
+ * NORMAL0 = 1, COLOR0 = 2, TEXCOORD0..7 = 3..10. Same table in both languages; docs/PHASE5.md says
+ * so, and a change here that is not there is a bug. */
+static int elem_loc(uint32_t usage, uint32_t idx, uint32_t *loc) {
+    if (usage == 0 && idx == 0) { *loc = 0; return 1; }
+    if (usage == 3 && idx == 0) { *loc = 1; return 1; }
+    if (usage == 10 && idx == 0) { *loc = 2; return 1; }
+    if (usage == 5 && idx <= 7) { *loc = 3 + idx; return 1; }
+    return 0;
+}
+
+/* The vertex declaration as Vulkan sees it, plus the stride it implies when the program left the
+ * stream's stride at zero. */
+static int decl_attrs(d9v_dev *d, VkVertexInputAttributeDescription *at, uint32_t *nat, uint32_t *need) {
+    const d9v_res *decl = d->decl;
+    if (!decl || !decl->elems || !decl->nelem) {
+        if (d9v_trace()) say("a program shader with no vertex declaration: nothing drawn");
+        return 0;
+    }
+    uint32_t n = 0, end = 0;
+    for (uint32_t i = 0; i < decl->nelem && n < 16; i++) {
+        const uint16_t *e = decl->elems + i * 6;
+        uint32_t stream = e[0], off = e[1], type = e[2], method = e[3], usage = e[4], idx = e[5];
+        VkFormat f = elem_fmt(type);
+        uint32_t bytes = elem_bytes(type), loc = 0;
+        if (stream || method != 0 || f == VK_FORMAT_UNDEFINED || !elem_loc(usage, idx, &loc)) {
+            if (d9v_trace())
+                say("vertex element (stream %u, type %u, usage %u%d) is not a layout this draws with", stream, type, usage, idx);
+            return 0;
+        }
+        at[n].location = loc; at[n].binding = 0; at[n].format = f; at[n].offset = off;
+        n++;
+        if (off + bytes > end) end = off + bytes;
+    }
+    if (!n) return 0;
+    *nat = n; *need = end;
+    return 1;
+}
+
+static void mixk(uint64_t *h, uint64_t v) { *h ^= v; *h *= 0x100000001b3ull; }
+
+/* The pipeline for a pair of baked shaders: everything the program's state contributes, hashed, so a
+ * frame that changes one render state builds one pipeline and not one per draw. */
+static VkPipeline pipe_shader(d9v_dev *d, VkPrimitiveTopology top, const VkVertexInputAttributeDescription *at,
+                              uint32_t nat, uint32_t stride, const d9v_baked *vsb, const d9v_baked *psb) {
+    uint64_t key = 0xcbf29ce484222325ull;
+    mixk(&key, vsb->hash); mixk(&key, psb->hash); mixk(&key, (uint64_t)top);
+    mixk(&key, d->rs[22]); mixk(&key, d->rs[7] & 1); mixk(&key, d->rs[14] ? 1 : 0); mixk(&key, d->rs[23]);
+    mixk(&key, d->rs[27] & 1); mixk(&key, d->rs[19]); mixk(&key, d->rs[20]); mixk(&key, d->rs[168] & 0xf);
+    mixk(&key, d->depv ? 1 : 0); mixk(&key, d->dfmt); mixk(&key, stride); mixk(&key, nat);
+    for (uint32_t i = 0; i < nat; i++) { mixk(&key, at[i].location); mixk(&key, at[i].format); mixk(&key, at[i].offset); }
+    for (int i = 0; i < d->npipes; i++) if (d->pipes[i].key == key) return d->pipes[i].p;
+    VkShaderModule vs = shader(vsb->code, vsb->n), fs = shader(psb->code, psb->n);
+    if (!vs || !fs) {
+        if (vs) vkDestroyShaderModule(g_vk.dev, vs, 0);
+        if (fs) vkDestroyShaderModule(g_vk.dev, fs, 0);
+        return 0;
+    }
+    VkPipeline p = build_pipeline(d, top, stride, at, nat, vs, fs, key);
+    if (!p) return 0;
+    struct d9v_pipe *np = realloc(d->pipes, (size_t)(d->npipes + 1) * sizeof *np);
+    if (!np) return p;
+    d->pipes = np;
+    d->pipes[d->npipes].key = key;
+    d->pipes[d->npipes].p = p;
+    d->npipes++;
+    return p;
+}
+
+static uint64_t draw_shaded(d9v_dev *d, int kind, const void *verts, uint32_t stride, uint32_t first,
+                            uint32_t count, const void *idx, uint32_t idxfmt, uint32_t start,
+                            uint32_t icount, uint32_t nverts) {
+    if (!d->vs || !d->ps) {
+        if (d9v_trace()) say("a draw has one of its shaders: vertex %s, pixel %s", d->vs ? "set" : "missing",
+                             d->ps ? "set" : "missing");
         return D3D_OK;
     }
+    const d9v_baked *vsb = d->vs->baked, *psb = d->ps->baked;
+    if (!vsb || !psb) return D3D_OK;          /* d9v_shader_new named the shader that was never baked */
+    VkVertexInputAttributeDescription at[16];
+    uint32_t nat = 0, need = 0;
+    if (!decl_attrs(d, at, &nat, &need)) return D3D_OK;
+    if (!stride) stride = need;
+    if (!verts || (!count && !icount)) return D3D_OK;
+
+    d9v_scope_open(d);
+    VkPipeline p = pipe_shader(d, topo(kind), at, nat, stride, vsb, psb);
+    if (!p) return D3D_OK;
+
+    VkDeviceSize vn = (VkDeviceSize)(nverts ? nverts : count) * stride;
+    VkBuffer vbuf; VkDeviceSize voff; void *dst;
+    if (!d9v_stage(d, verts, vn, &vbuf, &voff, &dst)) return D3D_OK;
+    VkBuffer ibuf = 0; VkDeviceSize ioff = 0;
+    if (idx) {
+        VkDeviceSize in = (VkDeviceSize)icount * (idxfmt == 102 ? 4 : 2);
+        if (!d9v_stage(d, idx, in, &ibuf, &ioff, 0)) return D3D_OK;
+    }
+    VkBuffer cbuf; VkDeviceSize coff;
+    if (!d9v_build_constants(d, &cbuf, &coff)) return D3D_OK;
+    VkDescriptorSet set = d9v_desc_new(d, cbuf, coff, d->tex);
+    if (!set) return D3D_OK;
+
+    if (d9v_trace())
+        say("draw (baked %s + %s): %u verts, %u indices, stride %u, %d input(s)",
+            vsb->what, psb->what, nverts ? nverts : count, icount, stride, (int)nat);
+    vkCmdBindPipeline(d->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
+    set_viewport(d);
+    vkCmdBindDescriptorSets(d->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout(d), 0, 1, &set, 0, 0);
+    vkCmdBindVertexBuffers(d->cmd, 0, 1, &vbuf, &voff);
+    if (idx) {
+        vkCmdBindIndexBuffer(d->cmd, ibuf, ioff, idxfmt == 102 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
+        vkCmdDrawIndexed(d->cmd, icount, 1, start, 0, 0);
+    } else {
+        vkCmdDraw(d->cmd, count, 1, first, 0);
+    }
+    (void)dst;
+    return D3D_OK;
+}
+
+static uint64_t draw(d9v_dev *d, int kind, const void *verts, uint32_t stride, uint32_t first, uint32_t count,
+                     const void *idx, uint32_t idxfmt, uint32_t start, uint32_t icount, uint32_t nverts) {
+    if (d->vs || d->ps)                          /* a program's own shaders: the bake path */
+        return draw_shaded(d, kind, verts, stride, first, count, idx, idxfmt, start, icount, nverts);
     uint32_t fvf = d->fvf ? d->fvf : decl_as_fvf(d->decl);
     uint32_t lstride = 0;
     int has_color = 0;
@@ -309,15 +476,12 @@ static uint64_t draw(d9v_dev *d, int kind, const void *verts, uint32_t stride, u
 
     VkDeviceSize vn = (VkDeviceSize)(nverts ? nverts : count) * stride;
     VkBuffer vbuf; VkDeviceSize voff; void *dst;
-    if (!stage(d, vn, &vbuf, &voff, &dst)) return D3D_OK;
-    memcpy(dst, verts, (size_t)vn);
+    if (!d9v_stage(d, verts, vn, &vbuf, &voff, &dst)) return D3D_OK;
 
     VkBuffer ibuf = 0; VkDeviceSize ioff = 0;
     if (idx) {
         VkDeviceSize in = (VkDeviceSize)icount * (idxfmt == 102 ? 4 : 2);  /* D3DFMT_INDEX32 = 102, D3DFMT_INDEX16 = 101 */
-        void *idst;
-        if (!stage(d, in, &ibuf, &ioff, &idst)) return D3D_OK;
-        memcpy(idst, idx, (size_t)in);
+        if (!d9v_stage(d, idx, in, &ibuf, &ioff, 0)) return D3D_OK;
     }
 
     if (d9v_trace())
