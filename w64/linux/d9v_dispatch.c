@@ -148,6 +148,13 @@ static uint64_t dev9_call(d9v_dev *d, uint32_t idx, const uint64_t *a) {
     case D9V_M_IDirect3DDevice9_DrawIndexedPrimitiveUP:
         return d9v_draw_indexed_up(d, (int)a[1], (uint32_t)a[2], (uint32_t)a[3], (uint32_t)a[4], (const void *)(uintptr_t)a[5],
                                    (uint32_t)a[6], (const void *)(uintptr_t)a[7], (uint32_t)a[8]);
+    case D9V_M_IDirect3DDevice9_CreateStateBlock: {
+        /* CreateStateBlock(Type, IDirect3DStateBlock9**): the block is born empty; Capture fills it */
+        uint64_t sb = d9v_sb_new(d, (uint32_t)a[1]);
+        if ((int32_t)(uint32_t)sb < 0) return (uint32_t)sb;         /* an HRESULT, not a pointer */
+        if (a[2]) *(uint64_t *)(uintptr_t)a[2] = sb;
+        return D3D_OK;
+    }
     case D9V_M_IDirect3DDevice9_ValidateDevice: *(uint32_t *)(uintptr_t)a[1] = 1; return D3D_OK;
     case D9V_M_IDirect3DDevice9_SetSoftwareVertexProcessing: return D3D_OK;
     case D9V_M_IDirect3DDevice9_GetSoftwareVertexProcessing: return 0;
@@ -169,6 +176,7 @@ uint64_t d9v_call(void *self, uint32_t iface, uint32_t idx, const uint64_t *a) {
     if (iface == D9V_IF_IDirect3DTexture9) return d9v_tex_call(self, idx, a);
     if (iface == D9V_IF_IDirect3DSurface9) return d9v_surf_call(self, idx, a);
     if (iface == D9V_IF_IDirect3DVertexShader9 || iface == D9V_IF_IDirect3DPixelShader9) return d9v_shader_call(self, idx, a);
+    if (iface == D9V_IF_IDirect3DStateBlock9) return d9v_sb_call(self, idx, a);
     if (d9v_trace())
         fprintf(stderr, "d3d9: %s.%s not implemented\n", d9v_ifaces[iface].name, d9v_ifaces[iface].meths[idx]);
     return E_NOTIMPL;

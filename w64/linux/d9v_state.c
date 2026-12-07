@@ -178,6 +178,74 @@ uint64_t d9v_decl_call(void *self, uint32_t idx, const uint64_t *a) {
     return D3D_OK;
 }
 
+/* ---- state blocks (IDirect3DStateBlock9) ------------------------------------------------------ */
+
+/* D3DSBT_ALL captures everything a draw reads; _PIXELSTATE and _VERTEXSTATE the halves. This device
+ * keeps one flat set of state, so the two halves are the same arrays - the type is recorded so
+ * GetDevice/Apply stay honest, and Apply restores all of it either way. */
+static void sb_capture(d9v_sb *b) {
+    d9v_dev *d = b->dev;
+    memcpy(b->rs, d->rs, sizeof b->rs);
+    memcpy(b->tss, d->tss, sizeof b->tss);
+    memcpy(b->samp, d->samp, sizeof b->samp);
+    memcpy(b->tex, d->tex, sizeof b->tex);
+    memcpy(b->world, d->world, 64); memcpy(b->view, d->view, 64); memcpy(b->proj, d->proj, 64);
+    memcpy(b->texm, d->texm, sizeof b->texm);
+    memcpy(b->viewport, d->viewport, sizeof b->viewport);
+    memcpy(b->scissor, d->scissor, sizeof b->scissor);
+    b->fvf = d->fvf; b->decl = d->decl; b->vs = d->vs; b->ps = d->ps;
+    memcpy(b->stream, d->stream, sizeof b->stream);
+    memcpy(b->stream_off, d->stream_off, sizeof b->stream_off);
+    memcpy(b->stream_stride, d->stream_stride, sizeof b->stream_stride);
+    b->indices = d->indices; b->index_base = d->index_base; b->index_stride = d->index_stride;
+    b->captured = 1;
+}
+
+static void sb_apply(d9v_sb *b) {
+    d9v_dev *d = b->dev;
+    memcpy(d->rs, b->rs, sizeof b->rs);
+    memcpy(d->tss, b->tss, sizeof b->tss);
+    memcpy(d->samp, b->samp, sizeof b->samp);
+    memcpy(d->tex, b->tex, sizeof b->tex);
+    memcpy(d->world, b->world, 64); memcpy(d->view, b->view, 64); memcpy(d->proj, b->proj, 64);
+    memcpy(d->texm, b->texm, sizeof b->texm);
+    memcpy(d->viewport, b->viewport, sizeof b->viewport);
+    memcpy(d->scissor, b->scissor, sizeof b->scissor);
+    d->fvf = b->fvf; d->decl = b->decl; d->vs = b->vs; d->ps = b->ps;
+    memcpy(d->stream, b->stream, sizeof b->stream);
+    memcpy(d->stream_off, b->stream_off, sizeof b->stream_off);
+    memcpy(d->stream_stride, b->stream_stride, sizeof b->stream_stride);
+    d->indices = b->indices; d->index_base = b->index_base; d->index_stride = b->index_stride;
+}
+
+uint64_t d9v_sb_new(d9v_dev *d, uint32_t type) {
+    d9v_sb *b = d9v_new(D9V_IF_IDirect3DStateBlock9, K_SB, sizeof *b);
+    if (!b) return D3DERR_OUTOFVIDEOMEMORY;
+    b->dev = d; b->type = type;
+    return (uint64_t)(uintptr_t)b;
+}
+
+uint64_t d9v_sb_call(void *self, uint32_t idx, const uint64_t *a) {
+    d9v_sb *b = self;
+    switch (idx) {
+    case D9V_M_IDirect3DStateBlock9_QueryInterface: return E_NOINTERFACE;
+    case D9V_M_IDirect3DStateBlock9_AddRef: return ++b->hdr.ref;
+    case D9V_M_IDirect3DStateBlock9_Release:
+        if (b->hdr.ref > 1) return --b->hdr.ref;
+        free(b);
+        return 0;
+    case D9V_M_IDirect3DStateBlock9_GetDevice:
+        if (a[1]) *(uint64_t *)(uintptr_t)a[1] = (uint64_t)(uintptr_t)b->dev;
+        return D3D_OK;
+    case D9V_M_IDirect3DStateBlock9_Capture: sb_capture(b); return D3D_OK;
+    case D9V_M_IDirect3DStateBlock9_Apply:
+        if (!b->captured) return D3DERR_INVALIDCALL;
+        sb_apply(b);
+        return D3D_OK;
+    }
+    return E_NOTIMPL;
+}
+
 /* Reset: same window, possibly a new back buffer size/format */
 void d9v_dev_reset(d9v_dev *d, const void *pp) {
     const uint32_t *p = pp;

@@ -155,6 +155,27 @@ struct d9v_res {
 
 typedef struct d9v_surf d9v_surf;
 
+/* An IDirect3DStateBlock9: a snapshot of the device state a program took with Capture and can put
+ * back with Apply. Dear ImGui's DX9 backend takes one of these per draw list, so the state its draw
+ * sets up cannot leak into the next program state or out of the frame. The snapshot is the same
+ * arrays the device keeps, copied whole - a state block that captured axes of it selectively would
+ * be a second definition of "the state" to keep in step. */
+typedef struct d9v_sb {
+    d9v_obj hdr;
+    d9v_dev *dev;
+    uint32_t type;                                    /* D3DSBT_ALL / _PIXELSTATE / _VERTEXSTATE */
+    int captured;
+    uint32_t rs[256], tss[8][33], samp[8][14];
+    d9v_tex *tex[8];
+    float world[16], view[16], proj[16], texm[8][16];
+    float viewport[6];
+    int32_t scissor[4];
+    uint32_t fvf;
+    d9v_res *decl, *vs, *ps;
+    d9v_res *stream[16]; uint32_t stream_off[16], stream_stride[16];
+    d9v_res *indices; uint32_t index_base, index_stride;
+} d9v_sb;
+
 /* a baked shader: hash of its bytecode -> SPIR-V, as tools/d9v_bake.py writes it into d9v_bake.inc */
 typedef struct d9v_baked { uint64_t hash; const uint32_t *code; uint32_t n; int ps; const char *what; } d9v_baked;
 
@@ -192,6 +213,8 @@ uint64_t d9v_decl_new(d9v_dev *d, const uint64_t *a);
 uint64_t d9v_buf_call(void *self, uint32_t idx, const uint64_t *a);
 uint64_t d9v_decl_call(void *self, uint32_t idx, const uint64_t *a);
 uint64_t d9v_set_indices(d9v_dev *d, uintptr_t ib);
+uint64_t d9v_sb_new(d9v_dev *d, uint32_t type);
+uint64_t d9v_sb_call(void *self, uint32_t idx, const uint64_t *a);
 uint64_t d9v_create_texture(d9v_dev *d, const uint64_t *a);
 uint64_t d9v_create_buffer(d9v_dev *d, int ib, const uint64_t *a);
 uint64_t d9v_res_lock(d9v_res *r, uint32_t off, uint32_t size, uint32_t flags, uint64_t *pp);
