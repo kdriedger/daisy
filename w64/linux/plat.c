@@ -46,9 +46,16 @@ int lp_init(void) {
 }
 
 /* ---- the window's SDL surface ---- */
+/* A client surface is 24-bit colour in a 32-bit word: gdi32 writes 0x00RRGGBB every time, so the
+ * top byte is 0 everywhere. Uploaded as ARGB8888 that byte is alpha, and a frame arrives at the
+ * compositor fully transparent - the window exists, the pixels are right, and it shows black (an
+ * offscreen run cannot see it: write_png() stamps alpha 255 into the file, so DAISY_SHOT looked
+ * perfect while every real window was blank). XRGB8888 tells SDL the byte is padding, which is what
+ * it actually is. Do not "fix" this by or-ing 0xff000000 into the surface: 0x00RRGGBB is the colour
+ * format the whole GDI layer and GetPixel() agree on. */
 static void make_texture(lgwin *w) {
     if (w->tx) SDL_DestroyTexture(w->tx);
-    w->tx = SDL_CreateTexture(w->ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w->cw > 0 ? w->cw : 1, w->ch > 0 ? w->ch : 1);
+    w->tx = SDL_CreateTexture(w->ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, w->cw > 0 ? w->cw : 1, w->ch > 0 ? w->ch : 1);
     if (!w->tx) lg_warn("texture %dx%d: %s", w->cw, w->ch, SDL_GetError());
     SDL_SetTextureScaleMode(w->tx, SDL_SCALEMODE_NEAREST);
 }

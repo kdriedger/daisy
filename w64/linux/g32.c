@@ -1,7 +1,9 @@
 /* gdi32 on the Linux platform layer: device contexts that draw straight into a window's RGBA
  * surface (the same trick the Mac runtime uses in draw.h), brushes, pens, bitmaps, blits, and
- * text from FreeType instead of Core Text. 0x00RRGGBB is the colour everywhere; a 32-bit surface
- * is BGRA in memory, which is what SDL_PIXELFORMAT_ARGB8888 expects.
+ * text from FreeType instead of Core Text. 0x00RRGGBB is the colour everywhere: a 32-bit surface
+ * is BGRX in memory, and the top byte is padding, not alpha - plat.c uploads it as XRGB8888. Left
+ * as alpha it makes every window transparent, which is a real desktop's black window and nothing a
+ * DAISY_SHOT PNG can show.
  */
 #include "w64.h"
 #include "linux/lgui.h"

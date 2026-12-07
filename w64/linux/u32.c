@@ -36,6 +36,10 @@ static void unreg(lgwin *w) { lgwin **p = &g_all; while (*p && *p != w) p = &(*p
 #define QN 4096
 static msg64 g_q[QN]; static uint32_t g_qr, g_qw; static pthread_mutex_t g_qm = PTHREAD_MUTEX_INITIALIZER;
 static int g_quit;                   /* PostQuitMessage: the next GetMessage returns 0 */
+static int g_quit_code;              /* ...carrying the code, which GetMessage leaves in msg.wParam and
+                                      * a WinMain returns as the exit code. It cannot live in g_quit:
+                                      * 0 means no quit is pending, so PostQuitMessage(0) - what almost
+                                      * every program calls - used to hand WinMain a 1 and exit 1. */
 void lg_post(uint64_t hwnd, uint32_t msg, uint64_t wp, int64_t lp) {
     pthread_mutex_lock(&g_qm);
     if (g_qw - g_qr >= QN) { pthread_mutex_unlock(&g_qm); return; }
@@ -384,7 +388,7 @@ U(SendMessageA, int64_t, void *h, uint32_t m, uint64_t wp, int64_t lp) { return 
 U(PostMessageW, int, void *h, uint32_t m, uint64_t wp, int64_t lp) { if (h && (uintptr_t)h != 0xffff && !lg_win(h)) return 0; lg_post((uint64_t)(uintptr_t)h, m, wp, lp); return 1; }
 U(PostMessageA, int, void *h, uint32_t m, uint64_t wp, int64_t lp) { return w_user32_PostMessageW(h, m, wp, lp); }
 U(SendNotifyMessageW, int, void *h, uint32_t m, uint64_t a, int64_t b) { lg_send(lg_win(h), m, a, b); return 1; }
-U(PostQuitMessage, void, int code) { g_quit = code ? code : 1; }
+U(PostQuitMessage, void, int code) { g_quit = 1; g_quit_code = code; }
 U(CallWindowProcW, int64_t, wndproc p, void *h, uint32_t m, uint64_t a, int64_t b) { if (p) return WCALL(p, h, m, a, b); return lg_defp(lg_win(h), m, a, b); }
 U(CallWindowProcA, int64_t, wndproc p, void *h, uint32_t m, uint64_t a, int64_t b) { return w_user32_CallWindowProcW(p, h, m, a, b); }
 U(DefWindowProcW, int64_t, void *h, uint32_t m, uint64_t a, int64_t b) { return lg_defp(lg_win(h), m, a, b); }
@@ -412,9 +416,9 @@ static int paint_msg(msg64 *o, void *hwnd) {
 
 static int take_msg(msg64 *o, void *hwnd, uint32_t lo, uint32_t hi, int remove) {
     for (;;) {
-        if (g_quit && !remove) { memset(o, 0, sizeof *o); o->m = 0x0012; o->w = (uint64_t)g_quit; return 1; }
+        if (g_quit && !remove) { memset(o, 0, sizeof *o); o->m = 0x0012; o->w = (uint64_t)(int64_t)g_quit_code; return 1; }
         if (q_pop(o, hwnd, lo, hi, remove)) return 1;
-        if (g_quit) { memset(o, 0, sizeof *o); o->m = 0x0012; o->w = (uint64_t)g_quit; return 1; }
+        if (g_quit) { memset(o, 0, sizeof *o); o->m = 0x0012; o->w = (uint64_t)(int64_t)g_quit_code; return 1; }
         if ((!lo || (lo <= 0x113 && hi >= 0x113)) && g_ntm) { lg_timers(); if (q_pop(o, hwnd, lo, hi, remove)) return 1; }
         if ((!lo || (lo <= 0xf && hi >= 0xf)) && paint_msg(o, hwnd)) return 1;
         return 0;
@@ -431,7 +435,7 @@ U(PeekMessageA, int, msg64 *o, void *h, uint32_t lo, uint32_t hi, uint32_t rm) {
 U(GetMessageW, int, msg64 *o, void *h, uint32_t lo, uint32_t hi) {
     for (;;) {
         if (take_msg(o, h, lo, hi, 1)) {
-            if (o->m == 0x0012) { g_quit = 0; return 0; }
+            if (o->m == 0x0012) { g_quit = 0; g_quit_code = 0; return 0; }
             return 1;
         }
         lp_pump(4);
@@ -441,7 +445,7 @@ U(GetMessageA, int, msg64 *o, void *h, uint32_t lo, uint32_t hi) { return w_user
 U(WaitMessage, int, void) { lp_pump(8); return 1; }
 static int64_t disp(msg64 *m) {
     if (!m) return 0;
-    if (m->m == 0x0012) { g_quit = 1; return 0; }
+    if (m->m == 0x0012) { g_quit = 1; g_quit_code = (int)m->w; return 0; }
     return lg_send(lg_win(m->h), m->m, m->w, m->l);
 }
 U(DispatchMessageW, int64_t, msg64 *m) { return disp(m); }

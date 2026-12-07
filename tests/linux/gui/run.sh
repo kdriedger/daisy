@@ -1,5 +1,5 @@
 #!/bin/bash
-# tests/linux/gui/run.sh [e1 e2 e3 e4 e5]: the GUI milestones, headless.
+# tests/linux/gui/run.sh [e1 e2 e3 e4 e5 e6]: the GUI milestones, headless.
 #
 # Every test here is a real PE32+ Windows program (built by tools/gui_build.sh with clang/lld and
 # import libraries, no C runtime of its own) converted to a native Linux ELF and run against the
@@ -10,7 +10,7 @@ set -u
 cd "$(dirname "$0")/../../.." || exit 1
 B=build/linux/gui; X=build/win; PY="python3 -I"
 mkdir -p $B $X
-IMPL="e1 e2 e3 e4 e5"                # a milestone is only green when its section below exists
+IMPL="e1 e2 e3 e4 e5 e6"             # a milestone is only green when its section below exists
 want="${*:-$IMPL}"
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
@@ -124,6 +124,37 @@ if sel e5; then
             diff:10,100,110,150,ffffff,80 \
             && ok "e5: a mingw-built GUI exe paints its bands, frames, ellipse and 3px line as native ELF" \
             || bad "e5: the captured frame is not what its WM_PAINT drew"
+    fi
+fi
+
+# ---- e6: the smallest possible WinMain program, and the frame a desktop never got ---------------
+# fixtures/e6_hello_win.exe is the hello-world Kevin built by hand with zig
+# (cc -target x86_64-windows-gnu -Wl,--subsystem,windows -luser32 -lgdi32) and ran on his Hyprland
+# desktop: the window opened and stayed black. The headless frame was correct all along, which is
+# why this lane is a regression test for the pixels and not, on its own, for the window: the bug was
+# that a 0x00RRGGBB surface (alpha byte 0) was uploaded as SDL_PIXELFORMAT_ARGB8888, so every frame
+# reached the compositor fully transparent. plat.c asks for XRGB8888 now. An offscreen run cannot
+# see presentation - DAISY_SHOT stamps alpha 255 into the PNG - so this lane proves WM_PAINT,
+# GetClientRect, the brush work and TextOutA through WinMain/ShowWindow/UpdateWindow, and the note
+# in PLAYTEST.md covers the window itself. Nothing here rebuilds the exe.
+if sel e6; then
+    echo "== e6 hello_win (WinMain, one WM_PAINT)"
+    exe=tests/linux/gui/fixtures/e6_hello_win.exe
+    rm -f "$B/e6.png"
+    out=$(env SDL_VIDEODRIVER=offscreen DAISY_EVENTS="400:close" DAISY_SHOT="$PWD/$B/e6.png" \
+        timeout 120 tools/gui_run.sh "$exe" 2>&1); rc=$?
+    printf '%s\n' "$out" | tail -4
+    if [ ! -f "$exe" ]; then bad "e6: $exe is not in the tree"
+    elif [ $rc -ne 0 ]; then bad "e6: exit $rc"
+    elif printf '%s\n' "$out" | grep -q 'MISSING'; then bad "e6: a function it imports is still a stub"
+    elif [ ! -s "$B/e6.png" ]; then bad "e6: no frame was captured"
+    else
+        $PY tests/linux/gui/pngcheck.py "$B/e6.png" 640x360 \
+            solid:0,0,640,40,1e3c8c solid:40,40,200,140,fad228 solid:200,40,640,140,1e3c8c \
+            solid:0,140,640,165,1e3c8c solid:0,200,640,360,1e3c8c \
+            ink:0,165,640,200,1e3c8c,400 \
+            && ok "e6: blue client area, the yellow box at 40,40-200,140 and the TextOutA line" \
+            || bad "e6: the captured frame is not what its WM_PAINT drew"
     fi
 fi
 

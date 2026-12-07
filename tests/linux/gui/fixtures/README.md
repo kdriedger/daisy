@@ -1,10 +1,11 @@
-# e5 fixtures: a Win32 GUI program this repo did not build
+# e5/e6 fixtures: Win32 GUI programs this repo did not build
 
-`e5_gdi_demo.exe` is a 64-bit Windows GUI program compiled by a **third-party toolchain**, not by
+`e5_gdi_demo.exe` and `e6_hello_win.exe` are 64-bit Windows GUI programs compiled by a
+**third-party toolchain** (zig 0.17.1, mingw-w64 headers and CRT), not by
 `tools/gui_build.sh` and not against `tests/linux/gui/win32mini.h`. That is the whole point of the
 milestone: e1-e4 prove the Linux user32/gdi32/winmm/dsound/xinput layer against programs written
-inside this repo, and e5 proves it against a binary whose headers, C runtime, entry point and import
-table came from somewhere else.
+inside this repo, and e5/e6 prove it against binaries whose headers, C runtime, entry point and
+import table came from somewhere else.
 
 - Source: `e5_gdi_demo.c` (this directory), written for the test and released to the public domain
   under CC0-1.0 — see `LICENSE`.
@@ -36,7 +37,10 @@ cd ~/src/daisy-linux
 "$ZIG" cc -target x86_64-windows-gnu -O1 -Wl,--subsystem,windows \
     -o tests/linux/gui/fixtures/e5_gdi_demo.exe \
     tests/linux/gui/fixtures/e5_gdi_demo.c -lgdi32 -luser32
-sha256sum tests/linux/gui/fixtures/e5_gdi_demo.exe
+"$ZIG" cc -target x86_64-windows-gnu -Wl,--subsystem,windows \
+    -o tests/linux/gui/fixtures/e6_hello_win.exe \
+    tests/linux/gui/fixtures/e6_hello_win.c -luser32 -lgdi32
+sha256sum tests/linux/gui/fixtures/e5_gdi_demo.exe tests/linux/gui/fixtures/e6_hello_win.exe
 ```
 
 Two details worth knowing, both of which cost time the first run:
@@ -66,3 +70,25 @@ Two real bugs in the Linux layer came out of this binary, both of which e1-e4 we
    byte with a pen's width, so `CreatePen(PS_SOLID, 3, ...)` produced a handle `SelectObject`
    rejected — the 3-pixel line was drawn with whatever pen was already there (black). The tag is a
    nibble now.
+
+## e6: `e6_hello_win`
+
+Kevin wrote `e6_hello_win.c` by hand and built it with the command above (no `-O1`, no repo test
+headers), then ran it through `tools/linux_run.sh` on a Hyprland desktop: **the window opened and
+stayed black**. The headless run of the same binary had been painting the right frame all along, so
+the binary was never the problem:
+
+```sh
+0b7f7af353aa4e3b4d8e513044fd6eb9b57320b17c64f89d7e54ef9acd45317a  e6_hello_win.exe
+```
+
+`WM_PAINT` draws a `RGB(30,60,140)` client area, a `RGB(250,210,40)` box at 40,40-200,140 and one
+`TextOutA` line, after `ShowWindow(...,nCmdShow)` and `UpdateWindow` from `WinMain` — Petzold's
+smallest program, and the shape almost every Win32 GUI program starts with.
+
+It found the layer's one presentation bug: a client surface is `0x00RRGGBB` (the top byte is 0, it
+is padding), and `plat.c` was uploading it as `SDL_PIXELFORMAT_ARGB8888`, i.e. as fully transparent
+pixels. The compositor got a correct, invisible frame, which is a black window. `DAISY_SHOT` could
+not see it because `write_png()` stamps alpha 255 into the file — so an offscreen lane is not
+evidence about presentation, only about painting. `plat.c` now asks SDL for `XRGB8888`; the same
+binary paints blue on Wayland and on XWayland (verified with `grim` against the real window).

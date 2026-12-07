@@ -113,11 +113,47 @@ python3 -I tests/linux/gui/pngcheck.py /tmp/e5.png 240x160 solid:120,0,240,30,c8
     count:20,93,220,98,ff00ff,300
 ```
 
+## e6 - a hello-world with a WinMain, and the black window
+
+```sh
+tools/linux_run.sh tests/linux/gui/fixtures/e6_hello_win.exe
+```
+
+640x360: a blue client area (`RGB(30,60,140)`), a yellow box at 40,40-200,140, and one `TextOutA`
+line at y=170. Built by hand with `zig cc -target x86_64-windows-gnu -Wl,--subsystem,windows
+-luser32 -lgdi32`; the exe and its sha256 are in `tests/linux/gui/fixtures/`.
+
+This one is here because the window opened **black**: 0x00RRGGBB surfaces were uploaded to SDL as
+`SDL_PIXELFORMAT_ARGB8888`, and the top byte of a GDI surface is 0, so every frame arrived at the
+compositor fully transparent. The offscreen frame was correct the whole time, because `DAISY_SHOT`
+writes alpha 255 into the PNG. If a window is ever black again while `pngcheck.py` is happy, the
+painting is fine and the presentation is not — take the picture the compositor actually has and
+count the blue in it (Hyprland tiles the window, so its size is whatever the layout gave it):
+
+```sh
+tools/linux_run.sh --windowed tests/linux/gui/fixtures/e6_hello_win.exe &
+geo=$(hyprctl activewindow -j | python3 -c 'import json,sys;c=json.load(sys.stdin);x,y=c["at"];w,h=c["size"];print(f"{x},{y} {w}x{h}")')
+sleep 2 && grim -g "$geo" /tmp/win.png
+magick /tmp/win.png -fuzz 1% -transparent '#1e3c8c' -format 'blue pixels: %[fx:int((1-mean.a)*w*h)]\n' info:
+```
+
+That last line is ImageMagick's syntax for "how much of the window is the client colour"; on a
+working desktop it is most of the window (511x1030 gave 896924 pixels of `1e3c8c` on Wayland and
+916922 on XWayland), on the black window it was 0.
+
+Headless, judged:
+
+```sh
+tools/linux_run.sh --offscreen --events "600:close" --shot /tmp/e6.png \
+    tests/linux/gui/fixtures/e6_hello_win.exe
+python3 -I tests/linux/gui/pngcheck.py /tmp/e6.png 640x360 solid:40,40,200,140,fad228
+```
+
 ## The whole ladder, judged
 
 ```sh
-bash tests/linux/gui/run.sh            # e1 e2 e3 e4 e5
-bash tests/linux/gui/run.sh e5         # just one lane
+bash tests/linux/gui/run.sh            # e1 e2 e3 e4 e5 e6
+bash tests/linux/gui/run.sh e6         # just one lane
 ```
 
 Each lane builds its PE, runs it offscreen with `DAISY_EVENTS`/`DAISY_SHOT`, and judges the captured
