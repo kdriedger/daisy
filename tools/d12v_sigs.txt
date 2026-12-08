@@ -1,0 +1,124 @@
+# Signatures for the Direct3D 12 interfaces the i1-i4 fixtures call: one row per method, tab
+# separated as <interface> <return type> <method> <parameters>. tools/gen_d12v_tables.py turns this
+# into tests/linux/d3d12/d3d12.h (what a fixture compiles against) and w64/linux/d12v_vtbl.inc
+# (what the runtime answers with, plus the IIDs).
+#
+# The method ORDER is not here: it comes from w64/d3d11_vtbl.h, where the ID3D12 interfaces are
+# already written in Microsoft's order. A method this file does not name is emitted as a void * slot
+# and the runtime traces it by name, so a program that reaches past a fixture fails saying which
+# method, not by landing in a shifted slot.
+#
+# Every parameter is named and the first one is the interface's own pointer: these declarations are
+# C, so the receiver is an argument like any other. QueryInterface/AddRef/Release are repeated per
+# interface because each vtable declares them with its own receiver type, and IDXGISwapChain3 and
+# IDXGIFactory4 repeat the methods they inherit for the same reason - a fixture holding the derived
+# pointer reaches the base slots through it.
+
+ID3D12Device	i32	QueryInterface	ID3D12Device *This, const void *riid, void **ppvObject
+ID3D12Device	u32	AddRef	ID3D12Device *This
+ID3D12Device	u32	Release	ID3D12Device *This
+ID3D12Device	u32	GetNodeCount	ID3D12Device *This
+ID3D12Device	i32	CreateCommandQueue	ID3D12Device *This, const void *pDesc, const void *riid, void **ppQueue
+ID3D12Device	i32	CreateCommandAllocator	ID3D12Device *This, u32 type, const void *riid, void **ppAllocator
+ID3D12Device	i32	CreateCommandList	ID3D12Device *This, u32 nodeMask, u32 type, void *pAllocator, void *pInitialState, const void *riid, void **ppList
+ID3D12Device	i32	CreateDescriptorHeap	ID3D12Device *This, const void *pDesc, const void *riid, void **ppHeap
+ID3D12Device	u32	GetDescriptorHandleIncrementSize	ID3D12Device *This, u32 heapType
+ID3D12Device	i32	CreateRenderTargetView	ID3D12Device *This, void *pResource, const void *pDesc, D3D12_CPU_DESCRIPTOR_HANDLE dest
+ID3D12Device	i32	CreateDepthStencilView	ID3D12Device *This, void *pResource, const void *pDesc, D3D12_CPU_DESCRIPTOR_HANDLE dest
+ID3D12Device	i32	CreateShaderResourceView	ID3D12Device *This, void *pResource, const void *pDesc, D3D12_CPU_DESCRIPTOR_HANDLE dest
+ID3D12Device	i32	CreateConstantBufferView	ID3D12Device *This, const void *pDesc, D3D12_CPU_DESCRIPTOR_HANDLE dest
+ID3D12Device	i32	CreateSampler	ID3D12Device *This, const void *pDesc, D3D12_CPU_DESCRIPTOR_HANDLE dest
+ID3D12Device	i32	CreateRootSignature	ID3D12Device *This, u32 nodeMask, const void *pBlob, u64 blobLength, const void *riid, void **ppRootSignature
+ID3D12Device	i32	CreateGraphicsPipelineState	ID3D12Device *This, const void *pDesc, const void *riid, void **ppPipelineState
+ID3D12Device	i32	CreateCommittedResource	ID3D12Device *This, const void *pHeapProps, u32 heapFlags, const void *pDesc, u32 initialState, const void *pOptimizedClearValue, const void *riid, void **ppResource
+ID3D12Device	i32	CreateFence	ID3D12Device *This, u64 initialValue, u32 flags, const void *riid, void **ppFence
+
+ID3D12CommandQueue	i32	QueryInterface	ID3D12CommandQueue *This, const void *riid, void **ppvObject
+ID3D12CommandQueue	u32	AddRef	ID3D12CommandQueue *This
+ID3D12CommandQueue	u32	Release	ID3D12CommandQueue *This
+ID3D12CommandQueue	void	ExecuteCommandLists	ID3D12CommandQueue *This, u32 numLists, void *const *ppCommandLists
+ID3D12CommandQueue	i32	Signal	ID3D12CommandQueue *This, void *pFence, u64 value
+ID3D12CommandQueue	i32	Wait	ID3D12CommandQueue *This, void *pFence, u64 value
+ID3D12CommandQueue	i32	GetTimestampFrequency	ID3D12CommandQueue *This, u64 *pFrequency
+
+ID3D12CommandAllocator	i32	QueryInterface	ID3D12CommandAllocator *This, const void *riid, void **ppvObject
+ID3D12CommandAllocator	u32	AddRef	ID3D12CommandAllocator *This
+ID3D12CommandAllocator	u32	Release	ID3D12CommandAllocator *This
+ID3D12CommandAllocator	i32	Reset	ID3D12CommandAllocator *This
+
+ID3D12GraphicsCommandList	i32	QueryInterface	ID3D12GraphicsCommandList *This, const void *riid, void **ppvObject
+ID3D12GraphicsCommandList	u32	AddRef	ID3D12GraphicsCommandList *This
+ID3D12GraphicsCommandList	u32	Release	ID3D12GraphicsCommandList *This
+ID3D12GraphicsCommandList	i32	Close	ID3D12GraphicsCommandList *This
+ID3D12GraphicsCommandList	i32	Reset	ID3D12GraphicsCommandList *This, void *pAllocator, void *pInitialState
+ID3D12GraphicsCommandList	void	ResourceBarrier	ID3D12GraphicsCommandList *This, u32 numBarriers, const void *pBarriers
+ID3D12GraphicsCommandList	void	OMSetRenderTargets	ID3D12GraphicsCommandList *This, u32 numRenderTargetDescriptors, const D3D12_CPU_DESCRIPTOR_HANDLE *pRenderTargetDescriptors, u32 RTsSingleHandleToDescriptorRange, const D3D12_CPU_DESCRIPTOR_HANDLE *pDepthStencilDescriptor
+ID3D12GraphicsCommandList	void	ClearRenderTargetView	ID3D12GraphicsCommandList *This, D3D12_CPU_DESCRIPTOR_HANDLE renderTargetView, const float *colorRGBA, u32 numRects, const void *pRects
+ID3D12GraphicsCommandList	void	ClearDepthStencilView	ID3D12GraphicsCommandList *This, D3D12_CPU_DESCRIPTOR_HANDLE depthStencilView, u32 clearFlags, float depth, u8 stencil, u32 numRects, const void *pRects
+ID3D12GraphicsCommandList	void	SetGraphicsRootSignature	ID3D12GraphicsCommandList *This, void *pRootSignature
+ID3D12GraphicsCommandList	void	SetDescriptorHeaps	ID3D12GraphicsCommandList *This, u32 numDescriptorHeaps, void *const *ppDescriptorHeaps
+ID3D12GraphicsCommandList	void	SetGraphicsRootDescriptorTable	ID3D12GraphicsCommandList *This, u32 rootParameterIndex, D3D12_GPU_DESCRIPTOR_HANDLE baseDescriptor
+ID3D12GraphicsCommandList	void	SetGraphicsRootConstantBufferView	ID3D12GraphicsCommandList *This, u32 rootParameterIndex, u64 bufferLocation
+ID3D12GraphicsCommandList	void	SetGraphicsRoot32BitConstants	ID3D12GraphicsCommandList *This, u32 rootParameterIndex, u32 num32BitValuesToSet, const void *pSrcData, u32 destOffsetIn32BitValues
+ID3D12GraphicsCommandList	void	SetPipelineState	ID3D12GraphicsCommandList *This, void *pPipelineState
+ID3D12GraphicsCommandList	void	RSSetViewports	ID3D12GraphicsCommandList *This, u32 numViewports, const void *pViewports
+ID3D12GraphicsCommandList	void	RSSetScissorRects	ID3D12GraphicsCommandList *This, u32 numRects, const void *pRects
+ID3D12GraphicsCommandList	void	IASetVertexBuffers	ID3D12GraphicsCommandList *This, u32 startSlot, u32 numViews, const void *pViews
+ID3D12GraphicsCommandList	void	IASetIndexBuffer	ID3D12GraphicsCommandList *This, const void *pView
+ID3D12GraphicsCommandList	void	IASetPrimitiveTopology	ID3D12GraphicsCommandList *This, u32 topology
+ID3D12GraphicsCommandList	void	DrawIndexedInstanced	ID3D12GraphicsCommandList *This, u32 indexCountPerInstance, u32 instanceCount, u32 startIndexLocation, i32 baseVertexLocation, u32 startInstanceLocation
+ID3D12GraphicsCommandList	void	DrawInstanced	ID3D12GraphicsCommandList *This, u32 vertexCountPerInstance, u32 instanceCount, u32 startVertexLocation, u32 startInstanceLocation
+ID3D12GraphicsCommandList	void	CopyResource	ID3D12GraphicsCommandList *This, void *pDstResource, void *pSrcResource
+
+ID3D12Fence	i32	QueryInterface	ID3D12Fence *This, const void *riid, void **ppvObject
+ID3D12Fence	u32	AddRef	ID3D12Fence *This
+ID3D12Fence	u32	Release	ID3D12Fence *This
+ID3D12Fence	u64	GetCompletedValue	ID3D12Fence *This
+ID3D12Fence	i32	SetEventOnCompletion	ID3D12Fence *This, u64 value, void *hEvent
+ID3D12Fence	i32	Signal	ID3D12Fence *This, u64 value
+
+ID3D12Resource	i32	QueryInterface	ID3D12Resource *This, const void *riid, void **ppvObject
+ID3D12Resource	u32	AddRef	ID3D12Resource *This
+ID3D12Resource	u32	Release	ID3D12Resource *This
+ID3D12Resource	u64	GetGPUVirtualAddress	ID3D12Resource *This
+ID3D12Resource	i32	Map	ID3D12Resource *This, u32 subresource, const void *pReadRange, void **ppData
+ID3D12Resource	void	Unmap	ID3D12Resource *This, u32 subresource, const void *pWrittenRange
+ID3D12Resource	void	GetDesc	ID3D12Resource *This, void *pDesc
+
+ID3D12DescriptorHeap	i32	QueryInterface	ID3D12DescriptorHeap *This, const void *riid, void **ppvObject
+ID3D12DescriptorHeap	u32	AddRef	ID3D12DescriptorHeap *This
+ID3D12DescriptorHeap	u32	Release	ID3D12DescriptorHeap *This
+ID3D12DescriptorHeap	void	GetCPUDescriptorHandleForHeapStart	ID3D12DescriptorHeap *This, void *pHandle
+ID3D12DescriptorHeap	void	GetGPUDescriptorHandleForHeapStart	ID3D12DescriptorHeap *This, void *pHandle
+ID3D12DescriptorHeap	void	GetDesc	ID3D12DescriptorHeap *This, void *pDesc
+
+ID3D12RootSignature	i32	QueryInterface	ID3D12RootSignature *This, const void *riid, void **ppvObject
+ID3D12RootSignature	u32	AddRef	ID3D12RootSignature *This
+ID3D12RootSignature	u32	Release	ID3D12RootSignature *This
+
+ID3D12PipelineState	i32	QueryInterface	ID3D12PipelineState *This, const void *riid, void **ppvObject
+ID3D12PipelineState	u32	AddRef	ID3D12PipelineState *This
+ID3D12PipelineState	u32	Release	ID3D12PipelineState *This
+
+IDXGISwapChain3	i32	QueryInterface	IDXGISwapChain3 *This, const void *riid, void **ppvObject
+IDXGISwapChain3	u32	AddRef	IDXGISwapChain3 *This
+IDXGISwapChain3	u32	Release	IDXGISwapChain3 *This
+IDXGISwapChain3	i32	Present	IDXGISwapChain3 *This, u32 syncInterval, u32 flags
+IDXGISwapChain3	i32	GetBuffer	IDXGISwapChain3 *This, u32 buffer, const void *riid, void **ppSurface
+IDXGISwapChain3	i32	ResizeBuffers	IDXGISwapChain3 *This, u32 bufferCount, u32 width, u32 height, u32 format, u32 flags
+IDXGISwapChain3	u32	GetCurrentBackBufferIndex	IDXGISwapChain3 *This
+
+IDXGIFactory4	i32	QueryInterface	IDXGIFactory4 *This, const void *riid, void **ppvObject
+IDXGIFactory4	u32	AddRef	IDXGIFactory4 *This
+IDXGIFactory4	u32	Release	IDXGIFactory4 *This
+IDXGIFactory4	i32	CreateSwapChainForHwnd	IDXGIFactory4 *This, void *pDevice, void *hWnd, const void *pDesc, const void *pFullscreenDesc, void *pRestrictToOutput, void **ppSwapChain
+
+ID3D10Blob	i32	QueryInterface	ID3D10Blob *This, const void *riid, void **ppvObject
+ID3D10Blob	u32	AddRef	ID3D10Blob *This
+ID3D10Blob	u32	Release	ID3D10Blob *This
+ID3D10Blob	void	GetBufferPointer	ID3D10Blob *This
+ID3D10Blob	u64	GetBufferSize	ID3D10Blob *This
+
+IDXGISwapChain1	i32	QueryInterface	IDXGISwapChain1 *This, const void *riid, void **ppvObject
+IDXGISwapChain1	u32	AddRef	IDXGISwapChain1 *This
+IDXGISwapChain1	u32	Release	IDXGISwapChain1 *This

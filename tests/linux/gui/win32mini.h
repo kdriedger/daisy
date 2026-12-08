@@ -41,6 +41,10 @@ DECL(d3d9, struct IDirect3D9 *, Direct3DCreate9, u32);
 struct IDXGISwapChain; struct ID3D11Device; struct ID3D11DeviceContext;
 DECL(d3d11, i32, D3D11CreateDevice, const void *, u32, const void *, u32, const u32 *, u32, u32, struct ID3D11Device **, u32 *, struct ID3D11DeviceContext **);
 DECL(d3d11, i32, D3D11CreateDeviceAndSwapChain, const void *, u32, const void *, u32, const u32 *, u32, u32, const void *, struct IDXGISwapChain **, struct ID3D11Device **, u32 *, struct ID3D11DeviceContext **);
+/* Direct3D 12's exports: three names, and every other call in a D3D12 program is a vtable slot. */
+DECL(d3d12, i32, D3D12CreateDevice, void *, u32, const void *, void **);
+DECL(d3d12, i32, D3D12SerializeRootSignature, const void *, u32, void **, void **);
+DECL(dxgi, i32, CreateDXGIFactory2, u32, const void *, void **);
 DECL(user32, HDC, BeginPaint, HWND, void *);
 DECL(user32, BOOL, EndPaint, HWND, const void *);
 DECL(user32, BOOL, InvalidateRect, HWND, const RECT *, BOOL);

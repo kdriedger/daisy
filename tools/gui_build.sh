@@ -61,7 +61,7 @@ for s in "${srcs[@]}"; do
   case "$s" in *.cpp | *.cc | *.cxx) cxx=(-std=c++17 -fno-exceptions -fno-rtti);; esac
   clang -target x86_64-pc-windows-msvc -fdeclspec -fms-extensions -O1 -ffreestanding -fno-stack-protector \
         -Wno-unused-command-line-argument "${cxx[@]}" \
-        -I tests/linux/gui -I tests/linux/d3d9 -I tests/linux/d3d9/third_party/shim -I tests/linux/d3d11 \
+        -I tests/linux/gui -I tests/linux/d3d9 -I tests/linux/d3d9/third_party/shim -I tests/linux/d3d11 -I tests/linux/d3d12 \
         -c "$s" -o "$B/$name-$i.obj"
   objs+=("$B/$name-$i.obj")
 done
