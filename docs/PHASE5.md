@@ -497,61 +497,150 @@ Two smaller things came with h3 and are worth naming:
 checks; the runtime had been returning nothing and every fixture had ignored it.
 
 
-## PHASE 5b, rung h4: Dear ImGui's DX11 example (open)
+## PHASE 5b, rung h4: Dear ImGui's DX11 example
 
 g1 was the DX9 example and needed no shader compiler: its back end ships pre-transformed vertices
 through the fixed-function pipeline. `example_win32_directx11` is the same program on the other API,
 and it is the first specimen on this ladder whose shaders exist as **HLSL text**: `imgui_impl_dx11.cpp`
 holds two string literals and calls `D3DCompile` on them every time the device objects are created.
-Nothing here may compile a shader while a program runs, so that call is the rung.
+Nothing here may compile a shader while a program runs, so that call was the rung. It was also the
+first specimen whose Win32 back end asks the operating system for things no fixture had asked for -
+the clipboard, the keyboard layout, whether a window is Unicode, and the shell.
 
-What is already proven, on this host, as of this commit:
-
-* The example builds unmodified: `bash tools/imgui_build.sh --dx11` produces a 1.3 MB PE from Dear
-  ImGui v1.93.1. MinGW ships no import library for `d3dcompiler_47.dll`, so the script makes one with
-  `llvm-dlltool` for the two symbols the example imports. `--dx9` with no argument still builds the
-  g1 program, and g1 is green again on the rebuilt binary.
-* `tools/gui_run.sh` converts it and links it: `w64: imgui-dx11.exe at 0x140000000, 123 imports
-  (9 missing), DllMain ok`.
-* It then dies at `imgui-dx11.exe+0xd22f1` with `0xc0000005`, and the last line before it is
-  `d3d11: ID3D11Device.QueryInterface: no IDXGIDevice`. `ImGui_ImplDX11_Init` walks
-  `device -> IDXGIDevice -> IDXGIAdapter -> IDXGIFactory` to log the adapter, and v1.93.1 keeps its
-  own `pd3dDevice` assignment *inside* that walk: with no `IDXGIDevice` the pointer stays null and
-  the back end's next `AddRef` is a call through nothing. The three DXGI interfaces are part of the
-  rung, not an option.
-
-The nine missing imports, with `W64_MISSING=1`:
+It passes, and the gate is g1/g2's four lanes on the dx11 build:
 
 ```
-D3DCOMPILER_47.dll!D3DCompile    USER32.dll!OpenClipboard     USER32.dll!EmptyClipboard
-USER32.dll!CloseClipboard        USER32.dll!GetClipboardData  USER32.dll!SetClipboardData
-USER32.dll!IsWindowUnicode       USER32.dll!GetKeyboardLayout SHELL32.dll!ShellExecuteW
+== h4 dear imgui dx11 example
+ok   h4: the Dear ImGui dx11 example's own shaders, clicked and dragged
 ```
 
-`d3dcompiler_47.dll` is answered now, in `w64/linux/d11v_thunks.c`. `D3DCompile` hashes the
-(entry, target, source) it was handed, writes the source under `DAISY_LEARN_DIR` when that is set,
-and answers **`E_FAIL`** with a trace: a compile that has no bake behind it must not answer `S_OK`,
-because a program checks `FAILED(hr)`, passes, and calls `Release` through the null blob it was
-given. The eight USER32/SHELL32 imports are still missing and are what the back end uses for the
-clipboard, `IsWindowUnicode`, the keyboard layout id and `ShellExecuteW`.
+The first frame is two windows on the example's clear colour, and the hello window's glyphs are
+`grey:` inside a 150-luma window - the font atlas arriving with all three of its colour channels,
+not a single-channel R8 texture sampled as `(r, 0, 0, 1)`. A click at 76,113 in the client area, the
+demo window's checkbox, removes the demo window from the right and leaves the hello window where it
+was. A title-bar drag from 200,88 to 600,400 moves the window by the pointer's own delta, so
+`h4_drag1.png` is judged against `h4_drag0.png` rather than against a rectangle somebody typed.
+`DAISY_WIN_ORIGIN=140,70` puts the compositor somewhere other than where the program asked, so the
+pointer verbs are SDL's client-space ones and a click mapped one window origin away cannot pass.
 
-So h4 is three pieces of work, and only the first is architectural:
+A green frame from the wrong shaders would not be this rung, so the trace is checked before any pixel
+is. These are the lines the gate demands, and they are one run of the example's first frame:
 
-1. **`D3DCompile`, answered by a bake, not by a compiler.** The plan is the one f3 and h3 already use,
-   one step earlier in the pipeline: the two HLSL strings are recorded by a learn run, each is
-   transcribed once into DXBC assembly beside it (`w64/shaders/d3d11/im_*.asm`, which
-   `tools/d11v_dxbc.py --asm` assembles), and a table keyed by FNV-1a64 of the source bytes plus entry
-   and target maps the program's own call to the blob. The runtime hashes the string it was handed,
-   and refuses - traced, `E_FAIL` - for source the bake never saw. `D3DCreateBlob` returns an
-   `ID3DBlob` the runtime owns: `GetBufferPointer`, `GetBufferSize`, `Release`.
-2. **DXGI as ImGui reaches it**: `IDXGIDevice`, `IDXGIAdapter`, `IDXGIFactory`, each only for the
-   `GetParent` walk above plus an adapter description. Without them the back end never records the
-   device it was given.
-3. **The API surface ImGui's DX11 back end uses that h1-h3 never touched**: `IASetIndexBuffer`,
-   `DrawIndexed`, `CreateRasterizerState`/`RSSetState`, `CreateBlendState`/`OMSetBlendState` with a
-   blend factor and sample mask, and `UpdateSubresource` into a **texture** (the font atlas is
-   uploaded that way, and only buffers are backed today).
+```
+d3d11: D3DCompile main (vs_4_0) hash 5cde7f16439f2039 from the bake (im_vs.dxbc, 1080 bytes)
+d3d11: CreateVertexShader: 68ad9f2337ce07bf, 996 words of SPIR-V
+d3d11: D3DCompile main (ps_4_0) hash 99732bb01ae2fb94 from the bake (im_ps.dxbc, 376 bytes)
+d3d11: CreatePixelShader: b38a89fc6b3750ab, 382 words of SPIR-V
+d3d11: pipeline da563c1441305f10: 3 element(s), topology 4, colour 44
+d3d11: DrawIndexed: vertex 0 pos 650,39 uv 0.000976562,0.00390625 colour ff262626 (stride 20)
+```
 
-Then the judged frame is g1's: the demo window in the first frame, gone after a click, its text
-neutral rather than one channel of an atlas, plus the drag witness g2 established. The example reads
-`DAISY_EVENTS` exactly as the DX9 one does, so the same scripted clicks land on the same widgets.
+### D3DCompile is answered by a bake, and the bake is the only compiler
+
+The path is f3's, one step earlier in the pipeline. A run with `DAISY_LEARN_DIR=build/learn-dx11`
+writes each call it cannot answer as `<hash>.hlsl`, with a `DAISY-HLSL 1` header naming the entry,
+the target and the byte count. The hash is FNV-1a64 over `entry\0`, `target\0` and the source bytes
+exactly as the program passed them; the thunk computes the same one it prints.
+
+`w64/shaders/d3d11/hlsl.map` is the bake's index, one line per source:
+
+```
+#   <hash>  <dxbc>  <entry>  <target>
+5cde7f16439f2039  im_vs.dxbc  main  vs_4_0
+99732bb01ae2fb94  im_ps.dxbc  main  ps_4_0
+```
+
+Each source is transcribed once, by hand, into DXBC assembly beside it (`im_vs.asm`, `im_ps.asm`);
+`tools/d11v_dxbc.py --asm` assembles the assembly and `--bake` converts it to SPIR-V in
+`w64/linux/d11v_spv.inc`. `tools/d11v_hlslh.py` turns the map into `w64/linux/d11v_hlsl.inc`, and
+`run.sh` refuses to run on a stale one of either: a blob whose bytes moved without its bake being
+re-run is a device that cannot find its SPIR-V, which looks exactly like a program that never drew.
+
+At run time the thunk hashes what it was handed and, on a hit, returns an `ID3DBlob` the runtime
+owns - `QueryInterface` answers `E_NOINTERFACE`, `AddRef`/`Release` count, `GetBufferPointer` and
+`GetBufferSize` are the bake's own DXBC - so `CreateVertexShader`'s hash of those bytes finds the
+SPIR-V by construction rather than by luck. A miss is `E_FAIL`, traced with the hash a bake would
+need. The alternative is what a missing stub did: answer `S_OK` with a null blob, which ImGui
+accepted and then called `Release` through at `imgui-dx11.exe+0xd22f1`, `0xc0000005`. A compile
+nobody can do has to be a failure the program can check.
+
+### The defect h4 found: a cbuffer matrix read down the columns
+
+HLSL's `mul(M, v)` on a cbuffer matrix reads register `cb0[j]` as **column** j, because that is how
+D3D packs one: `out.i = dot(v, (cb0[0].i, cb0[1].i, cb0[2].i, cb0[3].i))`. ImGui fills its own
+`float[4][4]` row by row - an ortho projection for the 1280x800 client, with the translation in the
+fourth row - and hands those sixteen floats over unmodified, so the registers hold the *transpose* of
+what the HLSL names.
+
+The first transcription of `im_vs.asm` dotted the vertex against the four registers as rows, the
+shape h3's fixture uses. That computes `out.x/y/z` almost correctly and `out.w` as
+`vx*tx + vy*ty + 1`: a clip-space w that is not 1, so every vertex divides by a number the layout
+never asked for and the geometry lands nowhere. h3 could not have shown it - its cube is drawn with
+`mul(v, M)`, one register per row, which is the other, self-consistent shape.
+
+The fix lives in the bake, not the runtime: `im_vs.asm` transposes as it reads, four moves to gather
+`(cb0[0].i, cb0[1].i, cb0[2].i, cb0[3].i)` into `r2` then one `dp4` per clip-space component, and its
+header now says which product this is - `im_vs.dxbc` grew 712 to 1080 bytes. Nothing in C moves: the
+constant buffer is still uploaded as the program wrote it, because that is what D3D gives a program.
+Both shapes now exist in the bake, h3's rows and h4's columns, so a third program with either is
+answered; a shader that is neither is a new defect, not a new constant.
+
+### The defect h4 found: a scissor rectangle that was left,top,right,bottom
+
+`D3D11_RECT` is `{left, top, right, bottom}`; `VkRect2D` is an offset and an *extent*. ImGui sets a
+scissor rect for every draw command - it clips each window to itself - and the runtime read elements
+2 and 3 as width and height. A command clipped to (800,120)-(1200,300) became a 1200x300 rect
+anchored at 800,120: four times too wide, clamped to the frame, and never the rectangle that was
+asked for. Every window's background would then paint across everything to its right - which is
+exactly the neighbour the click lane needs to still be there after the demo window is gone.
+
+`draw_body` now clamps the right and bottom edges to the frame, orders each pair, and sets the extent
+to `right - left` and `bottom - top`, so an offset and an extent that both survive the clamp are
+derived from one rectangle instead of two conventions. The trace names the draw that lands nowhere
+too: the first vertex's position, uv and packed colour, as the program wrote them, before the state
+that will consume them.
+
+### The eight imports, answered
+
+`tools/gui_run.sh` used to report `123 imports (9 missing)` for the example; the ninth was
+`D3DCompile`, and the other eight were what `imgui_impl_win32.cpp` reaches for:
+
+| import | answer |
+| --- | --- |
+| `USER32!OpenClipboard`, `CloseClipboard` | 1: one client, so the lock is a formality |
+| `USER32!EmptyClipboard` | clears the handle table, and empties SDL's clipboard with it |
+| `USER32!SetClipboardData` | stores the HGLOBAL and publishes `CF_UNICODETEXT`/`CF_TEXT` through SDL |
+| `USER32!GetClipboardData` | answers from the table, else synthesises a handle from `SDL_GetClipboardText` |
+| `USER32!IsWindowUnicode` | 1 for a live window, 0 for a handle that is not one |
+| `USER32!GetKeyboardLayout` | `0x04090409`, the en-US layout `GetKeyboardLayoutNameW` already spells |
+| `SHELL32!ShellExecuteW` | traced, `E_FAIL` sign-extended so `INT_PTR <= 32` reads as the failure it is |
+
+The clipboard is the only one with something to get wrong: Windows moves text as an HGLOBAL and a
+format number, SDL as UTF-8 and nothing else, so the join is a table plus a UTF-16/UTF-8 pair in both
+directions. `tests/linux/gui/clip_probe.c` calls all eight and says so:
+
+```
+w64: clip_probe.exe at 0x140000000, 17 imports (0 missing), DllMain ok
+probe IsWindowUnicode 1 (window) 0 (null)
+probe GetKeyboardLayout 0000000004090409
+probe IsClipboardFormatAvailable 13=1 1=1 8=0
+probe GetClipboardData 13 -> the same text 8 code units
+probe GetClipboardData 1 -> "daisy " and then the UTF-8 bytes of é and 中
+probe GetClipboardData 8 -> 0000000000000000
+probe ShellExecuteW -> -2147467259 (a failure code)
+probe ok
+```
+
+`é` and `中` are the two cases a byte-for-byte copy gets wrong: one code unit that is two bytes in
+UTF-8, one code unit that is three, and a program that asked for `CF_TEXT` gets the bytes SDL holds
+because this host has no ANSI code page to convert from. A format nothing ever set is 0, not a stub
+that a caller would mistake for a handle. And `imgui-dx11.exe` now links `123 imports (0 missing)`.
+
+What the trace still says `not implemented` on the example's run is the state *getters* -
+`GetShader`, `GetViewports`, `GetRenderTargets`, `GetBlendState`, one round per frame as the back end
+saves and restores what it touched - plus `GSSetShader`, which clears a geometry stage nothing on
+this ladder has. None of them is on the path to the frame the gate judges, and each announces itself
+by name when a program does reach one.
+
+`tests/linux/d3d11/run.sh h4` re-runs all four lanes; the other three rungs and the d3d9/gui gates
+are unchanged.
