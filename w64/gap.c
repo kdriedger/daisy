@@ -194,7 +194,10 @@ DBH(SymGetModuleInfoW64) DBH(SymGetModuleInfo64) DBH(SymGetOptions) DBH(SymSetSe
 static H uint32_t qisearch(void *o, const int *t, const uint32_t *iid, void **out) { *out = 0; for (; ; t += 4) { const uint32_t *g; memcpy(&g, t, 8); if (!g) return 0x80004002u; if (!memcmp(g, iid, 16)) { *out = (char *)o + t[2]; void **vt = *(void ***)*out; ((H uint32_t (*)(void *))vt[1])(*out); return 0; } } }
 __attribute__((used, section("__DATA,w64nat"))) static const w64_native r_qis = {"shlwapi.dll", "#219", (void *)qisearch}; __attribute__((used, section("__DATA,w64nat"))) static const w64_native r_qis2 = {"shlwapi.dll", "QISearch", (void *)qisearch};
 #endif
+#ifndef __linux__    /* the Linux host answers this from the d3d12 runtime (w64/linux/d12v.c); two exports of
+                        one name would leave whichever the linker put first to answer, and that was this stub */
 W64(d3d12, D3D12SerializeRootSignature, uint32_t, void *a, uint32_t v, void **o, void **e) { *o = 0; return 0x80004001u; }
+#endif
 
 /* the program sees one process: itself */
 K(ReadProcessMemory, int, uint64_t p, const void *a, void *b, uint64_t n, uint64_t *got) { if (got) *got = n; memcpy(b, a, n); err(0); return 1; }   /* only this process is ever asked (-1): a plain copy */

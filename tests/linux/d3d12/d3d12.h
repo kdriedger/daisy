@@ -336,7 +336,7 @@ struct ID3D10BlobVtbl {
     i32 (STDMETHODCALLTYPE *QueryInterface)(ID3D10Blob * This, const void * riid, void ** ppvObject);   /* 0 */
     u32 (STDMETHODCALLTYPE *AddRef)(ID3D10Blob * This);   /* 1 */
     u32 (STDMETHODCALLTYPE *Release)(ID3D10Blob * This);   /* 2 */
-    void (STDMETHODCALLTYPE *GetBufferPointer)(ID3D10Blob * This);   /* 3 */
+    const void * (STDMETHODCALLTYPE *GetBufferPointer)(ID3D10Blob * This);   /* 3 */
     u64 (STDMETHODCALLTYPE *GetBufferSize)(ID3D10Blob * This);   /* 4 */
 };
 struct ID3D10Blob { const ID3D10BlobVtbl *lpVtbl; };

@@ -440,14 +440,16 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
             uint32_t st = (uint32_t)a[4];
             if (!desc) return 0x80070057u;
             d12_res *r = 0;
-            if (dim == 0) {                                /* D3D12_RESOURCE_DIMENSION_BUFFER */
+            if (dim == 1) {                                /* D3D12_RESOURCE_DIMENSION_BUFFER */
                 VkBufferUsageFlags use = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
                                          VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
                                          VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT |
                                          VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
                                          VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
                                          VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-                r = res_buffer(d, width, use, heap == 1);  /* D3D12_HEAP_TYPE_UPLOAD */
+                /* D3D12_HEAP_TYPE_DEFAULT 1, UPLOAD 2, READBACK 3: only the two the CPU can
+                 * write through Map are mapped; a default-heap buffer is device local */
+                r = res_buffer(d, width, use, heap == 2);
             } else if (dim == 3) {                         /* TEXTURE2D */
                 VkFormat vf = vkfmt_of(fmt);
                 VkImageUsageFlags use = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;

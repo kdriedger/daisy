@@ -290,13 +290,15 @@ static VkPipeline pipe_build(d12_list *l, uint64_t key) {
     uint32_t rtb = PS_BLEND + 8;
     VkPipelineColorBlendAttachmentState cb = {0};
     cb.blendEnable = rd32(d, rtb) ? VK_TRUE : VK_FALSE;
-    cb.srcColorBlendFactor = blend_of(rd32(d, rtb + 4));
-    cb.dstColorBlendFactor = blend_of(rd32(d, rtb + 8));
-    cb.colorBlendOp = blendop_of(rd32(d, rtb + 12));
-    cb.srcAlphaBlendFactor = blend_of(rd32(d, rtb + 16));
-    cb.dstAlphaBlendFactor = blend_of(rd32(d, rtb + 20));
-    cb.alphaBlendOp = blendop_of(rd32(d, rtb + 24));
-    cb.colorWriteMask = ((const uint8_t *)d)[rtb + 32] & 0xf;
+    /* D3D12_RENDER_TARGET_BLEND_DESC: BlendEnable, LogicOpEnable, SrcBlend, DestBlend, BlendOp,
+     * SrcBlendAlpha, DestBlendAlpha, BlendOpAlpha, LogicOp, RenderTargetWriteMask. */
+    cb.srcColorBlendFactor = blend_of(rd32(d, rtb + 8));
+    cb.dstColorBlendFactor = blend_of(rd32(d, rtb + 12));
+    cb.colorBlendOp = blendop_of(rd32(d, rtb + 16));
+    cb.srcAlphaBlendFactor = blend_of(rd32(d, rtb + 20));
+    cb.dstAlphaBlendFactor = blend_of(rd32(d, rtb + 24));
+    cb.alphaBlendOp = blendop_of(rd32(d, rtb + 28));
+    cb.colorWriteMask = ((const uint8_t *)d)[rtb + 36] & 0xf;
     VkPipelineColorBlendStateCreateInfo cbs = {VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
     cbs.attachmentCount = 1; cbs.pAttachments = &cb;
 

@@ -12,7 +12,7 @@ set -u
 cd "$(dirname "$0")/../../.." || exit 1
 B=build/linux/d3d12; X=build/win; PY="python3 -I"
 mkdir -p $B $X
-IMPL="i1"
+IMPL="i1 i2"
 want="${*:-$IMPL}"
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
@@ -56,6 +56,30 @@ if sel i1; then
     elif ! $PY tests/linux/gui/pngcheck.py "$B/i1.png" 240x160 solid:0,0,240,160,1fbf61,3 > "$B/i1.px" 2>&1; then
         bad "i1: pixels"; cat "$B/i1.px"
     else ok "i1 device, swap chain, clear on both buffers, present"
+    fi
+fi
+
+# ---- i2: a triangle from a program-made root signature and pipeline state ------------------------
+# Every object a draw needs is made by the program: a root signature serialised by the program,
+# a pipeline state whose shader blobs are i2's DXIL (converted to SPIR-V at build time), an upload
+# buffer written through Map.  The red triangle sits in a 0x336699 field: the centre must be red
+# and the four corners must still be the clear colour, so a draw that never happened, a pipeline
+# that filled the screen, and a vertex buffer that was not read all fail the same pixel check.
+if sel i2; then
+    echo "== i2 triangle"
+    out=$(d12_exe i2 tests/linux/d3d12/i2_triangle.c 180); rc=$?
+    printf '%s\n' "$out" | tail -10
+    if [ $rc -ne 0 ]; then bad "i2: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx "i2 ok"; then bad "i2: no 'i2 ok'"
+    elif ! printf '%s\n' "$out" | grep -Eq "^i2 root signature [1-9][0-9]* bytes, 0 parameter\(s\)$"; then bad "i2: root signature"
+    elif ! printf '%s\n' "$out" | grep -Eq "^i2 pipeline vs [1-9][0-9]* bytes ps [1-9][0-9]* bytes$"; then bad "i2: pipeline state"
+    elif ! printf '%s\n' "$out" | grep -Eq "^i2 vertex buffer 48 bytes, stride 16, at [1-9a-f][0-9a-f]*$"; then bad "i2: vertex buffer"
+    elif ! printf '%s\n' "$out" | grep -qx "i2 drew 3 vertices on 2 buffers"; then bad "i2: draw"
+    elif ! $PY tests/linux/gui/pngcheck.py "$B/i2.png" 240x160 \
+            solid:0,0,12,12,336699 solid:228,0,240,12,336699 solid:0,148,12,160,336699 solid:228,148,240,160,336699 \
+            solid:110,70,130,90,ff0000 > "$B/i2.px" 2>&1; then
+        bad "i2: pixels"; cat "$B/i2.px"
+    else ok "i2 triangle from a program root signature, pipeline state and mapped vertex buffer"
     fi
 fi
 
