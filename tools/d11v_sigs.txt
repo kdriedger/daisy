@@ -1,0 +1,55 @@
+# The Direct3D 11 and DXGI methods a Linux fixture may call, with the signature each one has.
+#
+# The *order* of an interface's methods is not here: it is Microsoft's, and it is read out of
+# w64/d3d11_vtbl.h, which tools/gen_vtbl.py derives from the public Windows headers. This file only
+# says what type each argument has, which is all a header needs and all a thunk does not.
+#
+# Format: <interface>\t<return type>\t<Method>\t<argument>, <argument>, ...
+#   - an interface named here gets a vtable in tests/linux/d3d11/d3d11.h and in
+#     w64/linux/d11v_vtbl.inc; every slot is present either way, so a method with no signature here
+#     is a slot of the right width that no fixture can call
+#   - an argument is "TYPE NAME"; TYPES come from the SDK and the names are the SDK's
+ID3D11Device	HRESULT	QueryInterface	ID3D11Device *This, const void *riid, void **ppvObject
+ID3D11Device	ULONG	AddRef	ID3D11Device *This
+ID3D11Device	ULONG	Release	ID3D11Device *This
+ID3D11Device	HRESULT	CreateTexture2D	ID3D11Device *This, const D3D11_TEXTURE2D_DESC *pDesc, const D3D11_SUBRESOURCE_DATA *pInitialData, ID3D11Texture2D **ppTexture2D
+ID3D11Device	HRESULT	CreateRenderTargetView	ID3D11Device *This, ID3D11Resource *pResource, const D3D11_RENDER_TARGET_VIEW_DESC *pDesc, ID3D11RenderTargetView **ppRTView
+ID3D11Device	HRESULT	CreateDepthStencilView	ID3D11Device *This, ID3D11Resource *pResource, const D3D11_DEPTH_STENCIL_VIEW_DESC *pDesc, ID3D11DepthStencilView **ppDepthStencilView
+ID3D11Device	UINT	GetFeatureLevel	ID3D11Device *This
+ID3D11Device	HRESULT	GetImmediateContext	ID3D11Device *This, ID3D11DeviceContext **ppImmediateContext
+ID3D11Device	HRESULT	CheckFormatSupport	ID3D11Device *This, DXGI_FORMAT Format, UINT *pFormatSupport
+ID3D11DeviceContext	HRESULT	QueryInterface	ID3D11DeviceContext *This, const void *riid, void **ppvObject
+ID3D11DeviceContext	ULONG	AddRef	ID3D11DeviceContext *This
+ID3D11DeviceContext	ULONG	Release	ID3D11DeviceContext *This
+ID3D11DeviceContext	void	ClearRenderTargetView	ID3D11DeviceContext *This, ID3D11RenderTargetView *pRenderTargetView, const float *ColorRGBA
+ID3D11DeviceContext	void	ClearDepthStencilView	ID3D11DeviceContext *This, ID3D11DepthStencilView *pDepthStencilView, UINT ClearFlags, float Depth, u8 Stencil
+ID3D11DeviceContext	void	OMSetRenderTargets	ID3D11DeviceContext *This, UINT NumViews, ID3D11RenderTargetView *const *ppRenderTargetViews, ID3D11DepthStencilView *pDepthStencilView
+ID3D11DeviceContext	void	OMGetRenderTargets	ID3D11DeviceContext *This, UINT NumViews, ID3D11RenderTargetView **ppRenderTargetViews, ID3D11DepthStencilView **ppDepthStencilView
+ID3D11DeviceContext	void	Flush	ID3D11DeviceContext *This
+ID3D11DeviceContext	UINT	GetType	ID3D11DeviceContext *This
+ID3D11Texture2D	HRESULT	QueryInterface	ID3D11Texture2D *This, const void *riid, void **ppvObject
+ID3D11Texture2D	ULONG	AddRef	ID3D11Texture2D *This
+ID3D11Texture2D	ULONG	Release	ID3D11Texture2D *This
+ID3D11Texture2D	UINT	GetType	ID3D11Texture2D *This
+ID3D11Texture2D	void	GetDesc	ID3D11Texture2D *This, D3D11_TEXTURE2D_DESC *pDesc
+ID3D11RenderTargetView	HRESULT	QueryInterface	ID3D11RenderTargetView *This, const void *riid, void **ppvObject
+ID3D11RenderTargetView	ULONG	AddRef	ID3D11RenderTargetView *This
+ID3D11RenderTargetView	ULONG	Release	ID3D11RenderTargetView *This
+ID3D11RenderTargetView	void	GetResource	ID3D11RenderTargetView *This, ID3D11Resource **ppResource
+ID3D11RenderTargetView	void	GetDesc	ID3D11RenderTargetView *This, D3D11_RENDER_TARGET_VIEW_DESC *pDesc
+ID3D11DepthStencilView	HRESULT	QueryInterface	ID3D11DepthStencilView *This, const void *riid, void **ppvObject
+ID3D11DepthStencilView	ULONG	AddRef	ID3D11DepthStencilView *This
+ID3D11DepthStencilView	ULONG	Release	ID3D11DepthStencilView *This
+ID3D11DepthStencilView	void	GetResource	ID3D11DepthStencilView *This, ID3D11Resource **ppResource
+ID3D11DepthStencilView	void	GetDesc	ID3D11DepthStencilView *This, D3D11_DEPTH_STENCIL_VIEW_DESC *pDesc
+IDXGISwapChain	HRESULT	QueryInterface	IDXGISwapChain *This, const void *riid, void **ppvObject
+IDXGISwapChain	ULONG	AddRef	IDXGISwapChain *This
+IDXGISwapChain	ULONG	Release	IDXGISwapChain *This
+IDXGISwapChain	HRESULT	Present	IDXGISwapChain *This, UINT SyncInterval, UINT Flags
+IDXGISwapChain	HRESULT	GetBuffer	IDXGISwapChain *This, UINT Buffer, const void *riid, void **ppSurface
+IDXGISwapChain	HRESULT	GetDesc	IDXGISwapChain *This, DXGI_SWAP_CHAIN_DESC *pDesc
+IDXGISwapChain	HRESULT	ResizeBuffers	IDXGISwapChain *This, UINT BufferCount, UINT Width, UINT Height, DXGI_FORMAT NewFormat, UINT SwapChainFlags
+IDXGIObject	HRESULT	QueryInterface	IDXGIObject *This, const void *riid, void **ppvObject
+IDXGIObject	ULONG	AddRef	IDXGIObject *This
+IDXGIObject	ULONG	Release	IDXGIObject *This
+IDXGIObject	HRESULT	GetParent	IDXGIObject *This, const void *riid, void **ppParent

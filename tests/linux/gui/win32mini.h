@@ -2,6 +2,7 @@
  * than pulled from mingw headers so a test is a real PE32+ program built by clang/lld with no
  * C runtime: no Wine, no mingw, just llvm-dlltool import libraries. */
 #pragma once
+#define DAISY_WIN32_TYPES 1
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32;
 typedef unsigned long long u64; typedef long long i64; typedef int i32;
 typedef short i16; typedef unsigned short wchar16;
@@ -34,6 +35,12 @@ DECL(user32, BOOL, DestroyWindow, HWND);
 #define DAISY_WIN32_DECL_D3D9
 struct IDirect3D9;
 DECL(d3d9, struct IDirect3D9 *, Direct3DCreate9, u32);
+/* Direct3D 11: the two creation exports (tests/linux/d3d11/d3d11.h declares the interfaces and the
+ * rest of the SDK a fixture names) */
+#define DAISY_WIN32_DECL_D3D11
+struct IDXGISwapChain; struct ID3D11Device; struct ID3D11DeviceContext;
+DECL(d3d11, i32, D3D11CreateDevice, const void *, u32, const void *, u32, const u32 *, u32, u32, struct ID3D11Device **, u32 *, struct ID3D11DeviceContext **);
+DECL(d3d11, i32, D3D11CreateDeviceAndSwapChain, const void *, u32, const void *, u32, const u32 *, u32, u32, const void *, struct IDXGISwapChain **, struct ID3D11Device **, u32 *, struct ID3D11DeviceContext **);
 DECL(user32, HDC, BeginPaint, HWND, void *);
 DECL(user32, BOOL, EndPaint, HWND, const void *);
 DECL(user32, BOOL, InvalidateRect, HWND, const RECT *, BOOL);
