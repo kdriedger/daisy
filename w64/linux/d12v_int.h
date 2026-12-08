@@ -149,6 +149,7 @@ struct d12_swap {
     uint32_t fmt, n, cur;
     d12_res *bb[4];
     VkBuffer rbuf; VkDeviceMemory rmem; void *rhost;
+    void *lat_event;                 /* GetFrameLatencyWaitableObject: signalled, so a wait passes */
     uint64_t frames;
 };
 

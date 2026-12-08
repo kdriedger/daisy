@@ -1,0 +1,10 @@
+# The HLSL sources a direct3d 12 program compiled at run time, as the D3DCompile thunk hashes them.
+#
+# The hash is what a learn run (DAISY_LEARN_DIR=build/learn-dx12) printed, over entry, target and
+# the source bytes exactly as the program passed them.  The DXIL file is the transcription of that
+# source (hand-written LLVM IR, tools/d12v_bake.py), and its bytes are what the program is handed:
+# CreateGraphicsPipelineState finds the bake's SPIR-V by their hash.
+#
+#   <hash>  <dxil>  <entry>  <target>
+a87bcf2e70e114d6  im_vs.dxil  main  vs_5_0
+b99b32ae77ee2729  im_ps.dxil  main  ps_5_0

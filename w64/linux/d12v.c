@@ -18,6 +18,10 @@
 #include <stdarg.h>
 #include "d12v_vtbl.inc"
 
+/* a KERNEL32 export the window layer answers natively: the swap chain's waitable object is a real
+ * event, made by the same code a program's own CreateEventW lands in. */
+void *w64_native_fn(const char *, const char *);
+
 #define DXGI_ERROR_INVALID_CALL 0x887A0001u
 #define DXGI_ERROR_UNSUPPORTED 0x887A0004u
 #define E_OUTOFMEMORY_ 0x8007000Eu
@@ -382,7 +386,10 @@ int32_t d12v_create_device(void *adapter, uint32_t minlevel, const void *iid, vo
 }
 
 static d12_fac *factory_new(void) {
-    d12_fac *f = obj_new(D12_FACTORY, D12V_IF_IDXGIFactory4, d12v_vt_IDXGIFactory4, sizeof *f);
+    /* IDXGIFactory5 is the interface this factory answers: CreateDXGIFactory1 is asked for it by
+     * name, and its one own method - CheckFeatureSupport - is the one a swap chain's tearing flag
+     * is decided by.  Everything it inherits is the IDXGIFactory4 table's slots. */
+    d12_fac *f = obj_new(D12_FACTORY, D12V_IF_IDXGIFactory5, d12v_vt_IDXGIFactory5, sizeof *f);
     return f;
 }
 
@@ -392,7 +399,11 @@ int32_t d12v_create_factory(uint32_t flags, const void *iid, void **out) {
     *out = 0;
     d12_fac *f = factory_new();
     if (!f) return E_OUTOFMEMORY_;
-    if (iid && memcmp(d12v_iids[D12V_IF_IDXGIFactory4].g, iid, 16)) { free(f); return E_NOINTERFACE; }
+    if (iid && memcmp(d12v_iids[D12V_IF_IDXGIFactory5].g, iid, 16) &&
+        memcmp(d12v_iids[D12V_IF_IDXGIFactory4].g, iid, 16)) {
+        free(f);
+        return E_NOINTERFACE;
+    }
     *out = f;
     return 0;
 }
@@ -842,12 +853,16 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
     case D12V_IF_ID3D12DescriptorHeap: {
         d12_heap *h = (d12_heap *)o;
         switch (m) {
+        /* Both of these return an eight-byte struct BY VALUE - Direct3D 12 declares
+         * `D3D12_CPU_DESCRIPTOR_HANDLE GetCPUDescriptorHandleForHeapStart()` - so the handle comes
+         * back in rax, which is the same register this function's uint64_t return already travels
+         * in.  A caller that expected an out-pointer instead (rung i1 and i3 did, and the crash that
+         * found this was ImGui calling the tail-call-free wrapper) would read the handle's first
+         * eight bytes as a pointer and follow it. */
         case D12V_M_ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart:
-            if (a[1]) *(uint64_t *)(uintptr_t)a[1] = (uint64_t)(uintptr_t)h->slots;
-            return 0;
+            return (uint64_t)(uintptr_t)h->slots;
         case D12V_M_ID3D12DescriptorHeap_GetGPUDescriptorHandleForHeapStart:
-            if (a[1]) *(uint64_t *)(uintptr_t)a[1] = h->gpu;
-            return 0;
+            return h->gpu;
         default: miss(iface, m); return E_NOTIMPL;
         }
     }
@@ -863,12 +878,31 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
             return 0;
         }
         case D12V_M_IDXGISwapChain3_GetCurrentBackBufferIndex: return s->cur;
+        /* Frame-latency pacing is the swap chain's own ability to hold a frame until the display
+         * asks for it; this one presents when the program says Present, so the count is recorded
+         * and nothing waits on it.  The waitable object is a manual-reset event that is already
+         * signalled: a program that waits for a frame to be consumed waits for nothing and proceeds,
+         * which is the truth here rather than a hang. */
+        case D12V_M_IDXGISwapChain3_SetMaximumFrameLatency:
+            if (d9v_trace()) d12v_say("swap chain frame latency %u (presenting is not paced)", (uint32_t)a[1]);
+            return 0;
+        case D12V_M_IDXGISwapChain3_GetMaximumFrameLatency:
+            if (a[1]) *(uint32_t *)(uintptr_t)a[1] = 1;
+            return 0;
+        case D12V_M_IDXGISwapChain3_GetFrameLatencyWaitableObject: {
+            if (!s->lat_event) {
+                void *(*create)(void *, int, int, const void *) =
+                    w64_native_fn("KERNEL32.dll", "CreateEventW");
+                if (create) s->lat_event = create(0, 1, 1, 0);   /* manual reset, signalled */
+            }
+            return (uint64_t)(uintptr_t)s->lat_event;
+        }
         default: miss(iface, m); return E_NOTIMPL;
         }
     }
-    case D12V_IF_IDXGIFactory4: {
+    case D12V_IF_IDXGIFactory5: {
         switch (m) {
-        case D12V_M_IDXGIFactory4_CreateSwapChainForHwnd: {
+        case D12V_M_IDXGIFactory5_CreateSwapChainForHwnd: {
             d12_dev *d = 0;
             for (int i = 0; i < 1; i++) {
                 d12_obj *q = (d12_obj *)(uintptr_t)a[1];
@@ -879,6 +913,17 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
             if (!s) return E_OUTOFMEMORY_;
             if (a[6]) *(void **)(uintptr_t)a[6] = s;
             return 0;
+        }
+        /* MakeWindowAssociation is how a program says "do not let the user's Alt+Enter change my
+         * mode" and "do not send WM_SIZE on mode changes".  This runtime never changes the mode and
+         * never resizes on the user's behalf, so the request is already true and is answered S_OK. */
+        case D12V_M_IDXGIFactory5_MakeWindowAssociation: return 0;
+        /* DXGI_FEATURE_PRESENT_ALLOW_TEARING: a swap chain here presents to the frame the runtime
+         * owns, never to a display it could tear against, so support is FALSE.  An example reads the
+         * flag and leaves the tearing bit off the swap chain, which is the behaviour that matters. */
+        case D12V_M_IDXGIFactory5_CheckFeatureSupport: {
+            if (a[1] == 1 && a[2] && a[3] >= 4) { *(uint32_t *)(uintptr_t)a[2] = 0; return 0; }
+            return 0x887A0004u;                            /* DXGI_ERROR_UNSUPPORTED */
         }
         default: miss(iface, m); return E_NOTIMPL;
         }
@@ -965,4 +1010,16 @@ int32_t d12v_serialize_root_signature(const void *d, uint32_t version, void **bl
     o->p = b; o->n = n;
     *blob = o;
     return 0;
+}
+
+/* A blob over bytes this runtime does not own: the bake's DXIL, which lives in .rodata for the life
+ * of the process.  It is the same object SerializeRootSignature hands back - a program's ID3DBlob is
+ * an ID3DBlob - and Release frees the object and not the bytes, which is why D12_BLOB has no case in
+ * obj_destroy: a serialized signature's bytes leak with their object rather than be freed twice.
+ */
+void *d12v_blob_static(const unsigned char *p, uint64_t n) {
+    d12_blob *o = obj_new(D12_BLOB, D12V_IF_ID3D10Blob, d12v_vt_ID3D10Blob, sizeof *o);
+    if (!o) return 0;
+    o->p = p; o->n = n;
+    return o;
 }

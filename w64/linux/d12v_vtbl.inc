@@ -17,9 +17,10 @@
 #define D12V_IF_ID3D12PipelineState 8
 #define D12V_IF_IDXGISwapChain3 9
 #define D12V_IF_IDXGIFactory4 10
-#define D12V_IF_ID3D10Blob 11
-#define D12V_IF_IDXGISwapChain1 12
-#define D12V_IF_COUNT 13
+#define D12V_IF_IDXGIFactory5 11
+#define D12V_IF_ID3D10Blob 12
+#define D12V_IF_IDXGISwapChain1 13
+#define D12V_IF_COUNT 14
 
 #define D12V_M_ID3D12Device_QueryInterface 0
 #define D12V_M_ID3D12Device_AddRef 1
@@ -275,6 +276,35 @@
 #define D12V_M_IDXGIFactory4_GetCreationFlags 25
 #define D12V_M_IDXGIFactory4_EnumAdapterByLuid 26
 #define D12V_M_IDXGIFactory4_EnumWarpAdapter 27
+#define D12V_M_IDXGIFactory5_QueryInterface 0
+#define D12V_M_IDXGIFactory5_AddRef 1
+#define D12V_M_IDXGIFactory5_Release 2
+#define D12V_M_IDXGIFactory5_SetPrivateData 3
+#define D12V_M_IDXGIFactory5_SetPrivateDataInterface 4
+#define D12V_M_IDXGIFactory5_GetPrivateData 5
+#define D12V_M_IDXGIFactory5_GetParent 6
+#define D12V_M_IDXGIFactory5_EnumAdapters 7
+#define D12V_M_IDXGIFactory5_MakeWindowAssociation 8
+#define D12V_M_IDXGIFactory5_GetWindowAssociation 9
+#define D12V_M_IDXGIFactory5_CreateSwapChain 10
+#define D12V_M_IDXGIFactory5_CreateSoftwareAdapter 11
+#define D12V_M_IDXGIFactory5_EnumAdapters1 12
+#define D12V_M_IDXGIFactory5_IsCurrent 13
+#define D12V_M_IDXGIFactory5_IsWindowedStereoEnabled 14
+#define D12V_M_IDXGIFactory5_CreateSwapChainForHwnd 15
+#define D12V_M_IDXGIFactory5_CreateSwapChainForCoreWindow 16
+#define D12V_M_IDXGIFactory5_GetSharedResourceAdapterLuid 17
+#define D12V_M_IDXGIFactory5_RegisterStereoStatusWindow 18
+#define D12V_M_IDXGIFactory5_RegisterStereoStatusEvent 19
+#define D12V_M_IDXGIFactory5_UnregisterStereoStatus 20
+#define D12V_M_IDXGIFactory5_RegisterOcclusionStatusWindow 21
+#define D12V_M_IDXGIFactory5_RegisterOcclusionStatusEvent 22
+#define D12V_M_IDXGIFactory5_UnregisterOcclusionStatus 23
+#define D12V_M_IDXGIFactory5_CreateSwapChainForComposition 24
+#define D12V_M_IDXGIFactory5_GetCreationFlags 25
+#define D12V_M_IDXGIFactory5_EnumAdapterByLuid 26
+#define D12V_M_IDXGIFactory5_EnumWarpAdapter 27
+#define D12V_M_IDXGIFactory5_CheckFeatureSupport 28
 #define D12V_M_ID3D10Blob_QueryInterface 0
 #define D12V_M_ID3D10Blob_AddRef 1
 #define D12V_M_ID3D10Blob_Release 2
@@ -1867,6 +1897,183 @@ static uint64_t WINAPI64 d12v_th_IDXGIFactory4_27(void *s, uint64_t a0, uint64_t
 }
 static void *const d12v_vt_IDXGIFactory4[] = {(void *)d12v_th_IDXGIFactory4_0, (void *)d12v_th_IDXGIFactory4_1, (void *)d12v_th_IDXGIFactory4_2, (void *)d12v_th_IDXGIFactory4_3, (void *)d12v_th_IDXGIFactory4_4, (void *)d12v_th_IDXGIFactory4_5, (void *)d12v_th_IDXGIFactory4_6, (void *)d12v_th_IDXGIFactory4_7, (void *)d12v_th_IDXGIFactory4_8, (void *)d12v_th_IDXGIFactory4_9, (void *)d12v_th_IDXGIFactory4_10, (void *)d12v_th_IDXGIFactory4_11, (void *)d12v_th_IDXGIFactory4_12, (void *)d12v_th_IDXGIFactory4_13, (void *)d12v_th_IDXGIFactory4_14, (void *)d12v_th_IDXGIFactory4_15, (void *)d12v_th_IDXGIFactory4_16, (void *)d12v_th_IDXGIFactory4_17, (void *)d12v_th_IDXGIFactory4_18, (void *)d12v_th_IDXGIFactory4_19, (void *)d12v_th_IDXGIFactory4_20, (void *)d12v_th_IDXGIFactory4_21, (void *)d12v_th_IDXGIFactory4_22, (void *)d12v_th_IDXGIFactory4_23, (void *)d12v_th_IDXGIFactory4_24, (void *)d12v_th_IDXGIFactory4_25, (void *)d12v_th_IDXGIFactory4_26, (void *)d12v_th_IDXGIFactory4_27};
 
+static const char *const d12v_m_IDXGIFactory5[] = {"QueryInterface", "AddRef", "Release", "SetPrivateData", "SetPrivateDataInterface", "GetPrivateData", "GetParent", "EnumAdapters", "MakeWindowAssociation", "GetWindowAssociation", "CreateSwapChain", "CreateSoftwareAdapter", "EnumAdapters1", "IsCurrent", "IsWindowedStereoEnabled", "CreateSwapChainForHwnd", "CreateSwapChainForCoreWindow", "GetSharedResourceAdapterLuid", "RegisterStereoStatusWindow", "RegisterStereoStatusEvent", "UnregisterStereoStatus", "RegisterOcclusionStatusWindow", "RegisterOcclusionStatusEvent", "UnregisterOcclusionStatus", "CreateSwapChainForComposition", "GetCreationFlags", "EnumAdapterByLuid", "EnumWarpAdapter", "CheckFeatureSupport"};
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 0, a, x);
+}
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 1, a, x);
+}
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 2, a, x);
+}
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 3, a, x);
+}
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 4, a, x);
+}
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 5, a, x);
+}
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 6, a, x);
+}
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_7(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 7, a, x);
+}
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_8(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 8, a, x);
+}
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_9(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 9, a, x);
+}
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_10(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 10, a, x);
+}
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_11(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 11, a, x);
+}
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_12(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 12, a, x);
+}
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_13(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 13, a, x);
+}
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_14(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 14, a, x);
+}
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_15(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 15, a, x);
+}
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_16(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 16, a, x);
+}
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_17(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 17, a, x);
+}
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_18(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 18, a, x);
+}
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_19(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 19, a, x);
+}
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_20(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 20, a, x);
+}
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_21(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 21, a, x);
+}
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_22(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 22, a, x);
+}
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_23(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 23, a, x);
+}
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_24(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 24, a, x);
+}
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_25(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 25, a, x);
+}
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_26(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 26, a, x);
+}
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_27(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 27, a, x);
+}
+static uint64_t WINAPI64 d12v_th_IDXGIFactory5_28(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d12v_dblbits(x0), d12v_dblbits(x1), d12v_dblbits(x2), d12v_dblbits(x3), d12v_dblbits(x4), d12v_dblbits(x5), d12v_dblbits(x6), d12v_dblbits(x7)};
+    (void)x;
+    return d12v_call(s, D12V_IF_IDXGIFactory5, 28, a, x);
+}
+static void *const d12v_vt_IDXGIFactory5[] = {(void *)d12v_th_IDXGIFactory5_0, (void *)d12v_th_IDXGIFactory5_1, (void *)d12v_th_IDXGIFactory5_2, (void *)d12v_th_IDXGIFactory5_3, (void *)d12v_th_IDXGIFactory5_4, (void *)d12v_th_IDXGIFactory5_5, (void *)d12v_th_IDXGIFactory5_6, (void *)d12v_th_IDXGIFactory5_7, (void *)d12v_th_IDXGIFactory5_8, (void *)d12v_th_IDXGIFactory5_9, (void *)d12v_th_IDXGIFactory5_10, (void *)d12v_th_IDXGIFactory5_11, (void *)d12v_th_IDXGIFactory5_12, (void *)d12v_th_IDXGIFactory5_13, (void *)d12v_th_IDXGIFactory5_14, (void *)d12v_th_IDXGIFactory5_15, (void *)d12v_th_IDXGIFactory5_16, (void *)d12v_th_IDXGIFactory5_17, (void *)d12v_th_IDXGIFactory5_18, (void *)d12v_th_IDXGIFactory5_19, (void *)d12v_th_IDXGIFactory5_20, (void *)d12v_th_IDXGIFactory5_21, (void *)d12v_th_IDXGIFactory5_22, (void *)d12v_th_IDXGIFactory5_23, (void *)d12v_th_IDXGIFactory5_24, (void *)d12v_th_IDXGIFactory5_25, (void *)d12v_th_IDXGIFactory5_26, (void *)d12v_th_IDXGIFactory5_27, (void *)d12v_th_IDXGIFactory5_28};
+
 static const char *const d12v_m_ID3D10Blob[] = {"QueryInterface", "AddRef", "Release", "GetBufferPointer", "GetBufferSize"};
 static uint64_t WINAPI64 d12v_th_ID3D10Blob_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
@@ -2089,6 +2296,7 @@ static const struct { const char *iface; const char *const *m; void *const *vt; 
     {"ID3D12PipelineState", d12v_m_ID3D12PipelineState, d12v_vt_ID3D12PipelineState},
     {"IDXGISwapChain3", d12v_m_IDXGISwapChain3, d12v_vt_IDXGISwapChain3},
     {"IDXGIFactory4", d12v_m_IDXGIFactory4, d12v_vt_IDXGIFactory4},
+    {"IDXGIFactory5", d12v_m_IDXGIFactory5, d12v_vt_IDXGIFactory5},
     {"ID3D10Blob", d12v_m_ID3D10Blob, d12v_vt_ID3D10Blob},
     {"IDXGISwapChain1", d12v_m_IDXGISwapChain1, d12v_vt_IDXGISwapChain1},
 };
@@ -2105,6 +2313,7 @@ static const struct { const char *name; uint8_t g[16]; } d12v_iids[] = {
     {"ID3D12PipelineState", {0xf3, 0x30, 0x5a, 0x76, 0x24, 0xf6, 0x6f, 0x4c, 0xa8, 0x28, 0xac, 0xe9, 0x48, 0x62, 0x24, 0x45}},
     {"IDXGISwapChain3", {0xdb, 0x9b, 0xd9, 0x94, 0xf8, 0xf1, 0xb0, 0x4a, 0xb2, 0x36, 0x7d, 0xa0, 0x17, 0x0e, 0xda, 0xb1}},
     {"IDXGIFactory4", {0x02, 0xea, 0xc6, 0x1b, 0x36, 0xef, 0x4f, 0x46, 0xbf, 0x0c, 0x21, 0xca, 0x39, 0xe5, 0x16, 0x8a}},
+    {"IDXGIFactory5", {0xf5, 0xe1, 0x32, 0x76, 0x65, 0xee, 0xca, 0x4d, 0x87, 0xfd, 0x84, 0xcd, 0x75, 0xf8, 0x83, 0x8d}},
     {"ID3D10Blob", {0x08, 0xfb, 0xa5, 0x8b, 0x95, 0x51, 0xe2, 0x40, 0xac, 0x58, 0x0d, 0x98, 0x9c, 0x3a, 0x01, 0x02}},
     {"IDXGISwapChain1", {0xf7, 0x45, 0x0a, 0x79, 0x42, 0x0d, 0x76, 0x48, 0x98, 0x3a, 0x0a, 0x55, 0xcf, 0xe6, 0xf4, 0xaa}},
 };

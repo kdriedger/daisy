@@ -89,8 +89,8 @@ ID3D12Resource	void	GetDesc	ID3D12Resource *This, void *pDesc
 ID3D12DescriptorHeap	i32	QueryInterface	ID3D12DescriptorHeap *This, const void *riid, void **ppvObject
 ID3D12DescriptorHeap	u32	AddRef	ID3D12DescriptorHeap *This
 ID3D12DescriptorHeap	u32	Release	ID3D12DescriptorHeap *This
-ID3D12DescriptorHeap	void	GetCPUDescriptorHandleForHeapStart	ID3D12DescriptorHeap *This, void *pHandle
-ID3D12DescriptorHeap	void	GetGPUDescriptorHandleForHeapStart	ID3D12DescriptorHeap *This, void *pHandle
+ID3D12DescriptorHeap	u64	GetCPUDescriptorHandleForHeapStart	ID3D12DescriptorHeap *This
+ID3D12DescriptorHeap	u64	GetGPUDescriptorHandleForHeapStart	ID3D12DescriptorHeap *This
 ID3D12DescriptorHeap	void	GetDesc	ID3D12DescriptorHeap *This, void *pDesc
 
 ID3D12RootSignature	i32	QueryInterface	ID3D12RootSignature *This, const void *riid, void **ppvObject
@@ -108,11 +108,26 @@ IDXGISwapChain3	i32	Present	IDXGISwapChain3 *This, u32 syncInterval, u32 flags
 IDXGISwapChain3	i32	GetBuffer	IDXGISwapChain3 *This, u32 buffer, const void *riid, void **ppSurface
 IDXGISwapChain3	i32	ResizeBuffers	IDXGISwapChain3 *This, u32 bufferCount, u32 width, u32 height, u32 format, u32 flags
 IDXGISwapChain3	u32	GetCurrentBackBufferIndex	IDXGISwapChain3 *This
+IDXGISwapChain3	i32	SetMaximumFrameLatency	IDXGISwapChain3 *This, u32 maxLatency
+IDXGISwapChain3	i32	GetMaximumFrameLatency	IDXGISwapChain3 *This, u32 *pMaxLatency
+IDXGISwapChain3	void *	GetFrameLatencyWaitableObject	IDXGISwapChain3 *This
 
 IDXGIFactory4	i32	QueryInterface	IDXGIFactory4 *This, const void *riid, void **ppvObject
 IDXGIFactory4	u32	AddRef	IDXGIFactory4 *This
 IDXGIFactory4	u32	Release	IDXGIFactory4 *This
+IDXGIFactory4	i32	MakeWindowAssociation	IDXGIFactory4 *This, void *hWnd, u32 flags
 IDXGIFactory4	i32	CreateSwapChainForHwnd	IDXGIFactory4 *This, void *pDevice, void *hWnd, const void *pDesc, const void *pFullscreenDesc, void *pRestrictToOutput, void **ppSwapChain
+
+# IDXGIFactory5 is the interface create_factory hands back: CreateDXGIFactory1 asks for it by name
+# and a DirectX 12 example QIs it, and its own method - CheckFeatureSupport - is how a program
+# decides whether a swap chain may present with tearing.  Everything it inherits is answered on the
+# IDXGIFactory4 rows above; the slots between are the ones nothing here names.
+IDXGIFactory5	i32	QueryInterface	IDXGIFactory5 *This, const void *riid, void **ppvObject
+IDXGIFactory5	u32	AddRef	IDXGIFactory5 *This
+IDXGIFactory5	u32	Release	IDXGIFactory5 *This
+IDXGIFactory5	i32	MakeWindowAssociation	IDXGIFactory5 *This, void *hWnd, u32 flags
+IDXGIFactory5	i32	CreateSwapChainForHwnd	IDXGIFactory5 *This, void *pDevice, void *hWnd, const void *pDesc, const void *pFullscreenDesc, void *pRestrictToOutput, void **ppSwapChain
+IDXGIFactory5	i32	CheckFeatureSupport	IDXGIFactory5 *This, u32 feature, void *pSupportData, u32 supportDataSize
 
 ID3D10Blob	i32	QueryInterface	ID3D10Blob *This, const void *riid, void **ppvObject
 ID3D10Blob	u32	AddRef	ID3D10Blob *This

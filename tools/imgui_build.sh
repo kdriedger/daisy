@@ -34,11 +34,16 @@ common=("$I/imgui.cpp" "$I/imgui_draw.cpp" "$I/imgui_tables.cpp" "$I/imgui_widge
         "$I/imgui_demo.cpp" "$I/backends/imgui_impl_win32.cpp")
 
 if [ "$api" = dx12 ]; then
-    # The DX12 example compiles no shader at run time - its vertex and pixel programs are byte
-    # arrays inside imgui_impl_dx12.cpp - so d3dcompiler_47 is not linked at all. What it does need
-    # is d3d12 itself, and every one of those imports has to be answered by the daisy runtime.
+    # The DX12 example's back end compiles its two programs from HLSL text at run time and the
+    # example links D3DCompile for that, so d3dcompiler_47 is linked here exactly as it is for
+    # Direct3D 11 and the daisy runtime answers the call from its bake - nothing is compiled while
+    # the program runs. Everything else it needs is d3d12 itself.
+    def=build/win/lib/d3dcompiler_47.def
+    printf 'LIBRARY d3dcompiler_47.dll\nEXPORTS\n  D3DCompile\n  D3DCreateBlob\n' > "$def"
+    [ -f build/win/lib/d3dcompiler_47.lib ] ||
+        llvm-dlltool -m i386:x86-64 -d "$def" -l build/win/lib/d3dcompiler_47.lib
     backend="$I/backends/imgui_impl_dx12.cpp"; example="$I/examples/example_win32_directx12"
-    libs=(-ld3d12 -ldxgi -luser32 -lgdi32 -ldwmapi -limm32)
+    libs=(-Lbuild/win/lib -ld3d12 -ldxgi -ld3dcompiler_47 -luser32 -lgdi32 -ldwmapi -limm32)
 elif [ "$api" = dx11 ]; then
     def=build/win/lib/d3dcompiler_47.def
     printf 'LIBRARY d3dcompiler_47.dll\nEXPORTS\n  D3DCompile\n  D3DCreateBlob\n' > "$def"

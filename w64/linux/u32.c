@@ -801,6 +801,14 @@ U(GetKeyboardLayout, void *, uint32_t t) {
     return (void *)0x04090409;
 }
 
+/* IsIconic: "is this window minimised?"  Nothing on this host minimises a window - the frame is
+ * presented to an image and the window manager is not consulted - so no window is ever iconic.
+ * Dear ImGui's Win32 back end asks once per frame to decide whether to keep polling the mouse. */
+U(IsIconic, int32_t, void *w) {
+    (void)w;
+    return 0;
+}
+
 /* ShellExecuteW is shell32, not user32: a program that asks the shell to open a URL or a file gets
  * E_FAIL, sign-extended so that the INT_PTR a caller compares against 32 is negative and the call
  * reads as the failure it is.  A small error code would be "success, HINSTANCE 2" to half the

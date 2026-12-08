@@ -29,6 +29,8 @@ typedef struct IDXGISwapChain3 IDXGISwapChain3;
 typedef struct IDXGISwapChain3Vtbl IDXGISwapChain3Vtbl;
 typedef struct IDXGIFactory4 IDXGIFactory4;
 typedef struct IDXGIFactory4Vtbl IDXGIFactory4Vtbl;
+typedef struct IDXGIFactory5 IDXGIFactory5;
+typedef struct IDXGIFactory5Vtbl IDXGIFactory5Vtbl;
 typedef struct ID3D10Blob ID3D10Blob;
 typedef struct ID3D10BlobVtbl ID3D10BlobVtbl;
 typedef struct IDXGISwapChain1 IDXGISwapChain1;
@@ -226,8 +228,8 @@ struct ID3D12DescriptorHeapVtbl {
     void *SetName;   /* 6, unused by a fixture */
     void *GetDevice;   /* 7, unused by a fixture */
     void (STDMETHODCALLTYPE *GetDesc)(ID3D12DescriptorHeap * This, void * pDesc);   /* 8 */
-    void (STDMETHODCALLTYPE *GetCPUDescriptorHandleForHeapStart)(ID3D12DescriptorHeap * This, void * pHandle);   /* 9 */
-    void (STDMETHODCALLTYPE *GetGPUDescriptorHandleForHeapStart)(ID3D12DescriptorHeap * This, void * pHandle);   /* 10 */
+    u64 (STDMETHODCALLTYPE *GetCPUDescriptorHandleForHeapStart)(ID3D12DescriptorHeap * This);   /* 9 */
+    u64 (STDMETHODCALLTYPE *GetGPUDescriptorHandleForHeapStart)(ID3D12DescriptorHeap * This);   /* 10 */
 };
 struct ID3D12DescriptorHeap { const ID3D12DescriptorHeapVtbl *lpVtbl; };
 
@@ -288,9 +290,9 @@ struct IDXGISwapChain3Vtbl {
     void *GetRotation;   /* 28, unused by a fixture */
     void *SetSourceSize;   /* 29, unused by a fixture */
     void *GetSourceSize;   /* 30, unused by a fixture */
-    void *SetMaximumFrameLatency;   /* 31, unused by a fixture */
-    void *GetMaximumFrameLatency;   /* 32, unused by a fixture */
-    void *GetFrameLatencyWaitableObject;   /* 33, unused by a fixture */
+    i32 (STDMETHODCALLTYPE *SetMaximumFrameLatency)(IDXGISwapChain3 * This, u32 maxLatency);   /* 31 */
+    i32 (STDMETHODCALLTYPE *GetMaximumFrameLatency)(IDXGISwapChain3 * This, u32 * pMaxLatency);   /* 32 */
+    void * (STDMETHODCALLTYPE *GetFrameLatencyWaitableObject)(IDXGISwapChain3 * This);   /* 33 */
     void *SetMatrixTransform;   /* 34, unused by a fixture */
     void *GetMatrixTransform;   /* 35, unused by a fixture */
     u32 (STDMETHODCALLTYPE *GetCurrentBackBufferIndex)(IDXGISwapChain3 * This);   /* 36 */
@@ -309,7 +311,7 @@ struct IDXGIFactory4Vtbl {
     void *GetPrivateData;   /* 5, unused by a fixture */
     void *GetParent;   /* 6, unused by a fixture */
     void *EnumAdapters;   /* 7, unused by a fixture */
-    void *MakeWindowAssociation;   /* 8, unused by a fixture */
+    i32 (STDMETHODCALLTYPE *MakeWindowAssociation)(IDXGIFactory4 * This, void * hWnd, u32 flags);   /* 8 */
     void *GetWindowAssociation;   /* 9, unused by a fixture */
     void *CreateSwapChain;   /* 10, unused by a fixture */
     void *CreateSoftwareAdapter;   /* 11, unused by a fixture */
@@ -331,6 +333,39 @@ struct IDXGIFactory4Vtbl {
     void *EnumWarpAdapter;   /* 27, unused by a fixture */
 };
 struct IDXGIFactory4 { const IDXGIFactory4Vtbl *lpVtbl; };
+
+struct IDXGIFactory5Vtbl {
+    i32 (STDMETHODCALLTYPE *QueryInterface)(IDXGIFactory5 * This, const void * riid, void ** ppvObject);   /* 0 */
+    u32 (STDMETHODCALLTYPE *AddRef)(IDXGIFactory5 * This);   /* 1 */
+    u32 (STDMETHODCALLTYPE *Release)(IDXGIFactory5 * This);   /* 2 */
+    void *SetPrivateData;   /* 3, unused by a fixture */
+    void *SetPrivateDataInterface;   /* 4, unused by a fixture */
+    void *GetPrivateData;   /* 5, unused by a fixture */
+    void *GetParent;   /* 6, unused by a fixture */
+    void *EnumAdapters;   /* 7, unused by a fixture */
+    i32 (STDMETHODCALLTYPE *MakeWindowAssociation)(IDXGIFactory5 * This, void * hWnd, u32 flags);   /* 8 */
+    void *GetWindowAssociation;   /* 9, unused by a fixture */
+    void *CreateSwapChain;   /* 10, unused by a fixture */
+    void *CreateSoftwareAdapter;   /* 11, unused by a fixture */
+    void *EnumAdapters1;   /* 12, unused by a fixture */
+    void *IsCurrent;   /* 13, unused by a fixture */
+    void *IsWindowedStereoEnabled;   /* 14, unused by a fixture */
+    i32 (STDMETHODCALLTYPE *CreateSwapChainForHwnd)(IDXGIFactory5 * This, void * pDevice, void * hWnd, const void * pDesc, const void * pFullscreenDesc, void * pRestrictToOutput, void ** ppSwapChain);   /* 15 */
+    void *CreateSwapChainForCoreWindow;   /* 16, unused by a fixture */
+    void *GetSharedResourceAdapterLuid;   /* 17, unused by a fixture */
+    void *RegisterStereoStatusWindow;   /* 18, unused by a fixture */
+    void *RegisterStereoStatusEvent;   /* 19, unused by a fixture */
+    void *UnregisterStereoStatus;   /* 20, unused by a fixture */
+    void *RegisterOcclusionStatusWindow;   /* 21, unused by a fixture */
+    void *RegisterOcclusionStatusEvent;   /* 22, unused by a fixture */
+    void *UnregisterOcclusionStatus;   /* 23, unused by a fixture */
+    void *CreateSwapChainForComposition;   /* 24, unused by a fixture */
+    void *GetCreationFlags;   /* 25, unused by a fixture */
+    void *EnumAdapterByLuid;   /* 26, unused by a fixture */
+    void *EnumWarpAdapter;   /* 27, unused by a fixture */
+    i32 (STDMETHODCALLTYPE *CheckFeatureSupport)(IDXGIFactory5 * This, u32 feature, void * pSupportData, u32 supportDataSize);   /* 28 */
+};
+struct IDXGIFactory5 { const IDXGIFactory5Vtbl *lpVtbl; };
 
 struct ID3D10BlobVtbl {
     i32 (STDMETHODCALLTYPE *QueryInterface)(ID3D10Blob * This, const void * riid, void ** ppvObject);   /* 0 */
@@ -388,5 +423,6 @@ static const GUID IID_ID3D12RootSignature = {0xc54a6b66, 0x72df, 0x4ee8, {0x8b, 
 static const GUID IID_ID3D12PipelineState = {0x765a30f3, 0xf624, 0x4c6f, {0xa8, 0x28, 0xac, 0xe9, 0x48, 0x62, 0x24, 0x45}};
 static const GUID IID_IDXGISwapChain3 = {0x94d99bdb, 0xf1f8, 0x4ab0, {0xb2, 0x36, 0x7d, 0xa0, 0x17, 0x0e, 0xda, 0xb1}};
 static const GUID IID_IDXGIFactory4 = {0x1bc6ea02, 0xef36, 0x464f, {0xbf, 0x0c, 0x21, 0xca, 0x39, 0xe5, 0x16, 0x8a}};
+static const GUID IID_IDXGIFactory5 = {0x7632e1f5, 0xee65, 0x4dca, {0x87, 0xfd, 0x84, 0xcd, 0x75, 0xf8, 0x83, 0x8d}};
 static const GUID IID_ID3D10Blob = {0x8ba5fb08, 0x5195, 0x40e2, {0xac, 0x58, 0x0d, 0x98, 0x9c, 0x3a, 0x01, 0x02}};
 static const GUID IID_IDXGISwapChain1 = {0x790a45f7, 0x0d42, 0x4876, {0x98, 0x3a, 0x0a, 0x55, 0xcf, 0xe6, 0xf4, 0xaa}};

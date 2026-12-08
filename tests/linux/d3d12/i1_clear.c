@@ -106,7 +106,7 @@ int main(void) {
     if (hr || !heap) { printf("i1 FAIL CreateDescriptorHeap %08x\n", (unsigned)hr); return 1; }
     u32 inc = dev->lpVtbl->GetDescriptorHandleIncrementSize(dev, D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
     D3D12_CPU_DESCRIPTOR_HANDLE rtv[2];
-    heap->lpVtbl->GetCPUDescriptorHandleForHeapStart(heap, &rtv[0]);
+    rtv[0].ptr = heap->lpVtbl->GetCPUDescriptorHandleForHeapStart(heap);
     rtv[1].ptr = rtv[0].ptr + inc;
     printf("i1 heap rtv increment %u\n", (unsigned)inc);
 

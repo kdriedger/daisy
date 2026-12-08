@@ -39,3 +39,7 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
 int32_t d12v_create_device(void *adapter, uint32_t minlevel, const void *iid, void **out);
 int32_t d12v_create_factory(uint32_t flags, const void *iid, void **out);
 int32_t d12v_serialize_root_signature(const void *desc, uint32_t version, void **blob, void **err);
+
+/* An ID3DBlob over bytes the runtime does not own (the bake's DXIL): D3DCompile answers with this,
+ * so the program is handed the exact bytes CreateGraphicsPipelineState looks its SPIR-V up by. */
+void *d12v_blob_static(const unsigned char *p, uint64_t n);
