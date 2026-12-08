@@ -391,6 +391,74 @@ static void tex_ready(d11v_dev *d, d11v_tex *t) {
     t->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 }
 
+/* ---- state objects ---- */
+/* One creator for the three: each descriptor is read here, in the SDK's layout, and what the
+ * pipeline needs is kept as numbers. */
+uint64_t d11v_state_new(d11v_dev *d, uint32_t kind, const void *desc, void **out) {
+    if (!desc || !out) return 0x80070057u;
+    void *const *vt = d11v_state_vt(kind);
+    d11v_state *s = d11v_obj_new(sizeof *s, kind, vt);
+    s->dev = d;
+    if (kind == K_D11_RS) {
+        /* D3D11_RASTERIZER_DESC: FillMode 0, CullMode 4, FrontCounterClockwise 8, ...,
+         * DepthClipEnable 24, ScissorEnable 28 */
+        s->a[0] = rd32(desc, 0); s->a[1] = rd32(desc, 4);
+        s->a[2] = rd32(desc, 24); s->a[3] = rd32(desc, 28);
+        say("CreateRasterizerState: fill %u, cull %u, depth clip %u, scissor %u",
+            s->a[0], s->a[1], s->a[2], s->a[3]);
+    } else if (kind == K_D11_BS) {
+        /* D3D11_BLEND_DESC: AlphaToCoverage 0, IndependentBlend 4, then eight 32-byte targets;
+         * this backend blends target 0 only, which is what a single-target frame uses */
+        s->a[0] = rd32(desc, 8);                       /* BlendEnable */
+        s->a[1] = rd32(desc, 12);                      /* SrcBlend */
+        s->a[2] = rd32(desc, 16);                      /* DestBlend */
+        s->a[3] = rd32(desc, 20);                      /* BlendOp */
+        s->a[4] = rd32(desc, 24);                      /* SrcBlendAlpha */
+        s->a[5] = rd32(desc, 28);                      /* DestBlendAlpha */
+        s->a[6] = rd32(desc, 32);                      /* BlendOpAlpha */
+        s->a[7] = rd32(desc, 36) & 0xf;                /* RenderTargetWriteMask */
+        say("CreateBlendState: %s, src %u dst %u op %u, alpha %u %u %u, mask %#x",
+            s->a[0] ? "on" : "off", s->a[1], s->a[2], s->a[3], s->a[4], s->a[5], s->a[6], s->a[7]);
+    } else {
+        /* D3D11_DEPTH_STENCIL_DESC: DepthEnable 0, DepthWriteMask 4, DepthFunc 8 */
+        s->a[0] = rd32(desc, 0); s->a[1] = rd32(desc, 4); s->a[2] = rd32(desc, 8);
+        say("CreateDepthStencilState: depth %s, write %u, func %u",
+            s->a[0] ? "on" : "off", s->a[1], s->a[2]);
+    }
+    *out = s;
+    return 0;
+}
+
+/* D3D11_BLEND -> VkBlendFactor.  The two enums agree on the common names but not on their
+ * numbers, so this is a table and not a cast. */
+static VkBlendFactor blend_of(uint32_t b) {
+    switch (b) {
+    case 1: return VK_BLEND_FACTOR_ZERO;
+    case 2: return VK_BLEND_FACTOR_ONE;
+    case 3: return VK_BLEND_FACTOR_SRC_COLOR;
+    case 4: return VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
+    case 5: return VK_BLEND_FACTOR_SRC_ALPHA;
+    case 6: return VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    case 7: return VK_BLEND_FACTOR_DST_ALPHA;
+    case 8: return VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
+    case 9: return VK_BLEND_FACTOR_DST_COLOR;
+    case 10: return VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR;
+    case 11: return VK_BLEND_FACTOR_SRC_ALPHA_SATURATE;
+    default: return VK_BLEND_FACTOR_ONE;
+    }
+}
+
+static VkBlendOp blendop_of(uint32_t o) {
+    switch (o) {
+    case 1: return VK_BLEND_OP_ADD;
+    case 2: return VK_BLEND_OP_SUBTRACT;
+    case 3: return VK_BLEND_OP_REVERSE_SUBTRACT;
+    case 4: return VK_BLEND_OP_MIN;
+    case 5: return VK_BLEND_OP_MAX;
+    default: return VK_BLEND_OP_ADD;
+    }
+}
+
 /* ---- the pipeline ---- */
 typedef struct d11v_pipe1 { uint64_t key; VkPipeline p; } d11v_pipe1;
 
@@ -410,6 +478,9 @@ static VkPipeline pipe_get(d11v_ctxobj *c) {
     key = key * 0x100000001b3ull ^ (uint64_t)(uintptr_t)ps->blob;
     key = key * 0x100000001b3ull ^ (uint64_t)(uintptr_t)c->il;
     key = key * 0x100000001b3ull ^ ((uint64_t)topo << 32 | (uint64_t)cf << 16 | (uint64_t)df);
+    key = key * 0x100000001b3ull ^ (uint64_t)(uintptr_t)c->rs;
+    key = key * 0x100000001b3ull ^ (uint64_t)(uintptr_t)c->bs;
+    key = key * 0x100000001b3ull ^ (uint64_t)(uintptr_t)c->dss;
     for (int i = 0; i < d->npipes; i++) if (d->pipes[i].key == key) return d->pipes[i].p;
 
     if (!desc_layout(d)) return 0;
@@ -445,12 +516,21 @@ static VkPipeline pipe_get(d11v_ctxobj *c) {
     vpst.viewportCount = 1; vpst.scissorCount = 1;
 
     /* D3D11's default rasterizer: solid fill, cull back, front faces clockwise in screen space.
-     * Screen space is y-down in both APIs, so after the vertex shader's flip the two agree. */
+     * Screen space is y-down in both APIs, so after the vertex shader's flip the two agree.
+     * A bound rasterizer state replaces those defaults field by field. */
     VkPipelineRasterizationStateCreateInfo rs = {VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
     rs.polygonMode = VK_POLYGON_MODE_FILL;
     rs.cullMode = VK_CULL_MODE_BACK_BIT;
     rs.frontFace = VK_FRONT_FACE_CLOCKWISE;
     rs.lineWidth = 1.0f;
+    if (c->rs) {
+        uint32_t fill = c->rs->a[0], cull = c->rs->a[1];
+        rs.polygonMode = fill == 2 ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL;
+        rs.cullMode = cull == 1 ? VK_CULL_MODE_NONE
+                    : cull == 2 ? VK_CULL_MODE_FRONT_BIT
+                    : cull == 3 ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE;
+        rs.depthClampEnable = c->rs->a[2] ? VK_FALSE : VK_TRUE;   /* DepthClipEnable */
+    }
 
     VkPipelineMultisampleStateCreateInfo ms = {VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
     ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
@@ -461,10 +541,31 @@ static VkPipeline pipe_get(d11v_ctxobj *c) {
     dss.depthWriteEnable = c->ds ? VK_TRUE : VK_FALSE;
     dss.depthCompareOp = VK_COMPARE_OP_LESS;
     dss.maxDepthBounds = 1.0f;
+    if (c->dss) {
+        dss.depthTestEnable = c->dss->a[0] ? VK_TRUE : VK_FALSE;
+        dss.depthWriteEnable = c->dss->a[1] ? VK_TRUE : VK_FALSE;
+        dss.depthCompareOp = c->dss->a[2] == 1 ? VK_COMPARE_OP_NEVER
+                           : c->dss->a[2] == 2 ? VK_COMPARE_OP_LESS
+                           : c->dss->a[2] == 3 ? VK_COMPARE_OP_EQUAL
+                           : c->dss->a[2] == 4 ? VK_COMPARE_OP_LESS_OR_EQUAL
+                           : c->dss->a[2] == 5 ? VK_COMPARE_OP_GREATER
+                           : c->dss->a[2] == 7 ? VK_COMPARE_OP_ALWAYS
+                           : VK_COMPARE_OP_LESS;
+    }
 
     VkPipelineColorBlendAttachmentState cb = {0};
     cb.colorWriteMask = 0xf;                             /* D3D11 default: all four channels written */
     cb.blendEnable = VK_FALSE;
+    if (c->bs) {
+        cb.blendEnable = c->bs->a[0] ? VK_TRUE : VK_FALSE;
+        cb.srcColorBlendFactor = blend_of(c->bs->a[1]);
+        cb.dstColorBlendFactor = blend_of(c->bs->a[2]);
+        cb.colorBlendOp = blendop_of(c->bs->a[3]);
+        cb.srcAlphaBlendFactor = blend_of(c->bs->a[4]);
+        cb.dstAlphaBlendFactor = blend_of(c->bs->a[5]);
+        cb.alphaBlendOp = blendop_of(c->bs->a[6]);
+        cb.colorWriteMask = c->bs->a[7];
+    }
     VkPipelineColorBlendStateCreateInfo cbs = {VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
     cbs.attachmentCount = 1; cbs.pAttachments = &cb;
 
@@ -501,27 +602,103 @@ static VkPipeline pipe_get(d11v_ctxobj *c) {
     return p;
 }
 
+/* ---- UpdateSubresource into a texture ---- */
+/* D3D11 lets a program rewrite a texture without a map: the font atlas arrives exactly once, as
+ * rows of A8B8G8R8 with a pitch, and everything that draws text reads it afterwards.  The rows go
+ * through a staging buffer and one copy; the image is left where a sampler wants it. */
+uint64_t d11v_tex_update(d11v_ctxobj *c, d11v_tex *t, uint32_t sub, const void *box,
+                         const void *data, uint32_t rowpitch) {
+    if (!t || !data) return 0x80070057u;
+    if (sub) { say("UpdateSubresource: texture subresource %u is not backed", sub); return 0; }
+    if (c && c->dev && c->dev->scope) {
+        say("UpdateSubresource: into a texture while a render pass is open is not backed");
+        return 0;
+    }
+    uint32_t l = 0, top = 0, r = t->w, bo = t->h;
+    if (box) {
+        memcpy(&l, (const char *)box + 0, 4);
+        memcpy(&top, (const char *)box + 4, 4);
+        memcpy(&r, (const char *)box + 12, 4);
+        memcpy(&bo, (const char *)box + 16, 4);
+        if (r > t->w || bo > t->h || r < l || bo < top) {
+            say("UpdateSubresource: box %u,%u..%u,%u is outside a %ux%u texture", l, top, r, bo, t->w, t->h);
+            return 0x80070057u;
+        }
+    }
+    uint32_t w = r - l, h = bo - top;
+    if (!w || !h) return 0;
+    uint32_t bpp = d11v_vkfmt_bytes(t->vfmt);           /* 4 for the atlas, 2 for 565/4444, 1 for R8 */
+    if (!bpp) { say("UpdateSubresource: texture format %u has no bytes per texel here", t->fmt); return 0; }
+    if (!rowpitch) rowpitch = w * bpp;
+    VkDeviceSize nb = (VkDeviceSize)rowpitch * h;
+    VkDeviceMemory sm;
+    VkBuffer sb = d9v_buffer(nb, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, &sm);
+    if (!sb) return 0x8007000Eu;
+    void *map = 0;
+    if (vkMapMemory(g_vk.dev, sm, 0, nb, 0, &map) != VK_SUCCESS) { say("no staging map"); return 0x8007000Eu; }
+    memcpy(map, data, (size_t)nb);
+    vkUnmapMemory(g_vk.dev, sm);
+    VkCommandBuffer cb;
+    d9v_one_shot(&cb);
+    d9v_barrier(cb, t->img, VK_IMAGE_ASPECT_COLOR_BIT, t->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+    VkBufferImageCopy cp = {0};
+    cp.bufferRowLength = (rowpitch == w * bpp) ? 0 : rowpitch / bpp;
+    cp.imageSubresource = (VkImageSubresourceLayers){VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    cp.imageOffset = (VkOffset3D){(int32_t)l, (int32_t)top, 0};
+    cp.imageExtent = (VkExtent3D){w, h, 1};
+    vkCmdCopyBufferToImage(cb, sb, t->img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &cp);
+    d9v_barrier(cb, t->img, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,
+                VK_ACCESS_SHADER_READ_BIT);
+    t->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    d9v_submit(cb);
+    vkDestroyBuffer(g_vk.dev, sb, 0);
+    vkFreeMemory(g_vk.dev, sm, 0);
+    say("UpdateSubresource: %ux%u at %u,%u into a %ux%u texture, pitch %u", w, h, l, top, t->w, t->h, rowpitch);
+    return 0;
+}
+
 /* ---- Draw ---- */
-uint64_t d11v_draw(d11v_ctxobj *c, uint32_t count, uint32_t start) {
+/* One body for both draws: D3D's indexed draw differs from its plain one only in where the
+ * vertices come from and that the index buffer is staged beside them. */
+static uint64_t draw_body(d11v_ctxobj *c, uint32_t count, uint32_t start, uint32_t indexed, int32_t base) {
     d11v_dev *d = c->dev;
     if (!count) return 0;
     if (!c->vs || !c->ps || !c->il) {
-        if (d9v_trace()) say("Draw: no %s bound, dropped", !c->vs ? "vertex shader" : !c->ps ? "pixel shader"
-                                                                                            : "input layout");
+        if (d9v_trace()) say("%s: no %s bound, dropped", indexed ? "DrawIndexed" : "Draw",
+                             !c->vs ? "vertex shader" : !c->ps ? "pixel shader" : "input layout");
         return 0;
     }
-    if (!c->nvp) { say("Draw: no viewport was set, so nothing is rendered"); return 0; }
+    if (!c->nvp) { say("%s: no viewport was set, so nothing is rendered", indexed ? "DrawIndexed" : "Draw"); return 0; }
     VkPipeline p = pipe_get(c);
     if (!p) return 0;
     if (!c->nvb || !c->vb[0]) { say("Draw: no vertex buffer bound"); return 0; }
     d11v_buf *b = c->vb[0];
     uint32_t stride = c->vb_stride[0] ? c->vb_stride[0] : c->il->stride;
-    VkDeviceSize off = (VkDeviceSize)c->vb_off[0] + (VkDeviceSize)start * stride;
-    VkDeviceSize bytes = (VkDeviceSize)count * stride;
-    if (off + bytes > b->bytes) {
+    /* A plain draw starts at vertex `start`; an indexed draw starts at index `start` and leaves the
+     * vertex buffer at its own beginning, because its indices are the offsets. */
+    VkDeviceSize off = (VkDeviceSize)c->vb_off[0] + (indexed ? 0 : (VkDeviceSize)start * stride);
+    VkDeviceSize bytes = indexed ? b->bytes - off : (VkDeviceSize)count * stride;
+    if (!indexed && off + bytes > b->bytes) {
         say("Draw: %u vertices at %llu with stride %u need %llu bytes, the buffer holds %u",
             count, (unsigned long long)off, stride, (unsigned long long)(off + bytes), b->bytes);
         return 0;
+    }
+    VkBuffer ibs = 0; VkDeviceSize iboff = 0; VkIndexType itype = VK_INDEX_TYPE_UINT16;
+    uint32_t isz = 2;
+    if (indexed) {
+        if (!c->ib) { say("DrawIndexed: no index buffer bound, dropped"); return 0; }
+        isz = c->ib_fmt == 57 ? 2 : 4;                  /* R16_UINT, else R32_UINT */
+        itype = isz == 2 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32;
+        VkDeviceSize ioff = (VkDeviceSize)c->ib_off + (VkDeviceSize)start * isz;
+        VkDeviceSize ineed = (VkDeviceSize)count * isz;
+        if (ioff + ineed > c->ib->bytes) {
+            say("DrawIndexed: %u indices at %llu need %llu bytes, the buffer holds %u",
+                count, (unsigned long long)ioff, (unsigned long long)(ioff + ineed), c->ib->bytes);
+            return 0;
+        }
+        if (!stage(d, c->ib->data + ioff, ineed, &ibs, &iboff)) return 0;
     }
     VkBuffer sb = 0; VkDeviceSize soff = 0;
     if (!stage(d, b->data + off, bytes, &sb, &soff)) return 0;
@@ -530,9 +707,20 @@ uint64_t d11v_draw(d11v_ctxobj *c, uint32_t count, uint32_t start) {
     if (!d->scope) return 0;
     vkCmdBindPipeline(d->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
     vkCmdSetViewport(d->cmd, 0, c->nvp > 16 ? 16 : c->nvp, c->vp);
+    /* A scissor rect the program set wins over the whole target, which is what D3D does when the
+     * rasterizer state has ScissorEnable: ImGui clips every draw command to its own window. */
     VkRect2D sc = {{0, 0}, {d->scope_w, d->scope_h}};
+    if (c->nscissor) {
+        sc.offset.x = c->scissor[0][0]; sc.offset.y = c->scissor[0][1];
+        sc.extent.width = (uint32_t)c->scissor[0][2]; sc.extent.height = (uint32_t)c->scissor[0][3];
+        if (sc.offset.x < 0) { sc.extent.width += (uint32_t)sc.offset.x; sc.offset.x = 0; }
+        if (sc.offset.y < 0) { sc.extent.height += (uint32_t)sc.offset.y; sc.offset.y = 0; }
+        if (sc.extent.width > d->scope_w) sc.extent.width = d->scope_w;
+        if (sc.extent.height > d->scope_h) sc.extent.height = d->scope_h;
+    }
     vkCmdSetScissor(d->cmd, 0, 1, &sc);
     vkCmdBindVertexBuffers(d->cmd, 0, 1, &sb, &soff);
+    if (indexed) vkCmdBindIndexBuffer(d->cmd, ibs, iboff, itype);
     /* The set is built after the pass opens, so a texture that has to change layout gets its
      * barrier inside the pass; an image barrier is legal there as long as the image is not one of
      * the pass's own attachments, and a sampled texture never is. */
@@ -543,9 +731,24 @@ uint64_t d11v_draw(d11v_ctxobj *c, uint32_t count, uint32_t start) {
     VkDescriptorSet set = desc_for(c);
     if (!set) return 0;
     vkCmdBindDescriptorSets(d->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, d->lplain, 0, 1, &set, 0, 0);
-    vkCmdDraw(d->cmd, count, 1, 0, 0);
-    if (d9v_trace()) say("Draw: %u vertices from %u, staged at %llu", count, start, (unsigned long long)soff);
+    if (indexed) {
+        vkCmdDrawIndexed(d->cmd, count, 1, 0, base, 0);
+        if (d9v_trace())
+            say("DrawIndexed: %u indices from %u (%u-byte), base %d, scissor %d,%d %ux%u", count,
+                start, isz, base, sc.offset.x, sc.offset.y, sc.extent.width, sc.extent.height);
+    } else {
+        vkCmdDraw(d->cmd, count, 1, 0, 0);
+        if (d9v_trace()) say("Draw: %u vertices from %u, staged at %llu", count, start, (unsigned long long)soff);
+    }
     return 0;
+}
+
+uint64_t d11v_draw(d11v_ctxobj *c, uint32_t count, uint32_t start) {
+    return draw_body(c, count, start, 0, 0);
+}
+
+uint64_t d11v_draw_indexed(d11v_ctxobj *c, uint32_t count, uint32_t start, int32_t base) {
+    return draw_body(c, count, start, 1, base);
 }
 
 void d11v_pipe_free(d11v_dev *d) {

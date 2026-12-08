@@ -72,6 +72,23 @@ VkFormat d11v_vkfmt(uint32_t f) {
     }
 }
 
+/* Bytes per texel of a Vulkan image format this backend makes.  Used where a texture arrives as
+ * rows of bytes and the pitch is not given, which is every A8B8G8R8 font atlas. */
+uint32_t d11v_vkfmt_bytes(VkFormat f) {
+    switch (f) {
+    case VK_FORMAT_R8_UNORM: return 1;
+    case VK_FORMAT_R16_UINT: return 2;
+    case VK_FORMAT_R8G8B8A8_UNORM: case VK_FORMAT_R8G8B8A8_SRGB:
+    case VK_FORMAT_B8G8R8A8_UNORM: case VK_FORMAT_B8G8R8A8_SRGB:
+    case VK_FORMAT_B5G6R5_UNORM_PACK16: case VK_FORMAT_B4G4R4A4_UNORM_PACK16:
+    case VK_FORMAT_R16G16_UNORM: case VK_FORMAT_R32_SFLOAT:
+        return 4;
+    case VK_FORMAT_R32G32_SFLOAT: return 8;
+    case VK_FORMAT_R32G32B32A32_SFLOAT: return 16;
+    default: return 0;
+    }
+}
+
 static VkImageAspectFlags aspect_of(VkFormat f) {
     return (f == VK_FORMAT_D24_UNORM_S8_UINT || f == VK_FORMAT_D32_SFLOAT) ? VK_IMAGE_ASPECT_DEPTH_BIT
                                                                           : VK_IMAGE_ASPECT_COLOR_BIT;
@@ -172,11 +189,32 @@ static const char *const *names_of(uint32_t kind) {
     case K_D11_DXGIDEV: return dgd;
     case K_D11_DXGIAD: return dad;
     case K_D11_DXGIFACT: return dfc;
+    case K_D11_RS: {
+        static const char *const rs[] = {"ID3D11RasterizerState", "ID3D11DeviceChild", "IUnknown", 0};
+        return rs;
+    }
+    case K_D11_BS: {
+        static const char *const bs[] = {"ID3D11BlendState", "ID3D11DeviceChild", "IUnknown", 0};
+        return bs;
+    }
+    case K_D11_DSS: {
+        static const char *const ds[] = {"ID3D11DepthStencilState", "ID3D11DeviceChild", "IUnknown", 0};
+        return ds;
+    }
     default: return 0;
     }
 }
 
 static const uint8_t *iid_bytes(const void *iid) { return (const uint8_t *)iid; }
+
+/* The generated vtable for one of the three pipeline-state objects.  A state is created in
+ * d11v_pipe.c, where its descriptor is read, but the tables live here with the rest of the
+ * generated ones, so the pipeline file gets them through this instead of a second copy. */
+void *const *d11v_state_vt(uint32_t kind) {
+    return kind == K_D11_RS ? d11v_vt_ID3D11RasterizerState
+         : kind == K_D11_BS ? d11v_vt_ID3D11BlendState
+                            : d11v_vt_ID3D11DepthStencilState;
+}
 
 /* The name a program's IID stands for, or 0 if it is not one this build knows. */
 static const char *iid_name(const void *iid) {
@@ -736,6 +774,15 @@ uint64_t d11v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
         case D11V_M_ID3D11Device_CreateBuffer:
             return (uint64_t)(uintptr_t)d11v_buf_new((d11v_dev *)o, (const void *)(uintptr_t)a[1],
                                                      (const void *)(uintptr_t)a[2], (void **)(uintptr_t)a[3]);
+        case D11V_M_ID3D11Device_CreateRasterizerState:
+            return d11v_state_new((d11v_dev *)o, K_D11_RS, (const void *)(uintptr_t)a[1],
+                                  (void **)(uintptr_t)a[2]);
+        case D11V_M_ID3D11Device_CreateBlendState:
+            return d11v_state_new((d11v_dev *)o, K_D11_BS, (const void *)(uintptr_t)a[1],
+                                  (void **)(uintptr_t)a[2]);
+        case D11V_M_ID3D11Device_CreateDepthStencilState:
+            return d11v_state_new((d11v_dev *)o, K_D11_DSS, (const void *)(uintptr_t)a[1],
+                                  (void **)(uintptr_t)a[2]);
         case D11V_M_ID3D11Device_CreateShaderResourceView:
             return (uint64_t)(uintptr_t)d11v_srv_new((d11v_dev *)o, (void *)(uintptr_t)a[1],
                                                      (const void *)(uintptr_t)a[2], (void **)(uintptr_t)a[3]);
@@ -850,6 +897,10 @@ uint64_t d11v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
             const void *box = (const void *)(uintptr_t)a[3];
             const void *src = (const void *)(uintptr_t)a[4];
             if (!dst || !src) return 0;
+            if (dst->kind == K_D11_TEX) {
+                d11v_tex *t = (d11v_tex *)dst;
+                return d11v_tex_update(c, t, sub, box, src, (uint32_t)a[6]);
+            }
             if (dst->kind != K_D11_BUF) {
                 say("UpdateSubresource: only a buffer is backed, not this resource kind %u", dst->kind);
                 return 0;
@@ -888,6 +939,39 @@ uint64_t d11v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
         }
         case D11V_M_ID3D11DeviceContext_Draw:
             return d11v_draw(c, (uint32_t)a[1], (uint32_t)a[2]);
+        case D11V_M_ID3D11DeviceContext_DrawIndexed:
+            return d11v_draw_indexed(c, (uint32_t)a[1], (uint32_t)a[2], (int32_t)a[3]);
+        case D11V_M_ID3D11DeviceContext_IASetIndexBuffer: {
+            d11v_buf *ib = (d11v_buf *)(uintptr_t)a[1];
+            if (ib && ib->hdr.kind != K_D11_BUF) { say("IASetIndexBuffer: not a buffer"); return E_INVALIDARG; }
+            c->ib = ib; c->ib_fmt = (uint32_t)a[2]; c->ib_off = (uint32_t)a[3];
+            if (d9v_trace()) say("IASetIndexBuffer: %s, format %u, offset %u", ib ? "a buffer" : "none",
+                                 c->ib_fmt, c->ib_off);
+            return 0;
+        }
+        case D11V_M_ID3D11DeviceContext_RSSetState:
+            c->rs = (d11v_state *)(uintptr_t)a[1];
+            if (d9v_trace()) say("RSSetState: %s", c->rs ? "a rasterizer state" : "none");
+            return 0;
+        case D11V_M_ID3D11DeviceContext_RSSetScissorRects: {
+            uint32_t n = (uint32_t)a[1];
+            const int32_t *pr = (const int32_t *)(uintptr_t)a[2];
+            if (n > 16) n = 16;
+            for (uint32_t i = 0; i < n && pr; i++)
+                for (int k = 0; k < 4; k++) c->scissor[i][k] = pr[i * 4 + k];
+            c->nscissor = pr ? n : 0;
+            if (d9v_trace() && n && pr) say("RSSetScissorRects: %d,%d %dx%d", pr[0], pr[1], pr[2], pr[3]);
+            return 0;
+        }
+        case D11V_M_ID3D11DeviceContext_OMSetBlendState:
+            /* BlendFactor and SampleMask are not pipeline state here: the factors the state object
+             * carries are, and the example's state uses constants only. */
+            c->bs = (d11v_state *)(uintptr_t)a[1];
+            if (d9v_trace()) say("OMSetBlendState: %s", c->bs ? "a blend state" : "none");
+            return 0;
+        case D11V_M_ID3D11DeviceContext_OMSetDepthStencilState:
+            c->dss = (d11v_state *)(uintptr_t)a[1];
+            return 0;
         case D11V_M_ID3D11DeviceContext_Map: {
             d11v_buf *b = (d11v_buf *)(uintptr_t)a[1];
             void *p = (void *)(uintptr_t)a[5];

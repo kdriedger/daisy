@@ -116,3 +116,19 @@ IDXGIFactory	HRESULT	QueryInterface	IDXGIFactory *This, const void *riid, void *
 IDXGIFactory	ULONG	AddRef	IDXGIFactory *This
 IDXGIFactory	ULONG	Release	IDXGIFactory *This
 IDXGIFactory	HRESULT	GetParent	IDXGIFactory *This, const void *riid, void **ppParent
+
+# ---- the three pipeline state objects ----------------------------------------------------------
+# CreateBlendState, CreateDepthStencilState and CreateRasterizerState hand back an interface the
+# context then binds; each is an ID3D11DeviceChild, so it answers the object methods and GetDesc.
+ID3D11BlendState	HRESULT	QueryInterface	ID3D11BlendState *This, const void *riid, void **ppvObject
+ID3D11BlendState	ULONG	AddRef	ID3D11BlendState *This
+ID3D11BlendState	ULONG	Release	ID3D11BlendState *This
+ID3D11BlendState	void	GetDesc	ID3D11BlendState *This, D3D11_BLEND_DESC *pDesc
+ID3D11DepthStencilState	HRESULT	QueryInterface	ID3D11DepthStencilState *This, const void *riid, void **ppvObject
+ID3D11DepthStencilState	ULONG	AddRef	ID3D11DepthStencilState *This
+ID3D11DepthStencilState	ULONG	Release	ID3D11DepthStencilState *This
+ID3D11DepthStencilState	void	GetDesc	ID3D11DepthStencilState *This, D3D11_DEPTH_STENCIL_DESC *pDesc
+ID3D11RasterizerState	HRESULT	QueryInterface	ID3D11RasterizerState *This, const void *riid, void **ppvObject
+ID3D11RasterizerState	ULONG	AddRef	ID3D11RasterizerState *This
+ID3D11RasterizerState	ULONG	Release	ID3D11RasterizerState *This
+ID3D11RasterizerState	void	GetDesc	ID3D11RasterizerState *This, D3D11_RASTERIZER_DESC *pDesc

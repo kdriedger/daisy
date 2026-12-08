@@ -27,7 +27,7 @@
  * object it was handed. */
 enum { K_D11_DEV = 100, K_D11_CTX, K_D11_TEX, K_D11_RTV, K_D11_DSV, K_D11_SWAP, K_D11_BUF,
        K_D11_VS, K_D11_PS, K_D11_IL, K_D11_SRV, K_D11_SAMP,
-       K_D11_DXGIDEV, K_D11_DXGIAD, K_D11_DXGIFACT };
+       K_D11_DXGIDEV, K_D11_DXGIAD, K_D11_DXGIFACT, K_D11_RS, K_D11_BS, K_D11_DSS };
 
 typedef struct d11v_tex d11v_tex;
 typedef struct d11v_view d11v_view;
@@ -115,6 +115,15 @@ typedef struct d11v_samp {
     VkSampler s;
 } d11v_samp;
 
+/* The three state objects a renderer creates once and binds per draw.  They are held as the
+ * numbers a pipeline needs rather than as a copy of the program's descriptor: the descriptor is
+ * read at creation time, in the SDK's layout, and never again. */
+typedef struct d11v_state {
+    d9v_obj hdr;
+    d11v_dev *dev;
+    uint32_t a[8];                /* the fields each kind cares about, in its own order */
+} d11v_state;
+
 struct d11v_dev {
     d9v_obj hdr;
     uint32_t fl;                  /* the feature level we tell the program it has */
@@ -145,8 +154,11 @@ struct d11v_ctxobj {
     d11v_shader *vs, *ps;
     d11v_il *il;
     d11v_buf *vb[16]; uint32_t vb_off[16], vb_stride[16], nvb;
+    d11v_buf *ib; uint32_t ib_fmt, ib_off;                /* the index buffer, when one is bound */
     uint32_t topo;                                        /* D3D11_PRIMITIVE_TOPOLOGY, 0 until set */
     VkViewport vp[16]; uint32_t nvp;
+    int32_t scissor[16][4]; uint32_t nscissor;            /* RSSetScissorRects: x, y, w, h */
+    d11v_state *rs, *bs, *dss;                            /* rasterizer, blend, depth-stencil */
     /* constant buffers by slot, per stage, because D3D keeps the two slot spaces apart; and the
      * shader resources and samplers a pixel shader reads */
     d11v_buf *vcb[4], *pcb[4];
@@ -185,6 +197,7 @@ uint64_t d11v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
 void    *d11v_obj_new(size_t n, uint32_t kind, void *const *vt);
 void    *d11v_obj_of(size_t n, uint32_t kind);
 VkFormat d11v_vkfmt(uint32_t f);
+uint32_t d11v_vkfmt_bytes(VkFormat f);
 
 /* d11v_pipe.c: the pipeline, and the objects a program builds one out of. */
 uint64_t d11v_shader_new(d11v_dev *d, int ps, const void *code, uint64_t len, void **out);
@@ -195,6 +208,11 @@ uint64_t d11v_buf_new(d11v_dev *d, const void *desc, const void *init, void **ou
 void     d11v_buf_map(d11v_buf *b, void **pout);
 void     d11v_buf_unmap(d11v_buf *b);
 uint64_t d11v_draw(d11v_ctxobj *c, uint32_t count, uint32_t start);
+uint64_t d11v_draw_indexed(d11v_ctxobj *c, uint32_t count, uint32_t start, int32_t base);
+uint64_t d11v_state_new(d11v_dev *d, uint32_t kind, const void *desc, void **out);
+void    *const *d11v_state_vt(uint32_t kind);   /* d11v_api.c: the generated vtable for a state */
+uint64_t d11v_tex_update(d11v_ctxobj *c, d11v_tex *t, uint32_t sub, const void *box,
+                         const void *data, uint32_t rowpitch);
 void     d11v_pipe_free(d11v_dev *d);
 void     d11v_frame_reset(d11v_dev *d);         /* ends the frame's claim on the staging memory */
 void     d11v_scope_open(d11v_dev *d);          /* d11v_api.c: begin the render pass, if a target is bound */

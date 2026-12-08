@@ -39,6 +39,12 @@ typedef struct IDXGIAdapter IDXGIAdapter;
 typedef struct IDXGIAdapterVtbl IDXGIAdapterVtbl;
 typedef struct IDXGIFactory IDXGIFactory;
 typedef struct IDXGIFactoryVtbl IDXGIFactoryVtbl;
+typedef struct ID3D11BlendState ID3D11BlendState;
+typedef struct ID3D11BlendStateVtbl ID3D11BlendStateVtbl;
+typedef struct ID3D11DepthStencilState ID3D11DepthStencilState;
+typedef struct ID3D11DepthStencilStateVtbl ID3D11DepthStencilStateVtbl;
+typedef struct ID3D11RasterizerState ID3D11RasterizerState;
+typedef struct ID3D11RasterizerStateVtbl ID3D11RasterizerStateVtbl;
 
 struct ID3D11DeviceVtbl {
     HRESULT (STDMETHODCALLTYPE *QueryInterface)(ID3D11Device * This, const void * riid, void ** ppvObject);   /* 0 */
@@ -399,6 +405,42 @@ struct IDXGIFactoryVtbl {
 };
 struct IDXGIFactory { const IDXGIFactoryVtbl *lpVtbl; };
 
+struct ID3D11BlendStateVtbl {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(ID3D11BlendState * This, const void * riid, void ** ppvObject);   /* 0 */
+    ULONG (STDMETHODCALLTYPE *AddRef)(ID3D11BlendState * This);   /* 1 */
+    ULONG (STDMETHODCALLTYPE *Release)(ID3D11BlendState * This);   /* 2 */
+    void *GetDevice;   /* 3, unused by a fixture */
+    void *GetPrivateData;   /* 4, unused by a fixture */
+    void *SetPrivateData;   /* 5, unused by a fixture */
+    void *SetPrivateDataInterface;   /* 6, unused by a fixture */
+    void (STDMETHODCALLTYPE *GetDesc)(ID3D11BlendState * This, D3D11_BLEND_DESC * pDesc);   /* 7 */
+};
+struct ID3D11BlendState { const ID3D11BlendStateVtbl *lpVtbl; };
+
+struct ID3D11DepthStencilStateVtbl {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(ID3D11DepthStencilState * This, const void * riid, void ** ppvObject);   /* 0 */
+    ULONG (STDMETHODCALLTYPE *AddRef)(ID3D11DepthStencilState * This);   /* 1 */
+    ULONG (STDMETHODCALLTYPE *Release)(ID3D11DepthStencilState * This);   /* 2 */
+    void *GetDevice;   /* 3, unused by a fixture */
+    void *GetPrivateData;   /* 4, unused by a fixture */
+    void *SetPrivateData;   /* 5, unused by a fixture */
+    void *SetPrivateDataInterface;   /* 6, unused by a fixture */
+    void (STDMETHODCALLTYPE *GetDesc)(ID3D11DepthStencilState * This, D3D11_DEPTH_STENCIL_DESC * pDesc);   /* 7 */
+};
+struct ID3D11DepthStencilState { const ID3D11DepthStencilStateVtbl *lpVtbl; };
+
+struct ID3D11RasterizerStateVtbl {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(ID3D11RasterizerState * This, const void * riid, void ** ppvObject);   /* 0 */
+    ULONG (STDMETHODCALLTYPE *AddRef)(ID3D11RasterizerState * This);   /* 1 */
+    ULONG (STDMETHODCALLTYPE *Release)(ID3D11RasterizerState * This);   /* 2 */
+    void *GetDevice;   /* 3, unused by a fixture */
+    void *GetPrivateData;   /* 4, unused by a fixture */
+    void *SetPrivateData;   /* 5, unused by a fixture */
+    void *SetPrivateDataInterface;   /* 6, unused by a fixture */
+    void (STDMETHODCALLTYPE *GetDesc)(ID3D11RasterizerState * This, D3D11_RASTERIZER_DESC * pDesc);   /* 7 */
+};
+struct ID3D11RasterizerState { const ID3D11RasterizerStateVtbl *lpVtbl; };
+
 /* The sixteen bytes a program passes to QueryInterface, as the Windows headers define
  * them. The runtime carries the same table (w64/linux/d11v_vtbl.inc), so a program's own
  * copy and the answer it gets agree by construction. */
@@ -418,3 +460,6 @@ static const GUID IID_ID3D11SamplerState = {0xda6fea51, 0x564c, 0x4487, {0x98, 0
 static const GUID IID_IDXGIDevice = {0x54ec77fa, 0x1377, 0x44e6, {0x8c, 0x32, 0x88, 0xfd, 0x5f, 0x44, 0xc8, 0x4c}};
 static const GUID IID_IDXGIAdapter = {0x2411e7e1, 0x12ac, 0x4ccf, {0xbd, 0x14, 0x97, 0x98, 0xe8, 0x53, 0x4d, 0xc0}};
 static const GUID IID_IDXGIFactory = {0x7b7166ec, 0x21c7, 0x44ae, {0xb2, 0x1a, 0xc9, 0xae, 0x32, 0x1a, 0xe3, 0x69}};
+static const GUID IID_ID3D11BlendState = {0x75b68faa, 0x347d, 0x4159, {0x8f, 0x45, 0xa0, 0x64, 0x0f, 0x01, 0xcd, 0x9a}};
+static const GUID IID_ID3D11DepthStencilState = {0x03823efb, 0x8d8f, 0x4e1c, {0x9a, 0xa2, 0xf6, 0x4b, 0xb2, 0xcb, 0xfd, 0xf1}};
+static const GUID IID_ID3D11RasterizerState = {0x9bb4ab81, 0xab1a, 0x4d8f, {0xb5, 0x06, 0xfc, 0x04, 0x20, 0x0b, 0x6e, 0xe7}};
