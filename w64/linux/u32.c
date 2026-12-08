@@ -10,6 +10,8 @@
 #include <ctype.h>
 #include <time.h>
 
+int w64_wide(const uint16_t *, char *, int);   /* ShellExecuteW's two strings, spelled for a trace */
+void *w64_native_fn(const char *, const char *);   /* GlobalAlloc/Lock/Free, as mac/menu.h reaches them */
 typedef int64_t (WINAPI64 *wndproc)(void *, uint32_t, uint64_t, int64_t);
 
 typedef struct { void *h; uint32_t m, pad; uint64_t w; int64_t l; uint32_t t; int32_t x, y; } msg64;   /* Windows MSG, 48 bytes */
@@ -630,3 +632,186 @@ U(RegisterWindowMessageW, uint32_t, const uint16_t *s) { static uint32_t n = 0xc
 U(SetForegroundWindowAsync, int, void *h) { return 1; }
 U(AllowSetForegroundWindow, int, uint32_t p) { return 1; }
 U(SetTimer2, uint64_t, void *h, uint64_t id, uint32_t ms, void *cb) { return lg_set_timer(h, id, ms, cb); }
+
+/* ---- the clipboard, and the three imports a DX11 back end asks by name -------------------------
+ * Windows hands text across as an HGLOBAL and a format number; SDL3 hands it across as UTF-8 and
+ * has no handle at all.  The table below is the join.  SetClipboardData stores the handle the
+ * program passed and publishes CF_UNICODETEXT/CF_TEXT to SDL, GetClipboardData answers from the
+ * table and synthesises a handle from SDL when the text came from somewhere else, and
+ * EmptyClipboard drops what this process put there.  CF_TEXT is answered with UTF-8 bytes: on this
+ * platform there is no ANSI code page, and a caller that treats text as bytes gets what SDL holds.
+ *
+ * Nothing here posts WM_CLIPBOARDUPDATE to a registered listener: no program on this ladder reads
+ * the clipboard except in answer to a keystroke it was given, and a message nobody listens for is
+ * a queue entry that would have to be invented.
+ */
+#define CB_MAX 32
+static struct { uint32_t f; void *h; int own; } g_cb[CB_MAX];
+static int g_ncb;                       /* live formats, in the order they were set */
+static uint32_t g_cbseq = 1;            /* GetClipboardSequenceNumber: moves on every change we make */
+static void *cb_alloc(uint64_t n) {
+    WINAPI64 void *(*f)(uint32_t, uint64_t) = w64_native_fn("KERNEL32.dll", "GlobalAlloc");
+    return f ? f(0x42, n) : calloc(1, n);           /* 0x42 is GPTR: movable-or-not, zeroed */
+}
+static void cb_free(void *h) {
+    WINAPI64 void *(*f)(void *) = w64_native_fn("KERNEL32.dll", "GlobalFree");
+    if (h && f) f(h);
+}
+static void *cb_lock(void *h) {
+    WINAPI64 void *(*f)(void *) = w64_native_fn("KERNEL32.dll", "GlobalLock");
+    return f ? f(h) : h;
+}
+/* UTF-16 in, UTF-8 out.  A lone surrogate is passed through as three bytes rather than dropped:
+ * the bytes a program receives are then a decoded copy of what it stored, defect for defect. */
+static char *cb_utf8(const uint16_t *s, int n) {
+    char *o = malloc((uint64_t)3 * n + 1);
+    if (!o) return 0;
+    int k = 0;
+    for (int i = 0; i < n; i++) {
+        uint32_t c = s[i];
+        if (c >= 0xd800 && c < 0xdc00 && i + 1 < n && s[i + 1] >= 0xdc00 && s[i + 1] < 0xe000)
+            c = 0x10000 + ((c - 0xd800) << 10) + (s[++i] - 0xdc00);
+        if (c < 0x80) o[k++] = (char)c;
+        else if (c < 0x800) { o[k++] = (char)(0xc0 | (c >> 6)); o[k++] = (char)(0x80 | (c & 0x3f)); }
+        else if (c < 0x10000) { o[k++] = (char)(0xe0 | (c >> 12)); o[k++] = (char)(0x80 | ((c >> 6) & 0x3f)); o[k++] = (char)(0x80 | (c & 0x3f)); }
+        else { o[k++] = (char)(0xf0 | (c >> 18)); o[k++] = (char)(0x80 | ((c >> 12) & 0x3f));
+               o[k++] = (char)(0x80 | ((c >> 6) & 0x3f)); o[k++] = (char)(0x80 | (c & 0x3f)); }
+    }
+    o[k] = 0;
+    return o;
+}
+/* and back.  A truncated sequence at the end of the string stops the copy instead of reading past
+ * it, and a stray continuation byte is skipped: the answer is shorter, never wrong. */
+static uint16_t *cb_utf16(const char *s, int *out) {
+    int64_t n = (int64_t)strlen(s);
+    uint16_t *o = malloc(2 * (4 * n + 1));
+    if (!o) return 0;
+    int k = 0;
+    for (int64_t i = 0; i < n;) {
+        uint8_t b = (uint8_t)s[i];
+        uint32_t c; int m;
+        if (b < 0x80) { c = b; m = 0; }
+        else if ((b & 0xe0) == 0xc0) { c = b & 0x1fu; m = 1; }
+        else if ((b & 0xf0) == 0xe0) { c = b & 0x0fu; m = 2; }
+        else if ((b & 0xf8) == 0xf0) { c = b & 0x07u; m = 3; }
+        else { i++; continue; }
+        if (i + m >= n) break;
+        for (int j = 1; j <= m; j++) c = (c << 6) | ((uint8_t)s[i + j] & 0x3fu);
+        i += m + 1;
+        if (c >= 0x10000) {
+            c -= 0x10000;
+            o[k++] = (uint16_t)(0xd800 + (c >> 10));
+            o[k++] = (uint16_t)(0xdc00 + (c & 0x3ff));
+        } else o[k++] = (uint16_t)c;
+    }
+    o[k] = 0;
+    if (out) *out = k;
+    return o;
+}
+static void cb_publish(uint32_t f, void *h) {
+    if (f != 13 && f != 1) return;
+    if (!SDL_WasInit(SDL_INIT_VIDEO)) SDL_InitSubSystem(SDL_INIT_VIDEO);   /* SDL only owns a clipboard once video is up */
+    const void *p = cb_lock(h);
+    if (!p) return;
+    if (f == 1) { SDL_SetClipboardText((const char *)p); return; }
+    char *u = cb_utf8((const uint16_t *)p, u16_len((const uint16_t *)p));
+    if (u) { SDL_SetClipboardText(u); free(u); }
+}
+U(OpenClipboard, int, void *w) { (void)w; return 1; }   /* one client, so the lock is a formality */
+U(CloseClipboard, int, void) { return 1; }
+U(EmptyClipboard, int, void) {
+    for (int i = 0; i < g_ncb; i++) if (g_cb[i].own) cb_free(g_cb[i].h);
+    g_ncb = 0;
+    g_cbseq++;
+    if (!SDL_WasInit(SDL_INIT_VIDEO)) SDL_InitSubSystem(SDL_INIT_VIDEO);
+    SDL_SetClipboardText("");
+    return 1;
+}
+U(SetClipboardData, void *, uint32_t f, void *h) {
+    if (!h) { return 0; }                               /* NULL is a query for "what is there", not a set */
+    if (lg_trace()) fprintf(stderr, "u32: SetClipboardData format %u\n", f);
+    for (int i = 0; i < g_ncb; i++) if (g_cb[i].f == f) {
+        if (g_cb[i].own) cb_free(g_cb[i].h);
+        g_cb[i].h = h;
+        g_cb[i].own = 0;
+        g_cbseq++;
+        cb_publish(f, h);
+        return h;
+    }
+    if (g_ncb == CB_MAX) return 0;
+    g_cb[g_ncb].f = f;
+    g_cb[g_ncb].h = h;
+    g_cb[g_ncb].own = 0;
+    g_ncb++;
+    g_cbseq++;
+    cb_publish(f, h);
+    return h;
+}
+U(GetClipboardData, void *, uint32_t f) {
+    for (int i = 0; i < g_ncb; i++) if (g_cb[i].f == f) return g_cb[i].h;
+    if (f != 13 && f != 1) return 0;
+    char *u = SDL_GetClipboardText();                   /* NULL when no video driver has a clipboard */
+    if (!u || !*u) { SDL_free(u); return 0; }
+    int n = 0;
+    uint16_t *t = cb_utf16(u, &n);
+    void *h = 0;
+    if (f == 13) {
+        h = cb_alloc(2 * (uint64_t)n + 2);
+        if (h && t) memcpy(cb_lock(h), t, 2 * (uint64_t)n + 2);
+    } else {
+        h = cb_alloc((uint64_t)n + 1);
+        if (h) memcpy(cb_lock(h), u, (uint64_t)n + 1);
+    }
+    free(t);
+    SDL_free(u);
+    if (!h) return 0;
+    /* the handle is cached with own=1 so a program that pastes in a loop does not grow the heap;
+     * the next Get of the same format frees it and answers from wherever the clipboard is then. */
+    int slot = -1;
+    for (int i = 0; i < g_ncb; i++) if (g_cb[i].f == f) slot = i;
+    if (slot < 0 && g_ncb < CB_MAX) slot = g_ncb++;
+    if (slot < 0) return h;
+    if (g_cb[slot].own) cb_free(g_cb[slot].h);
+    g_cb[slot].f = f;
+    g_cb[slot].h = h;
+    g_cb[slot].own = 1;
+    return h;
+}
+U(IsClipboardFormatAvailable, int, uint32_t f) {
+    for (int i = 0; i < g_ncb; i++) if (g_cb[i].f == f) return 1;
+    if (f != 13 && f != 1) return 0;
+    char *u = SDL_GetClipboardText();
+    int yes = u && *u;
+    SDL_free(u);
+    return yes;
+}
+U(GetClipboardSequenceNumber, uint32_t, void) { return g_cbseq; }
+
+/* IsWindowUnicode: every class this layer registers takes a WNDPROC and every message is queued as
+ * the W form, so the answer is 1 for a live window and 0 for a handle that is not one - which is
+ * what the SDK's "the window is Unicode" test has to mean for the program that asks. */
+U(IsWindowUnicode, int, void *w) { return lg_win(w) != 0; }
+
+/* GetKeyboardLayout: the thread's HKL, and the low word of one is a language id. 0x0409 is en-US
+ * and the high word is a device handle no keyboard here has, so the answer is the same constant
+ * the Mac layer gives and the same one GetKeyboardLayoutNameW spells "00000409". */
+U(GetKeyboardLayout, void *, uint32_t t) {
+    (void)t;
+    if (lg_trace()) fprintf(stderr, "u32: GetKeyboardLayout -> 0x04090409\n");
+    return (void *)0x04090409;
+}
+
+/* ShellExecuteW is shell32, not user32: a program that asks the shell to open a URL or a file gets
+ * E_FAIL, sign-extended so that the INT_PTR a caller compares against 32 is negative and the call
+ * reads as the failure it is.  A small error code would be "success, HINSTANCE 2" to half the
+ * programs that check, and a silent one is how a missing shell became a crash elsewhere. */
+W64(shell32, ShellExecuteW, int64_t, void *w, const uint16_t *op, const uint16_t *file,
+    const uint16_t *params, const uint16_t *dir, int32_t show) {
+    char f[512] = "", o[64] = "";
+    if (op) w64_wide(op, o, sizeof o);
+    if (file) w64_wide(file, f, sizeof f);
+    if (lg_trace()) fprintf(stderr, "u32: ShellExecuteW %s \"%s\" -> E_FAIL (no shell on this host)\n",
+                            o[0] ? o : "open", f);
+    (void)w; (void)params; (void)dir; (void)show;
+    return (int64_t)(int32_t)0x80004005;                /* E_FAIL, as an INT_PTR: <= 32, so a failure */
+}
