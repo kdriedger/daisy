@@ -1,0 +1,7 @@
+// imgui-nice.rc: the resource script that gives imgui-dx9-nice.exe its manifest.
+// Only the nice-font build gets one - imgui_build.sh's imgui-dx9.exe stays exactly the bytes a
+// third-party toolchain makes from upstream sources, because that is what rung g1 proves.
+//
+// ID 1, type 24 is CREATEPROCESS_MANIFEST_RESOURCE_ID, RT_MANIFEST: the pair w64/linux/plat.c's
+// lp_dpi_manifest() walks for (type 24, name 1, first language).
+1 24 "imgui-nice.manifest"

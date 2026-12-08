@@ -72,6 +72,31 @@ static int snap_keep(void) {
  * fractional 1.5 session reports 1.501, and 1915 px, not 1914). */
 static int g_dpi_aware;
 
+/* DAISY_DPI=<scale>: the scale of a session that cannot report one.
+ *
+ * SDL's offscreen driver has no output and no compositor, so SDL_GetWindowSizeInPixels equals
+ * SDL_GetWindowSize and the ratio below measures 1.000 - an honest answer about a session with no
+ * glass. A capture that wants to stand in for the 1.5x screen Kevin actually runs wants the other
+ * half of the story: a DPI-aware program told it is on a 144 dpi display. DAISY_DPI=1.5 supplies
+ * exactly that number and nothing else - every DPI query (GetDpiForMonitor, GetDpiForWindow,
+ * GetDpiForSystem, and the desktop size GetMonitorInfo reports) answers 1.5x96, while geometry
+ * keeps using the measured ratio. Since there is no compositor to divide a pixel request by, the
+ * window is created at the size the program asked for and the frame is 1:1: a 24 px glyph drawn
+ * at 24 px, which is the crisp text an upscaled 16 px glyph is not.
+ *
+ * Never set it on a real session - there the scale is measured from the drawable, and a declared
+ * number would only disagree with the pixels. */
+static float g_dpi_sim = -1.0f;
+static float dpi_sim(void) {
+    if (g_dpi_sim < 0.0f) {
+        const char *s = getenv("DAISY_DPI");
+        g_dpi_sim = s && *s ? strtof(s, 0) : 0.0f;
+        if (!(g_dpi_sim >= 1.0f)) g_dpi_sim = 0.0f;
+        else if (g_dpi_sim > 8.0f) g_dpi_sim = 8.0f;
+    }
+    return g_dpi_sim;
+}
+
 static float win_density(lgwin *w) {
     if (!w || !w->sw) return 1.0f;
     int lw = 0, lh = 0, pw = 0, ph = 0;
@@ -79,6 +104,8 @@ static float win_density(lgwin *w) {
     float d = (float)pw / (float)lw;
     return d > 0.0f ? d : 1.0f;
 }
+/* the scale the program is told it is on: declared by DAISY_DPI, or measured */
+static float dpi_scale(lgwin *w) { float s = dpi_sim(); return s > 0.0f ? s : win_density(w); }
 
 void lp_dpi_set(int level) {
     if (level < 0) level = 0;
@@ -92,14 +119,26 @@ int lp_dpi_aware(void) { return g_dpi_aware; }
  * is not: 1.501 * 96 is 144.1 and the program is 144. */
 int lp_dpi_of(lgwin *w) {
     if (!g_dpi_aware) return 96;
-    float d = win_density(w);
+    float d = dpi_scale(w);
     int v = (int)(96.0f * d + 0.5f);
     return v > 0 ? v : 96;
 }
 int lp_dpi(void) {
     if (!g_dpi_aware) return 96;
     for (lgwin *w = g_tops; w; w = w->next) if (!w->client && !w->dead && w->sw) return lp_dpi_of(w);
-    return 96;
+    /* No window yet - which is when a program asks GetDpiForMonitor to decide how big to make the
+     * window it is about to create, i.e. the one question where 96 is most wrong on a 1.5x screen.
+     * Answer with the display's own scale: declared by DAISY_DPI, else what SDL knows. */
+    float d = dpi_sim();
+    if (!(d > 0.0f)) {
+        /* SDL is only opened on first window, and this question is asked before that: open just
+         * the video subsystem so the display's scale is answerable, as a desktop always has one. */
+        if (!SDL_WasInit(SDL_INIT_VIDEO)) SDL_InitSubSystem(SDL_INIT_VIDEO);
+        d = SDL_GetDisplayContentScale(0);
+    }
+    if (!(d > 0.0f)) d = 1.0f;
+    int v = (int)(96.0f * d + 0.5f);
+    return v > 0 ? v : 96;
 }
 
 /* The primary display in the same ruler: SDL measures displays in logical units, so a DPI-aware
@@ -110,7 +149,8 @@ void lp_desktop(int *ow, int *oh) {
     SDL_Rect r;
     if (lp_init() && SDL_GetDisplayBounds(0, &r)) { dw = r.w; dh = r.h; }
     if (g_dpi_aware) {
-        float d = SDL_GetDisplayContentScale(0);
+        float d = dpi_sim();
+        if (!(d > 0.0f)) d = SDL_GetDisplayContentScale(0);
         if (d > 0.0f) { dw = (int)(dw * d + 0.5f); dh = (int)(dh * d + 0.5f); }
     }
     if (dw < 1 || dh < 1) { dw = 1024; dh = 768; }
@@ -134,12 +174,36 @@ static const uint8_t *pe_res_entry(const uint8_t *b, uint32_t off, uint32_t id) 
     return 0;
 }
 static int manifest_lower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
-static int manifest_has(const char *t, const char *needle) {
+static int manifest_ncmp(const char *a, const char *b, size_t n) {
+    for (size_t i = 0; i < n; i++) if (manifest_lower(a[i]) != manifest_lower(b[i])) return 1;
+    return 0;
+}
+/* A manifest's tags are never bare. Every spelling of this declaration carries an xmlns - the file
+ * says <dpiAwareness xmlns="...2016/WindowsSettings">PerMonitorV2</dpiAwareness> - so a search for
+ * "<dpiAwareness>permonitorv2" finds nothing in a manifest that is in fact perfectly correct, and
+ * the process stays unaware of a declaration it made loudly. Match the tag by name, allow whatever
+ * attributes it carries, then compare its text. */
+static const char *manifest_tag(const char *t, const char *tag) {
+    size_t n = strlen(tag);
     for (const char *p = t; *p; p++) {
-        const char *a = p, *b = needle;
-        while (*a && *b && manifest_lower(*a) == manifest_lower(*b)) { a++; b++; }
-        if (!*b) return 1;
+        if (*p != '<') continue;
+        if (manifest_ncmp(p + 1, tag, n)) continue;
+        char c = p[1 + n];
+        if (c != '>' && c != '/' && c != ' ' && c != '\t' && c != '\r' && c != '\n') continue;
+        const char *v = strchr(p, '>');
+        if (!v || v[-1] == '/') return 0;                       /* not a tag, or <tag/> with no value */
+        return v + 1;
     }
+    return 0;
+}
+/* does <tag ...>value</tag> exist and does its value contain needle? */
+static int manifest_has(const char *t, const char *tag, const char *needle) {
+    const char *v = manifest_tag(t, tag);
+    if (!v) return 0;
+    const char *e = v;
+    while (*e && *e != '<') e++;                               /* the value ends at the closing tag */
+    size_t n = strlen(needle), vl = (size_t)(e - v);
+    for (size_t i = 0; i + n <= vl; i++) if (!manifest_ncmp(v + i, needle, n)) return 1;
     return 0;
 }
 void lp_dpi_manifest(void) {
@@ -151,10 +215,10 @@ void lp_dpi_manifest(void) {
     const uint8_t *nt = m + lf;
     if (*(const uint16_t *)(nt + 24) != 0x20b) return;         /* a PE32+ image, as the loader only runs those */
     uint32_t rv = *(const uint32_t *)(nt + 24 + 112 + 16), rs = *(const uint32_t *)(nt + 24 + 112 + 20);
-    if (!rv || rs < 16) return;
+    if (!rv || rs < 16) { if (getenv("DAISY_TRACE")) lg_warn("dpi: no manifest"); return; }
     const uint8_t *b = m + rv;
     const uint8_t *e = pe_res_entry(b, 0, 24);                  /* RT_MANIFEST */
-    if (!e) return;
+    if (!e) { if (getenv("DAISY_TRACE")) lg_warn("dpi: no manifest"); return; }
     e = pe_res_entry(b, *(const uint32_t *)(e + 4) & 0x7fffffff, 1);   /* CREATEPROCESS_MANIFEST_RESOURCE_ID */
     if (!e) return;
     uint32_t o = *(const uint32_t *)(e + 4);
@@ -168,10 +232,12 @@ void lp_dpi_manifest(void) {
     uint32_t rva = *(const uint32_t *)(b + o), size = *(const uint32_t *)(b + o + 4);
     if (!size || size > 65536) return;
     char t[65537]; memcpy(t, m + rva, size); t[size] = 0;
-    if (manifest_has(t, "<dpiAwareness>permonitorv2")) g_dpi_aware = 3;
-    else if (manifest_has(t, "permonitor</dpiAwareness>")) g_dpi_aware = 2;
-    else if (manifest_has(t, "<dpiAware>true/pm")) g_dpi_aware = 2;
-    else if (manifest_has(t, "<dpiAware>true")) g_dpi_aware = 1;
+    if (manifest_has(t, "dpiAwareness", "permonitorv2")) g_dpi_aware = 3;
+    else if (manifest_has(t, "dpiAwareness", "permonitor")) g_dpi_aware = 2;
+    else if (manifest_has(t, "dpiAwareness", "system")) g_dpi_aware = 1;
+    else if (manifest_has(t, "dpiAware", "true/pm")) g_dpi_aware = 2;
+    else if (manifest_has(t, "dpiAware", "true")) g_dpi_aware = 1;
+    if (getenv("DAISY_TRACE")) lg_warn("dpi: manifest -> level %d", g_dpi_aware);
 }
 
 uint64_t lg_now(void) { return g_t0 ? SDL_GetTicks() - g_t0 : 0; }

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- The declaration a Windows program ships so the compositor knows which ruler its windows are
+     measured in. Two spellings, because Windows 10 1607..1709 read only the 2005 one and everything
+     since reads the 2016 one first: dpiAware true/pm is per-monitor, dpiAwareness PerMonitorV2 is
+     per-monitor with the non-client area scaled by the app itself.
+
+     This is the change that makes the nice-font build sharp rather than merely bigger. Without a
+     manifest the process is DPI-unaware (g_dpi_aware == 0 in w64/linux/plat.c), GetDpiForWindow
+     answers 96, Dear ImGui draws its 16 px font at 16 px, and the 1.5x desktop stretches those
+     pixels across 24 - blur. With it the process is handed 1914x1038 real pixels, the font is
+     baked at 24 px, and every glyph lands 1:1.
+
+     The tag names carry xmlns attributes (xmlns="http://schemas.microsoft.com/SMI/2016/
+     WindowsSettings"), which is why w64/linux/plat.c matches tag *text* and not "<tag>value". -->
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <assemblyIdentity type="win32" name="daisy.imgnice" version="1.0.0.0" processorArchitecture="amd64"/>
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>
+    </windowsSettings>
+  </application>
+</assembly>

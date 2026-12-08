@@ -11,6 +11,14 @@
 #     commented-out AddFontFromFileTTF, so the face is embedded and the program still opens no file;
 #   * the same base size is handed to the style, so metrics and glyphs agree.
 #
+# It also carries a manifest (tools/imgui-nice.manifest, compiled to a resource object by llvm-rc)
+# declaring dpiAwareness PerMonitorV2. That is the other half of the fix: without a declaration the
+# process is DPI-unaware, main_scale is 1.0 on a 1.5x screen, the 16 px font is drawn at 16 px and
+# the compositor stretches those pixels across 24 - blur. With it, GetDpiForMonitor answers 144,
+# the window is 1.5x in real pixels, the font is baked at 24 px, and the glyphs land 1:1. imgui-dx9.exe
+# keeps no manifest on purpose: it is the third party's bytes, which is what rung g1 judges.
+# tools/imgui-dpi-verify.sh renders both and measures the difference (Laplacian variance, >= 3x).
+#
 # Roboto-Medium.ttf rides along in Dear ImGui's own tree (misc/fonts), compressed by Dear ImGui's
 # own binary_to_compressed_c, so the atlas the runtime has to upload is the same shape as the one
 # the stock example builds - only bigger and with curves that need the texture, not a bitmap blit.
@@ -48,9 +56,20 @@ s = s.replace(anchor, '#include "roboto_medium.h"                 /* nice: the c
 open(dst, 'w').write(s)
 PY
 
+# the manifest, compiled to a resource object: ID 1 / RT_MANIFEST is what Windows reads before
+# main() and what w64/linux/plat.c's lp_dpi_manifest() reads out of the mapped image. llvm-rc makes
+# the .res (a resource script is not a PE object), llvm-cvtres turns it into the COFF the MinGW
+# linker below takes. /usr/bin/llvm-rc is the same resource compiler MSVC's rc.exe stands in for.
+if [ ! -f "$W/imgui-nice.obj" ] || [ tools/imgui-nice.manifest -nt "$W/imgui-nice.obj" ] \
+   || [ tools/imgui-nice.rc -nt "$W/imgui-nice.obj" ]; then
+    /usr/bin/llvm-rc /fo "$W/imgui-nice.res" /I tools tools/imgui-nice.rc
+    llvm-cvtres /out:"$W/imgui-nice.obj" "$W/imgui-nice.res"
+    echo "manifest: dpiAwareness PerMonitorV2 + dpiAware true/pm -> $W/imgui-nice.obj"
+fi
+
 zig cc -target x86_64-windows-gnu -O1 -fno-exceptions -fno-rtti -Wl,--subsystem,windows \
   -o "$out" tools/imgui_cxxsup.cpp \
-  "$W/main_nice.cpp" \
+  "$W/main_nice.cpp" "$W/imgui-nice.obj" \
   "$I/imgui.cpp" "$I/imgui_draw.cpp" "$I/imgui_tables.cpp" "$I/imgui_widgets.cpp" "$I/imgui_demo.cpp" \
   "$I/backends/imgui_impl_win32.cpp" "$I/backends/imgui_impl_dx9.cpp" \
   -I"$W" -I"$I" -I"$I/backends" -I"$I/examples/example_win32_directx9" \
