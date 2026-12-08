@@ -33,6 +33,8 @@ $PY tools/d11v_blobh.py --check > /dev/null \
     || { bad "tests/linux/d3d11/d11v_shaders.h is stale: run python3 -I tools/d11v_blobh.py"; exit 1; }
 $PY tools/d11v_dxbc.py --bake w64/shaders/d3d11 -o w64/linux/d11v_spv.inc --check > /dev/null \
     || { bad "w64/linux/d11v_spv.inc is stale: run python3 -I tools/d11v_dxbc.py --bake w64/shaders/d3d11 -o w64/linux/d11v_spv.inc"; exit 1; }
+$PY tools/d11v_hlslh.py --check > /dev/null \
+    || { bad "w64/linux/d11v_hlsl.inc is stale: run python3 -I tools/d11v_hlslh.py"; exit 1; }
 
 # d11_exe <name> <sources> <seconds> [VAR=VALUE ...] -> prints the log, returns its exit code
 d11_exe() {

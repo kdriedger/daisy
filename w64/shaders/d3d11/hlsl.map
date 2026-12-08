@@ -1,0 +1,10 @@
+# The HLSL sources a program compiled at run time, as the D3DCompile thunk hashes them.
+#
+# The hash is what a learn run (DAISY_LEARN_DIR=build/learn-dx11) printed, over entry, target and
+# the source bytes exactly as the program passed them.  The DXBC file is the transcription of that
+# source (tools/d11v_dxbc.py --asm); its bytes are what the program is handed, and
+# CreateVertexShader/CreatePixelShader find the bake's SPIR-V by their own hash.
+#
+#   <hash>  <dxbc>  <entry>  <target>
+5cde7f16439f2039  im_vs.dxbc  main  vs_4_0
+99732bb01ae2fb94  im_ps.dxbc  main  ps_4_0

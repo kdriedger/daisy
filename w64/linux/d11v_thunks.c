@@ -5,6 +5,7 @@
  * pointer a creation call returned.
  */
 #include "linux/d11v.h"
+#include "linux/d11v_hlsl.inc"     /* the source hashes D3DCompile answers from */
 #include <sys/stat.h>
 
 W64(d3d11, D3D11CreateDevice, int32_t, const void *adapter, uint32_t drvtype, const void *software,
@@ -44,6 +45,32 @@ static uint64_t hlsl_mix(uint64_t h, const void *p, uint64_t n) {
     return h;
 }
 
+/* ---- the ID3DBlob a successful compile hands back ----------------------------------------------
+ * The bytes are the bake's own DXBC, never a copy of something made at run time, so the program's
+ * blob and CreateVertexShader's lookup are the same bytes by construction.  The object is the
+ * whole of ID3DBlob: IUnknown and the two accessors, and a program that Release()s it gets its
+ * four methods answered rather than a jump through a null table.
+ */
+typedef struct { void **vt; uint32_t ref; const unsigned char *data; uint64_t n; } d11v_blob;
+
+static uint64_t WINAPI64 blob_qi(void *s, const void *iid, void **out) {
+    (void)s; (void)iid;
+    if (out) *out = 0;
+    return 0x80004002u;                                    /* E_NOINTERFACE: nothing QIs a blob */
+}
+static uint64_t WINAPI64 blob_addref(void *s) { return ++((d11v_blob *)s)->ref; }
+static uint64_t WINAPI64 blob_release(void *s) {
+    d11v_blob *b = (d11v_blob *)s;
+    if (--b->ref) return b->ref;
+    free(b);
+    return 0;
+}
+static void *WINAPI64 blob_ptr(void *s) { return (void *)((d11v_blob *)s)->data; }
+static uint64_t WINAPI64 blob_size(void *s) { return ((d11v_blob *)s)->n; }
+
+static void *const d11v_blob_vt[] = {(void *)blob_qi, (void *)blob_addref, (void *)blob_release,
+                                     (void *)blob_ptr, (void *)blob_size};
+
 W64(d3dcompiler_47, D3DCompile, int32_t, const void *src, uint64_t n, const char *name,
     const void *defines, void *include, const char *entry, const char *target, uint32_t flags1,
     uint32_t flags2, void **code, void **errs) {
@@ -55,6 +82,20 @@ W64(d3dcompiler_47, D3DCompile, int32_t, const void *src, uint64_t n, const char
     h = hlsl_mix(h, entry, strlen(entry) + 1);
     h = hlsl_mix(h, target, strlen(target) + 1);
     h = hlsl_mix(h, src, n);
+    /* the bake first: a source it saw is answered with the DXBC assembled from it at build time */
+    for (size_t i = 0; i < sizeof(d11v_hlsl_baked) / sizeof(d11v_hlsl_baked[0]); i++) {
+        if (d11v_hlsl_baked[i].hash != h) continue;
+        if (!code) return (int32_t)E_INVALIDARG;
+        d11v_blob *b = calloc(1, sizeof *b);
+        if (!b) return (int32_t)E_OUTOFMEMORY;
+        b->vt = (void **)d11v_blob_vt; b->ref = 1;
+        b->data = d11v_hlsl_baked[i].data; b->n = d11v_hlsl_baked[i].len;
+        *code = b;
+        fprintf(stderr, "d3d11: D3DCompile %s (%s) hash %016llx from the bake (%s, %u bytes)\n",
+                entry, target, (unsigned long long)h, d11v_hlsl_baked[i].name,
+                d11v_hlsl_baked[i].len);
+        return 0;
+    }
     const char *dir = getenv("DAISY_LEARN_DIR");
     if (dir && *dir) {
         mkdir(dir, 0755);
