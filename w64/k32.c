@@ -1015,7 +1015,13 @@ K(SearchPathA, uint32_t, const char *path, const char *f, const char *ext, uint3
 W64(user32, AdjustWindowRectExForDpi, int, int32_t *r, uint32_t s, int m, uint32_t e, uint32_t dpi) { return UFN("AdjustWindowRectEx", int (*)(int32_t *, uint32_t, int, uint32_t))(r, s, m, e); }
 W64(user32, SystemParametersInfoForDpi, int, uint32_t a, uint32_t b, void *p, uint32_t f, uint32_t dpi) { return UFN("SystemParametersInfoW", int (*)(uint32_t, uint32_t, void *, uint32_t))(a, b, p, f); }
 W64(user32, EnableNonClientDpiScaling, int, void *w) { return 1; }
-W64(user32, GetWindowDpiAwarenessContext, void *, void *w) { return (void *)(intptr_t)-4; }   /* PER_MONITOR_AWARE_V2, as GetThreadDpiAwarenessContext */
+#ifdef __linux__
+extern int lp_dpi_aware(void);                  /* w64/linux/plat.c: the program's own declaration */
+static int gap_dpi_aware(void) { return lp_dpi_aware(); }
+#else
+static int gap_dpi_aware(void) { return 1; }
+#endif
+W64(user32, GetWindowDpiAwarenessContext, void *, void *w) { return (void *)(intptr_t)(gap_dpi_aware() ? -4 : -1); }   /* PER_MONITOR_AWARE_V2, or unaware */
 W64(user32, SetDisplayAutoRotationPreferences, int, uint32_t o) { return 1; }
 W64(user32, ChangeWindowMessageFilter, int, uint32_t m, uint32_t f) { return 1; }   /* every message reaches every window here */
 W64(user32, GetPointerType, int, uint32_t id, uint32_t *t) { if (t) *t = 4; return 1; }   /* PT_MOUSE */

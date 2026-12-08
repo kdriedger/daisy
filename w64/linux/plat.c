@@ -25,6 +25,132 @@ static lev g_ev[64]; static int g_nev, g_evi;
 static int g_closing;               /* DAISY_SHOT taken once */
 static uint32_t *g_snap; static int g_snapw, g_snaph;   /* the last frame presented: a program may destroy its window before exiting */
 
+/* ---- DPI ---------------------------------------------------------------------------------------
+ * Windows lets a program declare which ruler its windows are measured in, and the answer is not
+ * cosmetic. A DPI-unaware process is handed the desktop as if every screen were 96 dpi: the window
+ * is 1276x692 and the compositor stretches the frame it paints onto 1914x1038 of glass, so a 13 px
+ * glyph lands on 1.5 pixels and reads as mush. A DPI-aware process is handed 1914x1038 and does its
+ * own scaling: the same frame is 1:1 and sharp. Windows draws neither conclusion itself - the
+ * program says which ruler it wants, and everything downstream follows.
+ *
+ * The declaration comes from one of two places: the program's own manifest, which is read before it
+ * runs a byte (RT_MANIFEST, below), or one of the SetProcessDpi*Awareness calls. Either way it is
+ * one number here, and the two rulers mean:
+ *
+ *   g_dpi_aware == 0   the client area is logical units - today's behaviour, unchanged, with the
+ *                      compositor doing the upscale a DPI-unaware Windows program also gets.
+ *   g_dpi_aware != 0   the client area is real pixels: w->cw/ch and w->ww/wh are pixels, the SDL
+ *                      window is asked for pixels/scale, WM_SIZE carries pixels, and every SDL
+ *                      event is multiplied by the scale on the way in - so GetClientRect, the
+ *                      surface, the D3D back buffer and the pointer all agree on one pixel grid.
+ *
+ * The scale is never assumed: SDL_GetWindowSizeInPixels is the drawable, SDL_GetWindowSize is what
+ * the compositor thinks in, and their ratio is the only honest description of the session (a
+ * fractional 1.5 session reports 1.501, and 1915 px, not 1914). */
+static int g_dpi_aware;
+
+static float win_density(lgwin *w) {
+    if (!w || !w->sw) return 1.0f;
+    int lw = 0, lh = 0, pw = 0, ph = 0;
+    if (!SDL_GetWindowSize(w->sw, &lw, &lh) || !SDL_GetWindowSizeInPixels(w->sw, &pw, &ph) || lw < 1) return 1.0f;
+    float d = (float)pw / (float)lw;
+    return d > 0.0f ? d : 1.0f;
+}
+
+void lp_dpi_set(int level) {
+    if (level < 0) level = 0;
+    if (level > 3) level = 3;
+    g_dpi_aware = level;
+}
+int lp_dpi_aware(void) { return g_dpi_aware; }
+
+/* What GetDpiForWindow answers: 96 for an unaware process (the ruler it is measured in), and the
+ * real thing for an aware one. Rounded, because DPI is an integer on Windows and a fractional scale
+ * is not: 1.501 * 96 is 144.1 and the program is 144. */
+int lp_dpi_of(lgwin *w) {
+    if (!g_dpi_aware) return 96;
+    float d = win_density(w);
+    int v = (int)(96.0f * d + 0.5f);
+    return v > 0 ? v : 96;
+}
+int lp_dpi(void) {
+    if (!g_dpi_aware) return 96;
+    for (lgwin *w = g_tops; w; w = w->next) if (!w->client && !w->dead && w->sw) return lp_dpi_of(w);
+    return 96;
+}
+
+/* The primary display in the same ruler: SDL measures displays in logical units, so a DPI-aware
+ * process - whose client areas are pixels - gets them multiplied, and an unaware one gets them as
+ * SDL reports. This is what GetMonitorInfo and a program's "fit the screen" arithmetic read. */
+void lp_desktop(int *ow, int *oh) {
+    int dw = 0, dh = 0;
+    SDL_Rect r;
+    if (lp_init() && SDL_GetDisplayBounds(0, &r)) { dw = r.w; dh = r.h; }
+    if (g_dpi_aware) {
+        float d = SDL_GetDisplayContentScale(0);
+        if (d > 0.0f) { dw = (int)(dw * d + 0.5f); dh = (int)(dh * d + 0.5f); }
+    }
+    if (dw < 1 || dh < 1) { dw = 1024; dh = 768; }
+    if (ow) *ow = dw;
+    if (oh) *oh = dh;
+}
+
+/* ---- the manifest, the declaration that arrives before the program runs ------------------------
+ * A process that ships <dpiAwareness>PerMonitorV2</dpiAwareness> (or the older <dpiAware>true/pm) in
+ * its resources has chosen its ruler before main() is called, and Windows reads it out of the image
+ * rather than asking. The Linux runtime maps the same image, resources and all, so the text is here
+ * too: walk the resource directory (type 24, name 1, first language) and look at what it says. */
+static const uint8_t *pe_res_entry(const uint8_t *b, uint32_t off, uint32_t id) {
+    const uint8_t *d = b + off;
+    int n = *(const uint16_t *)(d + 12) + *(const uint16_t *)(d + 14);
+    for (int i = 0; i < n; i++) {
+        const uint8_t *e = d + 16 + 8 * i;
+        uint32_t nm = *(const uint32_t *)e;
+        if (!(nm >> 31) && nm == id) return e;
+    }
+    return 0;
+}
+static int manifest_lower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
+static int manifest_has(const char *t, const char *needle) {
+    for (const char *p = t; *p; p++) {
+        const char *a = p, *b = needle;
+        while (*a && *b && manifest_lower(*a) == manifest_lower(*b)) { a++; b++; }
+        if (!*b) return 1;
+    }
+    return 0;
+}
+void lp_dpi_manifest(void) {
+    extern const w64_mod *w64_main;
+    if (!w64_main || !w64_main->base) return;
+    const uint8_t *m = (const uint8_t *)w64_main->base;
+    if (m[0] != 'M' || m[1] != 'Z') return;
+    uint32_t lf = *(const uint32_t *)(m + 0x3c);
+    const uint8_t *nt = m + lf;
+    if (*(const uint16_t *)(nt + 24) != 0x20b) return;         /* a PE32+ image, as the loader only runs those */
+    uint32_t rv = *(const uint32_t *)(nt + 24 + 112 + 16), rs = *(const uint32_t *)(nt + 24 + 112 + 20);
+    if (!rv || rs < 16) return;
+    const uint8_t *b = m + rv;
+    const uint8_t *e = pe_res_entry(b, 0, 24);                  /* RT_MANIFEST */
+    if (!e) return;
+    e = pe_res_entry(b, *(const uint32_t *)(e + 4) & 0x7fffffff, 1);   /* CREATEPROCESS_MANIFEST_RESOURCE_ID */
+    if (!e) return;
+    uint32_t o = *(const uint32_t *)(e + 4);
+    if (o >> 31) {                                              /* one directory more: the language */
+        const uint8_t *d = b + (o & 0x7fffffff);
+        int n = *(const uint16_t *)(d + 12) + *(const uint16_t *)(d + 14);
+        if (!n) return;
+        e = d + 16;
+        o = *(const uint32_t *)(e + 4);
+    }
+    uint32_t rva = *(const uint32_t *)(b + o), size = *(const uint32_t *)(b + o + 4);
+    if (!size || size > 65536) return;
+    char t[65537]; memcpy(t, m + rva, size); t[size] = 0;
+    if (manifest_has(t, "<dpiAwareness>permonitorv2")) g_dpi_aware = 3;
+    else if (manifest_has(t, "permonitor</dpiAwareness>")) g_dpi_aware = 2;
+    else if (manifest_has(t, "<dpiAware>true/pm")) g_dpi_aware = 2;
+    else if (manifest_has(t, "<dpiAware>true")) g_dpi_aware = 1;
+}
+
 uint64_t lg_now(void) { return g_t0 ? SDL_GetTicks() - g_t0 : 0; }
 
 void lg_warn(const char *fmt, ...) {
@@ -35,6 +161,7 @@ void lg_warn(const char *fmt, ...) {
 
 int lp_init(void) {
     if (g_inited) return 1;
+    lp_dpi_manifest();                  /* the program's own declaration, before it makes a window */
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) {
         lg_warn("SDL_Init: %s", SDL_GetError());
         return 0;
@@ -85,11 +212,30 @@ void lp_attach(lgwin *w) {
     if (!lp_init()) return;
     char title[1024]; utf8_title(w->title, title, sizeof title);
     SDL_WindowFlags f = SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-    w->sw = SDL_CreateWindow(*title ? title : "daisy", w->ww > 0 ? w->ww : 640, w->wh > 0 ? w->wh : 480, f);
+    int lw = w->ww > 0 ? w->ww : 640, lh = w->wh > 0 ? w->wh : 480;
+    w->sw = SDL_CreateWindow(*title ? title : "daisy", lw, lh, f);
     if (!w->sw) { lg_warn("CreateWindow: %s", SDL_GetError()); return; }
     w->ren = SDL_CreateRenderer(w->sw, NULL);
     if (!w->ren) lg_warn("renderer: %s", SDL_GetError());
-    w->cw = w->ww; w->ch = w->wh;
+    /* Which ruler the size the program passed is in. A DPI-unaware program is measured in the
+     * compositor's logical units: ask for precisely that, and let the compositor stretch the frame
+     * exactly as a DPI-unaware Windows program is stretched. An aware one asked for pixels, so divvy
+     * the request by the scale the session actually has and let the drawable -
+     * SDL_GetWindowSizeInPixels - be the client area. GetClientRect then answers 1915x1038, the D3D
+     * back buffer is created 1915x1038, and the texture reaches the window 1:1 instead of being
+     * blown up from 1276x692. */
+    if (g_dpi_aware) {
+        float d = win_density(w);
+        int tw = lw, th = lh;
+        if (d > 1.001f) { tw = (int)(lw / d + 0.5f); th = (int)(lh / d + 0.5f); }
+        if (tw < 1) tw = 1;
+        if (th < 1) th = 1;
+        if (tw != lw || th != lh) SDL_SetWindowSize(w->sw, tw, th);
+        int pw = 0, ph = 0;
+        if (SDL_GetWindowSizeInPixels(w->sw, &pw, &ph) && pw > 0 && ph > 0) { w->cw = pw; w->ch = ph; }
+        else { w->cw = lw; w->ch = lh; }
+    } else { w->cw = lw; w->ch = lh; }
+    w->ww = w->cw; w->wh = w->ch;
     lp_resize(w);
     w->next = g_tops; g_tops = w;
     SDL_StartTextInput(w->sw);
@@ -110,7 +256,13 @@ void lp_show(lgwin *w, int show) {
 void lp_sync(lgwin *w) {
     if (!w->sw) return;
     SDL_SetWindowPosition(w->sw, w->x, w->y);
-    if (w->ww != w->cw || w->wh != w->ch) SDL_SetWindowSize(w->sw, w->ww, w->wh);
+    if (w->ww != w->cw || w->wh != w->ch) {
+        if (g_dpi_aware) {               /* w->ww/wh are pixels: ask for pixels, not logical units */
+            float d = win_density(w);
+            int lw = (int)(w->ww / d + 0.5f), lh = (int)(w->wh / d + 0.5f);
+            SDL_SetWindowSize(w->sw, lw < 1 ? 1 : lw, lh < 1 ? 1 : lh);
+        } else SDL_SetWindowSize(w->sw, w->ww, w->wh);
+    }
 }
 
 void lp_present(lgwin *w) {
@@ -278,8 +430,28 @@ static void key_ev(uint32_t vk, int down, int repeat) {
     lg_post((uint64_t)w, down ? 0x100 : 0x101, vk, lp);
 }
 
-static void mouse_btn(int btn, int down, float fx, float fy) {
-    int x = (int)fx, y = (int)fy, cx, cy;
+/* A pointer event arrives in the window's own coordinates, which SDL measures in the compositor's
+ * logical units, and has to become two things: a desktop point (so hit(), GetWindowRect and
+ * GetCursorPos agree - a tiling compositor puts the window wherever it likes, and w->x/y is what we
+ * told SDL to use) and a client point in whatever ruler the process declared. For a DPI-aware
+ * program that ruler is pixels, so the logical event is multiplied by the same scale the client
+ * area was, and a click lands where the widget is - the g2 hit-test fix lives or dies here. */
+static void ev_pt(lgwin *w, float fx, float fy, int *cx, int *cy) {
+    float d = g_dpi_aware ? win_density(w) : 1.0f;
+    *cx = (int)(fx * d + 0.5f);
+    *cy = (int)(fy * d + 0.5f);
+}
+static lgwin *win_of(SDL_WindowID id) {
+    for (lgwin *w = g_tops; w; w = w->next) if (w->sw && SDL_GetWindowID(w->sw) == id) return w;
+    return 0;
+}
+
+static void mouse_btn(int btn, int down, lgwin *win, float fx, float fy) {
+    int x, y, cx, cy;
+    if (win) {                                    /* from SDL: window-relative */
+        ev_pt(win, fx, fy, &cx, &cy);
+        x = win->x + cx; y = win->y + cy;
+    } else { x = (int)fx; y = (int)fy; }           /* from a script: already desktop */
     g_lp_mx = x; g_lp_my = y;
     lgwin *w = hit(x, y, &cx, &cy); if (!w) return;
     lg_focus_set(w);
@@ -289,18 +461,44 @@ static void mouse_btn(int btn, int down, float fx, float fy) {
     lg_post((uint64_t)w, msg, wp, (int64_t)((uint32_t)(uint16_t)cy << 16 | (uint16_t)cx));
 }
 
-static void mouse_move(int x, int y) {
+static void mouse_move(lgwin *win, float fx, float fy) {
+    int x, y, cx, cy;
+    if (win) {
+        ev_pt(win, fx, fy, &cx, &cy);
+        x = win->x + cx; y = win->y + cy;
+    } else { x = (int)fx; y = (int)fy; }
     g_lp_mx = x; g_lp_my = y;
-    int cx, cy; lgwin *w = hit(x, y, &cx, &cy); if (!w) return;
+    lgwin *w = hit(x, y, &cx, &cy); if (!w) return;
     lg_post((uint64_t)w, 0x200, 0, (int64_t)((uint32_t)(uint16_t)cy << 16 | (uint16_t)cx));
 }
 
+/* The client area changed size, in pixels. A DPI-aware process gets its WM_SIZE in pixels because
+ * that is the ruler it asked for; an unaware one gets the compositor's logical units, as before. */
 static void resized(lgwin *w, int nw, int nh) {
     if (nw == w->cw && nh == w->ch) return;
     w->ww = w->cw = nw > 0 ? nw : 1; w->wh = w->ch = nh > 0 ? nh : 1;
     lp_resize(w);
     lg_post((uint64_t)w, 0x0005, 0, (int64_t)(uint32_t)w->ch << 16 | (uint32_t)w->cw);
     lg_invalidate(w, 0, 1);
+}
+static void resized_logical(lgwin *w, int nw, int nh) {
+    if (g_dpi_aware) { float d = win_density(w); nw = (int)(nw * d + 0.5f); nh = (int)(nh * d + 0.5f); }
+    resized(w, nw, nh);
+}
+
+/* WM_DPICHANGED: the window moved to a screen with another scale, which on a mixed-DPI desktop is
+ * an ordinary event and not a reconfiguration. The client area is re-measured in the new pixels and
+ * the program is told, with the rectangle Windows would offer it (the same client area, re-expressed
+ * in the new DPI's pixels) so a handler that resizes itself does the right thing. */
+static int32_t g_dpirect[4];
+static void dpi_changed(lgwin *w) {
+    int pw = 0, ph = 0;
+    if (!SDL_GetWindowSizeInPixels(w->sw, &pw, &ph) || pw < 1 || ph < 1) { pw = w->cw; ph = w->ch; }
+    resized(w, pw, ph);
+    int dpi = lp_dpi_of(w);
+    g_dpirect[0] = w->x; g_dpirect[1] = w->y;
+    g_dpirect[2] = w->x + w->ww; g_dpirect[3] = w->y + w->wh;
+    lg_post((uint64_t)w, 0x02e0, ((uint64_t)(uint32_t)dpi << 16) | (uint32_t)dpi, (int64_t)(intptr_t)g_dpirect);
 }
 
 /* ---- the event pump ---- */
@@ -314,7 +512,16 @@ static void do_event(const SDL_Event *e) {
         for (lgwin *w = g_tops; w; w = w->next) if (w->sw && SDL_GetWindowID(w->sw) == e->window.windowID) lg_invalidate(w, 0, 0);
         break;
     case SDL_EVENT_WINDOW_RESIZED:
-        for (lgwin *w = g_tops; w; w = w->next) if (w->sw && SDL_GetWindowID(w->sw) == e->window.windowID) resized(w, e->window.data1, e->window.data2);
+        for (lgwin *w = g_tops; w; w = w->next) if (w->sw && SDL_GetWindowID(w->sw) == e->window.windowID) resized_logical(w, e->window.data1, e->window.data2);
+        break;
+    case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+        /* the drawable, which for a DPI-aware process is the client area itself: fractional scales
+         * do not divide evenly, so this is the number Windows has to see, not logical*scale */
+        if (g_dpi_aware)
+            for (lgwin *w = g_tops; w; w = w->next) if (w->sw && SDL_GetWindowID(w->sw) == e->window.windowID) resized(w, e->window.data1, e->window.data2);
+        break;
+    case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+        if (g_dpi_aware) { lgwin *w = win_of(e->window.windowID); if (w) dpi_changed(w); }
         break;
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
         for (lgwin *w = g_tops; w; w = w->next) if (w->sw && SDL_GetWindowID(w->sw) == e->window.windowID) lg_post((uint64_t)w, 0x0010, 0, 0);
@@ -339,12 +546,17 @@ static void do_event(const SDL_Event *e) {
         }
         break;
     }
-    case SDL_EVENT_MOUSE_MOTION: mouse_move((int)e->motion.x, (int)e->motion.y); break;
-    case SDL_EVENT_MOUSE_BUTTON_DOWN: mouse_btn(e->button.button, 1, e->button.x, e->button.y); break;
-    case SDL_EVENT_MOUSE_BUTTON_UP: mouse_btn(e->button.button, 0, e->button.x, e->button.y); break;
+    case SDL_EVENT_MOUSE_MOTION: mouse_move(win_of(e->motion.windowID), e->motion.x, e->motion.y); break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN: mouse_btn(e->button.button, 1, win_of(e->button.windowID), e->button.x, e->button.y); break;
+    case SDL_EVENT_MOUSE_BUTTON_UP: mouse_btn(e->button.button, 0, win_of(e->button.windowID), e->button.x, e->button.y); break;
     case SDL_EVENT_MOUSE_WHEEL: {
-        float fx, fy; int x, y, cx, cy; SDL_GetMouseState(&fx, &fy); x = (int)fx; y = (int)fy;
-        lgwin *w = hit((int)x, (int)y, &cx, &cy); if (!w) break;
+        /* the wheel's own coordinates are window-relative; SDL_GetMouseState would be one more place
+         * to convert, and the event already carries the window */
+        lgwin *win = win_of(e->wheel.windowID);
+        int x, y, cx, cy;
+        if (win) { ev_pt(win, e->wheel.mouse_x, e->wheel.mouse_y, &cx, &cy); x = win->x + cx; y = win->y + cy; }
+        else { x = g_lp_mx; y = g_lp_my; }
+        lgwin *w = hit(x, y, &cx, &cy); if (!w) break;
         lg_post((uint64_t)w, 0x020a, (uint64_t)(int64_t)((int16_t)(-e->wheel.y * 120) << 16), (int64_t)((uint32_t)(uint16_t)cy << 16 | (uint16_t)cx));
         break;
     }
@@ -382,11 +594,11 @@ void lp_event_script(void) {
                   break; }
         case 2: key_ev((uint32_t)e->a, 0, 0); break;
         case 3: { lgwin *w = top_focus(); if (w) lg_post((uint64_t)w, 0x0102, (uint64_t)e->a, 1); break; }
-        case 4: mouse_move(e->a, e->b); break;
-        case 5: mouse_btn(e->a ? e->a : SDL_BUTTON_LEFT, 1, (float)g_lp_mx, (float)g_lp_my); break;
-        case 6: mouse_btn(e->a ? e->a : SDL_BUTTON_LEFT, 0, (float)g_lp_mx, (float)g_lp_my); break;
+        case 4: mouse_move(0, (float)e->a, (float)e->b); break;      /* scripted: desktop pixels */
+        case 5: mouse_btn(e->a ? e->a : SDL_BUTTON_LEFT, 1, 0, (float)g_lp_mx, (float)g_lp_my); break;
+        case 6: mouse_btn(e->a ? e->a : SDL_BUTTON_LEFT, 0, 0, (float)g_lp_mx, (float)g_lp_my); break;
         case 7: for (lgwin *w = g_tops; w; w = w->next) if (!w->dead) lg_post((uint64_t)w, 0x0010, 0, 0); break;
-        case 8: { lgwin *w = top_focus(); if (w) resized(w, e->a, e->b); break; }
+        case 8: { lgwin *w = top_focus(); if (w) resized_logical(w, e->a, e->b); break; }
         default: break;
         }
     }

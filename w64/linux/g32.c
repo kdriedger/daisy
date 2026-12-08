@@ -240,7 +240,8 @@ G(SaveDC, int, gdc *d) { return 1; }
 G(RestoreDC, int, gdc *d, int n) { return 1; }
 G(GetDeviceCaps, int, gdc *d, int i) {
     switch (i) {
-    case 88: case 90: return 96;              /* LOGPIXELSX/Y */
+    case 88: case 90:                          /* LOGPIXELSX/Y: the ruler the process was measured in */
+        return d && d->w ? lp_dpi_of(d->w) : lp_dpi();
     case 12: return 32;                        /* BITSPIXEL */
     case 14: return 1;                         /* PLANES */
     case 8: case 118: return d && d->w ? d->w->cw : 1920;
