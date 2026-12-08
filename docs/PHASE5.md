@@ -513,11 +513,12 @@ What is already proven, on this host, as of this commit:
   g1 program, and g1 is green again on the rebuilt binary.
 * `tools/gui_run.sh` converts it and links it: `w64: imgui-dx11.exe at 0x140000000, 123 imports
   (9 missing), DllMain ok`.
-* It then dies at `imgui-dx11.exe+0xd22f1` with `0xc0000005`. The address is
-  `movq (%rcx), %rax` with `rcx` zero: a null `ID3DBlob`. `D3DCompile` is one of the nine missing
-  imports, and the missing stub answers **0**, which the program reads as `S_OK`; it then calls
-  `Release` through the null blob's vtable. A missing HRESULT call that answers S_OK is a landmine
-  for every program that checks `FAILED(hr)`, and this one found it.
+* It then dies at `imgui-dx11.exe+0xd22f1` with `0xc0000005`, and the last line before it is
+  `d3d11: ID3D11Device.QueryInterface: no IDXGIDevice`. `ImGui_ImplDX11_Init` walks
+  `device -> IDXGIDevice -> IDXGIAdapter -> IDXGIFactory` to log the adapter, and v1.93.1 keeps its
+  own `pd3dDevice` assignment *inside* that walk: with no `IDXGIDevice` the pointer stays null and
+  the back end's next `AddRef` is a call through nothing. The three DXGI interfaces are part of the
+  rung, not an option.
 
 The nine missing imports, with `W64_MISSING=1`:
 
@@ -527,7 +528,14 @@ USER32.dll!CloseClipboard        USER32.dll!GetClipboardData  USER32.dll!SetClip
 USER32.dll!IsWindowUnicode       USER32.dll!GetKeyboardLayout SHELL32.dll!ShellExecuteW
 ```
 
-So h4 is two pieces of work, and only the first is architectural:
+`d3dcompiler_47.dll` is answered now, in `w64/linux/d11v_thunks.c`. `D3DCompile` hashes the
+(entry, target, source) it was handed, writes the source under `DAISY_LEARN_DIR` when that is set,
+and answers **`E_FAIL`** with a trace: a compile that has no bake behind it must not answer `S_OK`,
+because a program checks `FAILED(hr)`, passes, and calls `Release` through the null blob it was
+given. The eight USER32/SHELL32 imports are still missing and are what the back end uses for the
+clipboard, `IsWindowUnicode`, the keyboard layout id and `ShellExecuteW`.
+
+So h4 is three pieces of work, and only the first is architectural:
 
 1. **`D3DCompile`, answered by a bake, not by a compiler.** The plan is the one f3 and h3 already use,
    one step earlier in the pipeline: the two HLSL strings are recorded by a learn run, each is
@@ -536,7 +544,10 @@ So h4 is two pieces of work, and only the first is architectural:
    and target maps the program's own call to the blob. The runtime hashes the string it was handed,
    and refuses - traced, `E_FAIL` - for source the bake never saw. `D3DCreateBlob` returns an
    `ID3DBlob` the runtime owns: `GetBufferPointer`, `GetBufferSize`, `Release`.
-2. **The API surface ImGui's DX11 back end uses that h1-h3 never touched**: `IASetIndexBuffer`,
+2. **DXGI as ImGui reaches it**: `IDXGIDevice`, `IDXGIAdapter`, `IDXGIFactory`, each only for the
+   `GetParent` walk above plus an adapter description. Without them the back end never records the
+   device it was given.
+3. **The API surface ImGui's DX11 back end uses that h1-h3 never touched**: `IASetIndexBuffer`,
    `DrawIndexed`, `CreateRasterizerState`/`RSSetState`, `CreateBlendState`/`OMSetBlendState` with a
    blend factor and sample mask, and `UpdateSubresource` into a **texture** (the font atlas is
    uploaded that way, and only buffers are backed today).
