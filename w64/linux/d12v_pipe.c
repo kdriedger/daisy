@@ -4,6 +4,14 @@
  * bytecode, a root signature, a pipeline state object, a vertex buffer it made itself with
  * CreateCommittedResource and wrote through Map, and DrawInstanced(3).
  *
+ * Rung i3 is a textured cube, and it is where the rest of a real signature turns into Vulkan: the
+ * sixteen 32-bit constants of root parameter 0 become a push-constant range, the descriptor table
+ * at parameter 1 becomes a descriptor set whose bindings are derived from the signature's ranges,
+ * and a static sampler becomes an immutable sampler, so the t0 its range names arrives as one
+ * combined image-sampler even though Direct3D hands the program a texture and a sampler as two
+ * objects.  A depth attachment in the pipeline descriptor becomes the dynamic-rendering depth
+ * attachment, and the view the program cleared is the one it tests against.
+ *
  * Two rules from phase 5 shape this file:
  *
  *   - No shader is compiled or translated while a program runs.  A DXIL blob is looked up by the
@@ -211,7 +219,11 @@ static VkPipelineLayout rs_layout(d12_rs *r) {
     VkPipelineLayoutCreateInfo ci = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     VkDescriptorSetLayout sets[4]; uint32_t nsets = 0;
     for (uint32_t i = 0; i < r->nrp && nsets < 4; i++)
-        if (r->rp[i].type == 0) { r->nvis[nsets] = vis_stages(r->rp[i].vis); sets[nsets] = r->dsl; nsets++; }
+        if (r->rp[i].type == 0) {
+            if (!r->dsl) { say("CreateRootSignature: parameter %u is a table with no usable binding", i);
+                           return 0; }
+            r->nvis[nsets] = vis_stages(r->rp[i].vis); sets[nsets] = r->dsl; nsets++;
+        }
     r->nset = nsets;
     ci.setLayoutCount = nsets; ci.pSetLayouts = sets;
     ci.pushConstantRangeCount = r->npush; ci.pPushConstantRanges = r->push;

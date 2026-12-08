@@ -530,7 +530,20 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
             }
             if (!r) return E_OUTOFMEMORY_;
             memcpy(r->desc, desc, 56);
-            r->layout = layout_of(st);
+            /* A resource is born in the layout the program names, and the tracker has to say what
+             * the image is actually in: res_image leaves it GENERAL, so a committed resource whose
+             * InitialState is a real image layout is moved there now, in one throwaway submission,
+             * rather than by writing the layout down and leaving the image elsewhere. */
+            {
+                VkImageLayout want = layout_of(st);
+                if (r->is_buf || want == VK_IMAGE_LAYOUT_GENERAL) {
+                    r->layout = want;
+                } else {
+                    VkCommandBuffer cb; d9v_one_shot(&cb);
+                    d12v_image_to(cb, r, want);
+                    d9v_submit(cb);
+                }
+            }
             if (a[7]) *(void **)(uintptr_t)a[7] = r;
             if (d9v_trace()) d12v_say("committed resource %ux%u format %u heap %u state %#x va %llx",
                                       r->w, r->h, r->fmt, heap, st, (unsigned long long)r->va);
@@ -915,7 +928,10 @@ int32_t d12v_serialize_root_signature(const void *d, uint32_t version, void **bl
     uint32_t off = 36; memcpy(b + 32, &off, 4);
     memcpy(b + 36, "RTS0", 4);
     uint32_t *h = (uint32_t *)(b + 44);
-    h[0] = version ? version : 1;
+    /* The word is the shape of the container that was written, not the version the caller asked
+     * for: a signature with parameters is serialized in the version-2 body (its part header
+     * carries the range table), and CreateRootSignature has to read it as one. */
+    h[0] = v2 ? 2 : (version ? version : 1);
     h[1] = np;
     h[2] = hdr;                                /* parameters start this far into the part */
     h[3] = ns;

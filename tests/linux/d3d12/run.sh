@@ -12,7 +12,7 @@ set -u
 cd "$(dirname "$0")/../../.." || exit 1
 B=build/linux/d3d12; X=build/win; PY="python3 -I"
 mkdir -p $B $X
-IMPL="i1 i2"
+IMPL="i1 i2 i3"
 want="${*:-$IMPL}"
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
@@ -80,6 +80,37 @@ if sel i2; then
             solid:110,70,130,90,ff0000 > "$B/i2.px" 2>&1; then
         bad "i2: pixels"; cat "$B/i2.px"
     else ok "i2 triangle from a program root signature, pipeline state and mapped vertex buffer"
+    fi
+fi
+
+# ---- i3: a textured cube - root constants, an SRV table, a static sampler, a depth buffer ------
+# One vertex buffer, two draws, and only the sixteen constants in root parameter 0 change between
+# them: the two cubes differ in size and place because those words arrived in the vertex shader.
+# The far cube is drawn second and is wider than the near one, so white where its rim shows past
+# the near cube and no white inside it is a depth test that rejected fragments, not a draw order
+# that happened to look right.  The four texels of the near cube's face are the 2x2 texture that
+# was copied out of a row-pitched upload buffer at 256 bytes a row.
+if sel i3; then
+    echo "== i3 textured cube, root constants and depth"
+    out=$(d12_exe i3 tests/linux/d3d12/i3_cube.c 180); rc=$?
+    printf '%s\n' "$out" | tail -10
+    if [ $rc -ne 0 ]; then bad "i3: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx "i3 ok"; then bad "i3: no 'i3 ok'"
+    elif ! printf '%s\n' "$out" | grep -Eq "^i3 root signature [1-9][0-9]* bytes, 2 parameter\(s\)$"; then bad "i3: root signature"
+    elif ! printf '%s\n' "$out" | grep -Eq "^i3 pipeline vs [1-9][0-9]* bytes ps [1-9][0-9]* bytes$"; then bad "i3: pipeline state"
+    elif ! printf '%s\n' "$out" | grep -qx "i3 depth 240 x 160 format 40"; then bad "i3: depth target"
+    elif ! printf '%s\n' "$out" | grep -Eq "^i3 vertex buffer 720 bytes, stride 20, at [1-9a-f][0-9a-f]*$"; then bad "i3: vertex buffer"
+    elif ! printf '%s\n' "$out" | grep -qx "i3 textures 2x2 and 1x1, nearest"; then bad "i3: textures"
+    elif ! printf '%s\n' "$out" | grep -qx "i3 drew 36 vertices twice on 2 buffers"; then bad "i3: draws"
+    elif ! $PY tests/linux/gui/pngcheck.py "$B/i3.png" 240x160 \
+            solid:0,0,240,40,101820 solid:0,0,80,160,101820 \
+            solid:82,42,158,56,ffffff solid:82,56,96,104,ffffff \
+            solid:96,56,120,80,ff0000 solid:120,56,144,80,00ff00 \
+            solid:96,80,120,104,0000ff solid:120,80,144,104,ffff00 \
+            absent:96,56,144,104,ffffff,0 > "$B/i3.px" 2>&1; then
+        bad "i3: the cubes, the texels or the depth test are not where the program put them"
+        sed -n '1,12p' "$B/i3.px"
+    else ok "i3 textured cube from root constants, an SRV table, a static sampler and a depth buffer"
     fi
 fi
 
