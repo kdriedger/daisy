@@ -12,7 +12,7 @@ set -u
 cd "$(dirname "$0")/../../.." || exit 1
 B=build/linux/d3d11; X=build/win; PY="python3 -I"
 mkdir -p $B $X
-IMPL="h1 h2"
+IMPL="h1 h2 h3"
 want="${*:-$IMPL}"
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
@@ -30,7 +30,7 @@ $PY tools/gen_d11v_tables.py --check > /dev/null \
 # bytes moved without the bake being re-run would be a device that cannot find its SPIR-V, which
 # looks exactly like a program that never drew.
 $PY tools/d11v_blobh.py --check > /dev/null \
-    || { bad "tests/linux/d3d11/h2_shaders.h is stale: run python3 -I tools/d11v_blobh.py"; exit 1; }
+    || { bad "tests/linux/d3d11/d11v_shaders.h is stale: run python3 -I tools/d11v_blobh.py"; exit 1; }
 $PY tools/d11v_dxbc.py --bake w64/shaders/d3d11 -o w64/linux/d11v_spv.inc --check > /dev/null \
     || { bad "w64/linux/d11v_spv.inc is stale: run python3 -I tools/d11v_dxbc.py --bake w64/shaders/d3d11 -o w64/linux/d11v_spv.inc"; exit 1; }
 
@@ -87,6 +87,33 @@ if sel h2; then
             sample:120,101,555655,6 sample:120,80,7f4140,6 > "$B/h2.px" 2>&1; then
         bad "h2: the triangle is not where its vertices put it"; sed -n '1,12p' "$B/h2.px"
     else ok "h2: two DXBC shaders, an input layout and Draw(3) put an interpolated triangle on screen"
+    fi
+fi
+
+# ---- h3: a texture, a constant buffer, and a depth buffer -------------------------------------
+# One vertex buffer, two draws, and only cb0 changes between them: the two cubes differ in size and
+# place because sixty-four bytes arrived in the vertex shader.  The far cube is drawn second and is
+# wider than the near one, so white where its rim shows and no white where the near cube covers it
+# is a depth test that rejected fragments, not a draw order that happened to look right.
+if sel h3; then
+    echo "== h3 textured cube, constants and depth"
+    out=$(d11_exe h3 tests/linux/d3d11/h3_cube.c 180); rc=$?
+    printf '%s\n' "$out" | tail -7
+    if [ $rc -ne 0 ]; then bad "h3: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'h3 ok'; then bad "h3: the program did not report ok"
+    elif ! printf '%s\n' "$out" | grep -q 'h3 shaders vs 564 bytes ps 296 bytes'; then bad "h3: the shader blobs are not the recorded ones"
+    elif ! printf '%s\n' "$out" | grep -q 'h3 layout elements 2 stride 20'; then bad "h3: input layout"
+    elif ! printf '%s\n' "$out" | grep -q 'h3 constants 64 bytes'; then bad "h3: the constant buffer is not the 64-byte one the shader reads"
+    elif ! printf '%s\n' "$out" | grep -q 'h3 depth 240 x 160 format 40'; then bad "h3: depth target"
+    elif [ ! -f "$B/h3.png" ]; then bad "h3: no frame was written"
+    elif ! $PY tests/linux/gui/pngcheck.py "$B/h3.png" 240x160 \
+            solid:0,0,240,40,101820 solid:0,0,80,160,101820 \
+            solid:82,42,158,56,ffffff solid:82,56,96,104,ffffff \
+            solid:96,56,120,80,ff0000 solid:120,56,144,80,00ff00 \
+            solid:96,80,120,104,0000ff solid:120,80,144,104,ffff00 \
+            absent:96,56,144,104,ffffff,0 > "$B/h3.px" 2>&1; then
+        bad "h3: the two cubes are not where the constants put them"; sed -n '1,12p' "$B/h3.px"
+    else ok "h3: one vertex buffer, two constant-buffer matrices, four texels, and a far cube the depth buffer kept out"
     fi
 fi
 

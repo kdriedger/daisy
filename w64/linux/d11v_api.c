@@ -92,6 +92,8 @@ void *d11v_obj_of(size_t n, uint32_t kind) {
     case K_D11_VS:  return d11v_obj_new(n, kind, d11v_vt_ID3D11VertexShader);
     case K_D11_PS:  return d11v_obj_new(n, kind, d11v_vt_ID3D11PixelShader);
     case K_D11_IL:  return d11v_obj_new(n, kind, d11v_vt_ID3D11InputLayout);
+    case K_D11_SRV: return d11v_obj_new(n, kind, d11v_vt_ID3D11ShaderResourceView);
+    case K_D11_SAMP: return d11v_obj_new(n, kind, d11v_vt_ID3D11SamplerState);
     default: return 0;
     }
 }
@@ -106,6 +108,14 @@ static uint32_t obj_release(d9v_obj *o) {
     if (o->kind == K_D11_RTV || o->kind == K_D11_DSV) {
         d11v_view *v = (d11v_view *)o;
         if (v->vkview) vkDestroyImageView(g_vk.dev, v->vkview, 0);
+    }
+    if (o->kind == K_D11_SRV) {
+        d11v_srv *sv = (d11v_srv *)o;
+        if (sv->vkview) vkDestroyImageView(g_vk.dev, sv->vkview, 0);
+    }
+    if (o->kind == K_D11_SAMP) {
+        d11v_samp *sp = (d11v_samp *)o;
+        if (sp->s) vkDestroySampler(g_vk.dev, sp->s, 0);
     }
     if (o->kind == K_D11_VS || o->kind == K_D11_PS) {
         d11v_shader *sh = (d11v_shader *)o;
@@ -141,6 +151,8 @@ static const char *const *names_of(uint32_t kind) {
     static const char *const vs[] = {"ID3D11VertexShader", "ID3D11DeviceChild", "IUnknown", 0};
     static const char *const ps[] = {"ID3D11PixelShader", "ID3D11DeviceChild", "IUnknown", 0};
     static const char *const il[] = {"ID3D11InputLayout", "ID3D11DeviceChild", "IUnknown", 0};
+    static const char *const srv[] = {"ID3D11ShaderResourceView", "ID3D11View", "ID3D11DeviceChild", "IUnknown", 0};
+    static const char *const samp[] = {"ID3D11SamplerState", "ID3D11DeviceChild", "IUnknown", 0};
     switch (kind) {
     case K_D11_DEV: return dev;
     case K_D11_CTX: return ctx;
@@ -152,6 +164,8 @@ static const char *const *names_of(uint32_t kind) {
     case K_D11_VS: return vs;
     case K_D11_PS: return ps;
     case K_D11_IL: return il;
+    case K_D11_SRV: return srv;
+    case K_D11_SAMP: return samp;
     default: return 0;
     }
 }
@@ -379,6 +393,98 @@ static int32_t view_new(void *s, uint32_t kind, void *res, const void *desc, voi
     return 0;
 }
 
+/* ---- a resource view and a sampler ---- */
+uint64_t d11v_srv_new(d11v_dev *d, void *res, const void *desc, void **out) {
+    if (!out) return E_POINTER_;
+    *out = 0;
+    if (!res) return E_INVALIDARG;
+    if (((d9v_obj *)res)->kind != K_D11_TEX) { say("CreateShaderResourceView: not a texture 2D"); return E_INVALIDARG; }
+    d11v_tex *t = (d11v_tex *)res;
+    d11v_srv *v = d11v_obj_of(sizeof *v, K_D11_SRV);
+    v->dev = d; v->tex = t;
+    /* D3D11_SHADER_RESOURCE_VIEW_DESC: Format at 0, ViewDimension at 4 */
+    if (desc) { v->fmt = rd32(desc, 0); v->dim = rd32(desc, 4); }
+    else { v->fmt = t->fmt; v->dim = 4; }
+    uint32_t want = v->fmt ? v->fmt : t->fmt;
+    if (want != t->fmt) {
+        VkFormat f = d11v_vkfmt(want);
+        if (f == VK_FORMAT_UNDEFINED) { say("view format %u has no Vulkan image here", want); free(v); return E_INVALIDARG; }
+        VkImageViewCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        ci.image = t->img; ci.viewType = VK_IMAGE_VIEW_TYPE_2D; ci.format = f;
+        ci.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        ci.subresourceRange.levelCount = 1; ci.subresourceRange.layerCount = 1;
+        if (vkCreateImageView(g_vk.dev, &ci, 0, &v->vkview) != VK_SUCCESS) { say("no view for format %u", want); free(v); return E_FAIL; }
+    }
+    if (d9v_trace()) say("CreateShaderResourceView: %ux%u format %u, dimension %u", t->w, t->h, t->fmt, v->dim);
+    *out = v;
+    return 0;
+}
+
+/* D3D11_SAMPLER_DESC, by offset.  The filter enum packs its three axes into bits of one number:
+ * 0x1 is mip linear, 0x4 is mag linear, 0x10 is min linear, so 0x15 is the usual "linear" and 0x55
+ * is anisotropic. */
+#define SM_FILTER 0
+#define SM_U 4
+#define SM_V 8
+#define SM_W 12
+#define SM_BIAS 16
+#define SM_ANISO 20
+#define SM_CMP 24
+#define SM_BORDER 28
+#define SM_MINLOD 44
+#define SM_MAXLOD 48
+
+static VkSamplerAddressMode addr_of(uint32_t a) {
+    switch (a) {
+    case 1: return VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    case 2: return VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
+    case 3: return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    case 4: return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+    case 5: return VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE;
+    default: return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    }
+}
+
+uint64_t d11v_samp_new(d11v_dev *d, const void *desc, void **out) {
+    if (!out) return E_POINTER_;
+    *out = 0;
+    if (!desc) return E_INVALIDARG;
+    d11v_samp *s = d11v_obj_of(sizeof *s, K_D11_SAMP);
+    s->dev = d;
+    s->filter = rd32(desc, SM_FILTER);
+    s->u = rd32(desc, SM_U); s->v = rd32(desc, SM_V); s->w = rd32(desc, SM_W);
+    s->maxaniso = rd32(desc, SM_ANISO); s->cmp = rd32(desc, SM_CMP);
+    memcpy(&s->lodbias, (const char *)desc + SM_BIAS, 4);
+    memcpy(s->border, (const char *)desc + SM_BORDER, 16);
+    memcpy(&s->minlod, (const char *)desc + SM_MINLOD, 4);
+    memcpy(&s->maxlod, (const char *)desc + SM_MAXLOD, 4);
+    if (s->filter & 0x80) { say("CreateSamplerState: comparison filters are not backed"); free(s); return E_INVALIDARG; }
+    VkSamplerCreateInfo ci = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+    int aniso = s->filter == 0x55;
+    ci.magFilter = (s->filter & 0x4) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+    ci.minFilter = (s->filter & 0x10) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+    ci.mipmapMode = (s->filter & 0x1) ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    ci.addressModeU = addr_of(s->u); ci.addressModeV = addr_of(s->v); ci.addressModeW = addr_of(s->w);
+    ci.mipLodBias = s->lodbias;
+    ci.anisotropyEnable = aniso ? VK_TRUE : VK_FALSE;
+    ci.maxAnisotropy = aniso ? (s->maxaniso ? (float)s->maxaniso : 1.0f) : 1.0f;
+    /* the border colour a program asked for is a float4; Vulkan's custom one needs an extension, so
+     * black and white are the two it can say and anything else is said out loud */
+    ci.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK;
+    if (s->u == 4 || s->v == 4 || s->w == 4) {
+        if (s->border[0] > 0.5f && s->border[1] > 0.5f && s->border[2] > 0.5f) ci.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
+        else if (s->border[0] || s->border[1] || s->border[2]) say("CreateSamplerState: border colour is not black or white, using black");
+    }
+    ci.minLod = s->minlod; ci.maxLod = s->maxlod > 0.0f ? s->maxlod : 1000.0f;
+    if (vkCreateSampler(g_vk.dev, &ci, 0, &s->s) != VK_SUCCESS) {
+        say("CreateSamplerState: Vulkan refused the sampler"); free(s); return E_FAIL;
+    }
+    if (d9v_trace()) say("CreateSamplerState: filter %#x, address %u %u %u, lod %g..%g", s->filter, s->u, s->v,
+                         s->w, s->minlod, s->maxlod);
+    *out = s;
+    return 0;
+}
+
 /* ---- the swap chain ---- */
 static d11v_swap *swap_new(d11v_dev *d, const void *sd) {
     if (!sd) return 0;
@@ -532,7 +638,17 @@ static void ctx_clear_dsv(d11v_ctxobj *c, d11v_view *v, uint32_t flags, float de
 }
 
 /* ---- dispatch ---- */
-uint64_t d11v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a) {
+/* A single-precision argument arrives in the low thirty-two bits of an xmm register; the thunk
+ * read that register as a double, so its bit pattern is a double's and the float is the bottom
+ * half of it. */
+static float fbits32(uint64_t v) {
+    union { uint32_t u; float f; } c;
+    c.u = (uint32_t)v;
+    return c.f;
+}
+
+uint64_t d11v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x) {
+    (void)x;
     d9v_obj *o = (d9v_obj *)s;
     if (!o) return 0;
     if (m == 0) return (uint64_t)(uintptr_t)obj_qi(o, (const void *)(uintptr_t)a[1], (void **)(uintptr_t)a[2],
@@ -571,6 +687,12 @@ uint64_t d11v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a) {
         case D11V_M_ID3D11Device_CreateBuffer:
             return (uint64_t)(uintptr_t)d11v_buf_new((d11v_dev *)o, (const void *)(uintptr_t)a[1],
                                                      (const void *)(uintptr_t)a[2], (void **)(uintptr_t)a[3]);
+        case D11V_M_ID3D11Device_CreateShaderResourceView:
+            return (uint64_t)(uintptr_t)d11v_srv_new((d11v_dev *)o, (void *)(uintptr_t)a[1],
+                                                     (const void *)(uintptr_t)a[2], (void **)(uintptr_t)a[3]);
+        case D11V_M_ID3D11Device_CreateSamplerState:
+            return (uint64_t)(uintptr_t)d11v_samp_new((d11v_dev *)o, (const void *)(uintptr_t)a[1],
+                                                      (void **)(uintptr_t)a[2]);
         default: break;
         }
         break;
@@ -581,7 +703,11 @@ uint64_t d11v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a) {
             ctx_clear_rtv(c, (d11v_view *)(uintptr_t)a[1], (const float *)(uintptr_t)a[2]);
             return 0;
         case D11V_M_ID3D11DeviceContext_ClearDepthStencilView:
-            ctx_clear_dsv(c, (d11v_view *)(uintptr_t)a[1], (uint32_t)a[2], (float)(uint32_t)a[3], (uint8_t)a[4]);
+            /* the depth is a float, so it is in xmm0 and not in the integer registers at all;
+             * a[3] is the stencil, which is why reading it here cleared to whatever the program
+             * passed for stencil */
+            ctx_clear_dsv(c, (d11v_view *)(uintptr_t)a[1], (uint32_t)a[2],
+                          x ? fbits32(x[0]) : 1.0f, (uint8_t)a[3]);
             return 0;
         case D11V_M_ID3D11DeviceContext_OMSetRenderTargets: {
             uint32_t n = (uint32_t)a[1];
@@ -631,6 +757,66 @@ uint64_t d11v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a) {
             if (start + n > c->nvb) c->nvb = start + n;
             if (d9v_trace()) say("IASetVertexBuffers: %u from slot %u, stride %u", n, start,
                                  strides ? strides[0] : 0);
+            return 0;
+        }
+        case D11V_M_ID3D11DeviceContext_VSSetConstantBuffers:
+        case D11V_M_ID3D11DeviceContext_PSSetConstantBuffers: {
+            int ps = (int)(m == D11V_M_ID3D11DeviceContext_PSSetConstantBuffers);
+            uint32_t start = (uint32_t)a[1], n = (uint32_t)a[2];
+            void *const *b = (void *const *)(uintptr_t)a[3];
+            d11v_buf **arr = ps ? c->pcb : c->vcb;
+            if (start >= 4) { say("%sSetConstantBuffers: slot %u, and this backend binds four", ps ? "PS" : "VS", start); return 0; }
+            if (start + n > 4) { say("%sSetConstantBuffers: %u from slot %u, clamped to four slots", ps ? "PS" : "VS", n, start); n = 4 - start; }
+            for (uint32_t i = 0; i < n; i++) arr[start + i] = b ? (d11v_buf *)b[i] : 0;
+            if (d9v_trace()) say("%sSetConstantBuffers: %u from slot %u", ps ? "PS" : "VS", n, start);
+            return 0;
+        }
+        case D11V_M_ID3D11DeviceContext_VSSetShaderResources:
+        case D11V_M_ID3D11DeviceContext_PSSetShaderResources: {
+            int ps = (int)(m == D11V_M_ID3D11DeviceContext_PSSetShaderResources);
+            uint32_t start = (uint32_t)a[1], n = (uint32_t)a[2];
+            void *const *rv = (void *const *)(uintptr_t)a[3];
+            if (!ps) { say("VSSetShaderResources: textures in a vertex shader are not backed"); return 0; }
+            if (start >= 8) { say("PSSetShaderResources: slot %u, and this backend binds eight", start); return 0; }
+            if (start + n > 8) { say("PSSetShaderResources: %u from slot %u, clamped to eight", n, start); n = 8 - start; }
+            for (uint32_t i = 0; i < n; i++) c->srv[start + i] = rv ? (d11v_srv *)rv[i] : 0;
+            if (d9v_trace()) say("PSSetShaderResources: %u from slot %u", n, start);
+            return 0;
+        }
+        case D11V_M_ID3D11DeviceContext_VSSetSamplers:
+        case D11V_M_ID3D11DeviceContext_PSSetSamplers: {
+            int ps = (int)(m == D11V_M_ID3D11DeviceContext_PSSetSamplers);
+            uint32_t start = (uint32_t)a[1], n = (uint32_t)a[2];
+            void *const *sp = (void *const *)(uintptr_t)a[3];
+            if (!ps) { say("VSSetSamplers: samplers in a vertex shader are not backed"); return 0; }
+            if (start >= 8) { say("PSSetSamplers: slot %u, and this backend binds eight", start); return 0; }
+            if (start + n > 8) { say("PSSetSamplers: %u from slot %u, clamped to eight", n, start); n = 8 - start; }
+            for (uint32_t i = 0; i < n; i++) c->samp[start + i] = sp ? (d11v_samp *)sp[i] : 0;
+            if (d9v_trace()) say("PSSetSamplers: %u from slot %u", n, start);
+            return 0;
+        }
+        case D11V_M_ID3D11DeviceContext_UpdateSubresource: {
+            d9v_obj *dst = (d9v_obj *)(uintptr_t)a[1];
+            uint32_t sub = (uint32_t)a[2];
+            const void *box = (const void *)(uintptr_t)a[3];
+            const void *src = (const void *)(uintptr_t)a[4];
+            if (!dst || !src) return 0;
+            if (dst->kind != K_D11_BUF) {
+                say("UpdateSubresource: only a buffer is backed, not this resource kind %u", dst->kind);
+                return 0;
+            }
+            d11v_buf *b = (d11v_buf *)dst;
+            if (sub) { say("UpdateSubresource: buffer subresource %u", sub); return 0; }
+            if (box) {
+                /* D3D11_BOX is six UINTs: left, top, front, right, bottom, back.  For a buffer only
+                 * left and right mean anything, and they are a byte range. */
+                uint32_t l = rd32(box, 0), r = rd32(box, 12);
+                if (l > b->bytes || r > b->bytes || r < l) { say("UpdateSubresource: bytes %u..%u of %u", l, r, b->bytes); return 0; }
+                memcpy(b->data + l, src, r - l);
+            } else {
+                memcpy(b->data, src, b->bytes);
+            }
+            if (d9v_trace()) say("UpdateSubresource: %u bytes into a %u-byte buffer", box ? rd32(box, 12) - rd32(box, 0) : b->bytes, b->bytes);
             return 0;
         }
         case D11V_M_ID3D11DeviceContext_IASetPrimitiveTopology:
@@ -705,6 +891,40 @@ uint64_t d11v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a) {
             if (!p) return E_POINTER_;
             memset(p, 0, 24);
             wr32(p, 0, v->fmt); wr32(p, 4, v->dim);
+            return 0;
+        }
+        break;
+    }
+    case D11V_IF_ID3D11ShaderResourceView: {
+        d11v_srv *v = (d11v_srv *)o;
+        switch (m) {
+        case D11V_M_ID3D11ShaderResourceView_GetResource:
+            if (a[1]) { *(void **)(uintptr_t)a[1] = v->tex; obj_addref(&v->tex->hdr); }
+            return 0;
+        case D11V_M_ID3D11ShaderResourceView_GetDesc: {
+            void *p = (void *)(uintptr_t)a[1];
+            if (!p) return E_POINTER_;
+            memset(p, 0, 20);                       /* D3D11_SHADER_RESOURCE_VIEW_DESC is 20 bytes */
+            wr32(p, 0, v->fmt); wr32(p, 4, v->dim);
+            return 0;
+        }
+        default: break;
+        }
+        break;
+    }
+    case D11V_IF_ID3D11SamplerState: {
+        d11v_samp *s = (d11v_samp *)o;
+        if (m == D11V_M_ID3D11SamplerState_GetDesc) {
+            void *p = (void *)(uintptr_t)a[1];
+            if (!p) return E_POINTER_;
+            memset(p, 0, 52);                       /* D3D11_SAMPLER_DESC is 52 bytes */
+            wr32(p, SM_FILTER, s->filter);
+            wr32(p, SM_U, s->u); wr32(p, SM_V, s->v); wr32(p, SM_W, s->w);
+            memcpy((char *)p + SM_BIAS, &s->lodbias, 4);
+            wr32(p, SM_ANISO, s->maxaniso); wr32(p, SM_CMP, s->cmp);
+            memcpy((char *)p + SM_BORDER, s->border, 16);
+            memcpy((char *)p + SM_MINLOD, &s->minlod, 4);
+            memcpy((char *)p + SM_MAXLOD, &s->maxlod, 4);
             return 0;
         }
         break;

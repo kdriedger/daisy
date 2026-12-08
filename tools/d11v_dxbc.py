@@ -167,6 +167,7 @@ INTERP_BITS = {v: k for k, v in INTERP_NAMES.items()}
 RES_DIM_NAMES = {0: 'unknown', 1: 'buffer', 2: 'texture1d', 3: 'texture2d', 4: 'texture2dms',
                  5: 'texture3d', 6: 'texturecube', 7: 'texture1darray', 8: 'texture2darray',
                  9: 'texture2dmsarray', 10: 'texturecubearray'}
+RES_DIM_NUM = {v: k for k, v in RES_DIM_NAMES.items()}
 
 # D3D10_SB_COMPONENT_MASK bits 0..3: x=1, y=2, z=4, w=8.
 MASK_X, MASK_Y, MASK_Z, MASK_W = 0x1, 0x2, 0x4, 0x8
@@ -737,9 +738,9 @@ def disassemble_container(blob, offset=0):
 # test-fixture generator, not a second fxc.
 # ---------------------------------------------------------------------------------------
 
-ASM_OPS = ('mov', 'mul', 'add', 'dp4')
+ASM_OPS = ('mov', 'mul', 'add', 'dp4', 'sample')
 ASM_OPCODE = {'mov': OPNUM['MOV'], 'mul': OPNUM['MUL'], 'add': OPNUM['ADD'],
-              'dp4': OPNUM['DP4']}
+              'dp4': OPNUM['DP4'], 'sample': OPNUM['SAMPLE']}
 ASM_SEMANTIC_SKIP = {'vertex', 'pixel', 'geometry', 'hull', 'domain', 'compute', 'linear',
                      'centroid', 'noperspective', 'sample', 'constant', 'float', 'float1',
                      'float2', 'float3', 'float4', 'uint', 'sint', 'int'}
@@ -801,10 +802,10 @@ def _parse_operand_text(text):
         while len(vals) < 4:
             vals.append(0.0)
         return ('imm', tuple(vals[:4]))
-    m = re.match(r'^(v|o|r|cb)(\d+)(?:\[(\d+)\])?(?:\.([xyzw]+))?$', text)
+    m = re.match(r'^(v|o|r|cb|t|s)(\d+)(?:\[(\d+)\])?(?:\.([xyzw]+))?$', text)
     if not m:
         raise DxbcError('cannot parse operand %r' % text)
-    kind = {'v': 1, 'o': 2, 'r': 0, 'cb': 8}[m.group(1)]
+    kind = {'v': 1, 'o': 2, 'r': 0, 'cb': 8, 't': 7, 's': 6}[m.group(1)]
     reg = int(m.group(2))
     idx = int(m.group(3)) if m.group(3) is not None else 0
     comps = list(m.group(4)) if m.group(4) else list(COMP)
@@ -839,6 +840,8 @@ class AsmShader:
         self.outputs = []      # (reg, comps, semantic, sysval)
         self.temps = 0
         self.cbs = []          # (slot, size)
+        self.res = []          # (slot, dimension) from dcl_resource
+        self.samp = []         # slot from dcl_sampler
         self.body = []         # token lists, filled in order
         self.lines = 0
 
@@ -868,6 +871,23 @@ def assemble_text(text, source='<asm>'):
             if not m:
                 raise DxbcError('%s:%d: dcl_constant_buffer wants cb#[size]' % (source, lineno))
             sh.cbs.append((int(m.group(1)), int(m.group(2))))
+        elif head == 'dcl_resource':
+            # dcl_resource t0, texture2d, float4 - the return type is always float here, because
+            # the translator emits a sampler2D and nothing else reads a texture
+            m = re.match(r'^t(\d+)', words[1])
+            if not m:
+                raise DxbcError('%s:%d: dcl_resource wants t# as its first operand'
+                                % (source, lineno))
+            dim = words[2].lower().rstrip(',') if len(words) > 2 else 'texture2d'
+            if dim not in RES_DIM_NAMES.values():
+                raise DxbcError('%s:%d: %r is not a resource dimension' % (source, lineno, dim))
+            sh.res.append((int(m.group(1)), dim))
+        elif head == 'dcl_sampler':
+            m = re.match(r'^s(\d+)', words[1])
+            if not m:
+                raise DxbcError('%s:%d: dcl_sampler wants s# as its first operand'
+                                % (source, lineno))
+            sh.samp.append(int(m.group(1)))
         elif head in ('dcl_input', 'dcl_input_ps', 'dcl_input_siv'):
             iv = 1 if head != 'dcl_input_ps' else 2
             target = words[iv].split(',')[0]
@@ -917,6 +937,13 @@ def assemble_text(text, source='<asm>'):
         body.append([OPNUM['DCL_TEMPS'], sh.temps])
     for slot, size in sh.cbs:
         body.append(_enc_dcl_cb(slot, size))
+    for slot, dim in sh.res:
+        # D3D10_SB_RETURN_TYPE FLOAT in all four lanes, which is what the translator emits: a
+        # sampler2D hands back a vec4 whatever the declaration says.
+        head = OPNUM['DCL_RESOURCE'] | (RES_DIM_NUM[dim] << 11)
+        body.append([head] + _enc_reg(7, slot, list(COMP), True) + [slot, 0x5555])
+    for slot in sh.samp:
+        body.append([OPNUM['DCL_SAMPLER']] + _enc_reg(6, slot, list(COMP), True) + [slot])
     for reg, comps, semantic, sysval, interp in sh.inputs:
         kind = OPNUM['DCL_INPUT_PS'] if interp else OPNUM['DCL_INPUT']
         toks = _enc_reg(1, reg, comps, True) + [reg]   # operand token, then its register
@@ -1018,7 +1045,7 @@ def make_container(chunks):
 # not reach the table.
 # ---------------------------------------------------------------------------------------
 
-TRANSLATABLE = {OPNUM['MOV'], OPNUM['MUL'], OPNUM['ADD'], OPNUM['DP4'], OPNUM['RET']}
+TRANSLATABLE = {OPNUM['MOV'], OPNUM['MUL'], OPNUM['ADD'], OPNUM['DP4'], OPNUM['SAMPLE'], OPNUM['RET']}
 
 
 def _fmt(value):
@@ -1041,6 +1068,8 @@ def translate(prog, isg, osg, source='<blob>'):
     is_ps = stage == 'ps'
     decls = {'in': [], 'out': [], 'cb': {}, 'temps': 0}
     cb_used = {}
+    tex_used = {}                # texture slot -> the sampler slot the program samples it with
+    tex_decl = {}                # texture slot -> dimension, from dcl_resource
     position_reg = None
 
     for ins in prog.instrs:
@@ -1068,6 +1097,11 @@ def translate(prog, isg, osg, source='<blob>'):
             decls['cb'][cb.idx[0]] = cb.idx[1] if len(cb.idx) > 1 else 0
         elif op == OPNUM['DCL_GLOBAL_FLAGS']:
             pass
+        elif op == OPNUM['DCL_RESOURCE']:
+            t = ins.ops[0]
+            tex_decl[t.idx[0]] = ins.ctrl & 0x1f
+        elif op == OPNUM['DCL_SAMPLER']:
+            pass
         elif op == OPNUM['CUSTOMDATA']:
             pass
         elif op in DCL_LAYOUT or op not in TRANSLATABLE:
@@ -1087,6 +1121,10 @@ def translate(prog, isg, osg, source='<blob>'):
                 slot = o.idx[0]
                 need = (o.idx[1] if len(o.idx) > 1 else 0) + 1
                 cb_used[slot] = max(cb_used.get(slot, 0), need)
+        if ins.opcode == OPNUM['SAMPLE']:
+            # sample dst, coord, resource, sampler: the pair has to travel with the blob, because
+            # D3D binds textures and samplers separately and a Vulkan combined sampler needs both.
+            tex_used[ins.ops[2].idx[0]] = ins.ops[3].idx[0]
     for slot, need in cb_used.items():
         decls['cb'][slot] = max(decls['cb'].get(slot, 0), need)
 
@@ -1128,6 +1166,18 @@ def translate(prog, isg, osg, source='<blob>'):
                     parts.append(sep.join(_comp(s, prog, comp) for s in srcs))
             rhs = parts[0] if ncomp == 1 else '%s(%s)' % (_glsl_vec_type(ncomp),
                                                          ', '.join(parts))
+        elif op == OPNUM['SAMPLE']:
+            coord, tex, samp = ins.ops[1], ins.ops[2], ins.ops[3]
+            if tex.kind != 7 or samp.kind != 6:
+                raise DxbcError('sample at token %d does not name a t# and an s#' % ins.index)
+            if tex.idx[0] not in tex_decl:
+                raise DxbcError('sample reads t%d, which the program never declared'
+                                % tex.idx[0])
+            if tex_decl[tex.idx[0]] != 3:
+                raise DxbcError('sample reads t%d as %s, and only texture2d is in the scope of '
+                                'this rung' % (tex.idx[0], RES_DIM_NAMES.get(tex_decl[tex.idx[0]])))
+            rhs = 'texture(t%d, vec2(%s, %s))' % (tex.idx[0], _comp(coord, prog, 'x'),
+                                                  _comp(coord, prog, 'y'))
         else:
             raise DxbcError('opcode %d (%s) is not in the translation subset'
                             % (op, ins.name.lower()))
@@ -1152,8 +1202,18 @@ def translate(prog, isg, osg, source='<blob>'):
             loc += 1
     for slot in sorted(cb_used):
         size = max(decls['cb'].get(slot, 0), cb_used[slot], 1)
+        # Vertex and pixel constant buffers are separate slot spaces in D3D - cb0 of the vertex
+        # shader and cb0 of the pixel shader are two different bindings - so the pixel shader's
+        # slots start at 8 and the vertex shader's at 0.
         out.append('layout(std140, set = 0, binding = %d) uniform cb%d_block { vec4 cb%d[%d]; };'
-                   % (slot, slot, slot, size))
+                   % (slot + (8 if is_ps else 0), slot, slot, size))
+    for slot in sorted(tex_used):
+        if not is_ps:
+            raise DxbcError('t%d is sampled in a vertex shader, and only a pixel shader reads '
+                            'textures in this rung' % slot)
+        # binding 16 and up is where textures live: one set, constants first, so the pipeline
+        # layout is the same one for every program.
+        out.append('layout(set = 0, binding = %d) uniform sampler2D t%d;' % (16 + slot, slot))
     if is_ps and not decls['out']:
         raise DxbcError('pixel shader declares no output')
     out.append('')
@@ -1172,7 +1232,11 @@ def translate(prog, isg, osg, source='<blob>'):
         out.append('    gl_Position = vec4(o%d.x, -o%d.y, o%d.z, o%d.w);'
                    % (position_reg, position_reg, position_reg, position_reg))
     out.append('}')
-    return '\n'.join(out) + '\n'
+    # What the runtime needs besides the SPIR-V: which constant buffer slots the program declares,
+    # and which sampler slot each texture is sampled with.  Vulkan wants one combined sampler where
+    # D3D hands over two objects, and only the blob knows the pair.
+    meta = {'cbs': sorted(cb_used), 'texsamp': {k: tex_used[k] for k in sorted(tex_used)}}
+    return '\n'.join(out) + '\n', meta
 
 
 def _glsl_reg(op, decls, is_ps, position_reg, dst=False):
@@ -1259,11 +1323,18 @@ INC_NOTE = """/* generated by tools/d11v_dxbc.py - do not edit.
  * The hash is FNV-1a 64 over every byte of the blob, the same function tools/d9v_bake.py
  * uses for SM2/SM3.  Rows are sorted by hash so the file does not move when a directory
  * listing does.
+ *
+ * Two things travel with each blob besides its words: the constant buffer slots the program
+ * declares (cbs, ncb) and the resource-to-sampler pairs it samples with (ts, ntex).  D3D binds
+ * a texture and a sampler as separate objects and Vulkan takes one combined descriptor, so the
+ * pairing can only come from the program's own instructions.
  */
 
 #pragma once
 
-typedef struct d11v_spvblob { uint64_t hash; uint32_t n; uint32_t ps; uint32_t nin; const char *const *insem; const uint32_t *code; } d11v_spvblob;
+typedef struct d11v_spvblob { uint64_t hash; uint32_t n; uint32_t ps; uint32_t nin; const char *const *insem; const uint32_t *code;
+                              uint32_t ncb; const uint8_t *cbs;
+                              uint32_t ntex; const uint8_t *ts; } d11v_spvblob;
 """
 
 
@@ -1305,7 +1376,7 @@ def bake_blob(path, data):
     prog, isg, osg = programs[0]
     name = os.path.basename(path)
     try:
-        glsl_text = translate(prog, isg, osg, name)
+        glsl_text, meta = translate(prog, isg, osg, name)
     except DxbcError as e:
         raise DxbcError('%s: %s' % (name, e))
     spv = compile_glsl(glsl_text, 'frag' if prog.stage() == 'ps' else 'vert',
@@ -1322,6 +1393,8 @@ def bake_blob(path, data):
         'dxbc_bytes': len(data),
         'tag': prog.tag(),
         'sha256': hashlib.sha256(data).hexdigest(),
+        'cbs': meta['cbs'],
+        'texsamp': meta['texsamp'],
     }
 
 
@@ -1343,11 +1416,21 @@ def render_inc(rows):
         else:
             out.append('static const char *const dxbc_%s_in[] = { 0 };' % h)
         out.append('')
+        out.append('static const uint8_t dxbc_%s_cb[] = { %s };   /* constant buffer slots */'
+                   % (h, ', '.join(str(v) for v in r['cbs']) or '0'))
+        ts = []
+        for slot in sorted(r['texsamp']):
+            ts += [str(slot), str(r['texsamp'][slot])]
+        out.append('static const uint8_t dxbc_%s_ts[] = { %s };   /* t# -> s# pairs */'
+                   % (h, ', '.join(ts) or '0'))
+        out.append('')
     out.append('static const d11v_spvblob d11v_spvs[] = {')
     for r in rows:
         h = '%016x' % r['hash']
-        out.append('    { 0x%sull, %d, %d, %d, dxbc_%s_in, dxbc_%s },   /* %s */'
-                   % (h, len(r['words']), r['ps'], r['nin'], h, h, r['file']))
+        out.append('    { 0x%sull, %d, %d, %d, dxbc_%s_in, dxbc_%s, %d, dxbc_%s_cb, %d, '
+                   'dxbc_%s_ts },   /* %s */'
+                   % (h, len(r['words']), r['ps'], r['nin'], h, h, len(r['cbs']), h,
+                      len(r['texsamp']), h, r['file']))
     out.append('};')
     out.append('static const uint32_t d11v_nspvs = sizeof d11v_spvs / sizeof d11v_spvs[0];')
     return '\n'.join(out) + '\n'

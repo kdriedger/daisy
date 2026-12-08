@@ -14,7 +14,7 @@
  */
 #include "win32mini.h"
 #include "d3d11.h"
-#include "h2_shaders.h"
+#include "d11v_shaders.h"
 
 _Static_assert(sizeof(D3D11_BUFFER_DESC) == 24, "D3D11_BUFFER_DESC is 24 bytes");
 _Static_assert(__builtin_offsetof(D3D11_BUFFER_DESC, BindFlags) == 8, "bind flags at 8");

@@ -135,13 +135,23 @@ def gen_inc(vt, iids, sigs, order):
             o.append("#define D11V_M_%s_%s %d" % (i, meth, idx))
     o.append("")
     args = ", ".join("uint64_t a%d" % k for k in range(12))
+    # Floating-point arguments live in a different register file: a Windows x64 call puts them in
+    # xmm0..3 and they do not consume a slot in the integer sequence, so a thunk declared only with
+    # integer parameters cannot see them at all.  ClearDepthStencilView is the case that matters -
+    # its Depth is a float that arrives in xmm0 while the view, the clear flags and the stencil sit
+    # in the integer registers - so every thunk also takes eight doubles and hands their bit
+    # patterns over beside the integers.
+    fargs = ", ".join("double x%d" % k for k in range(8))
+    fbits = ", ".join("d11v_dblbits(x%d)" % k for k in range(8))
     for i in order:
         o.append("static const char *const d11v_m_%s[] = {%s};"
                  % (i, ", ".join('"%s"' % m for m in vt[i])))
         for idx in range(len(vt[i])):
-            o.append("static uint64_t WINAPI64 d11v_th_%s_%d(void *s, %s) {" % (i, idx, args))
+            o.append("static uint64_t WINAPI64 d11v_th_%s_%d(void *s, %s, %s) {" % (i, idx, args, fargs))
             o.append("    uint64_t a[] = {(uint64_t)(uintptr_t)s, %s};" % args.replace("uint64_t ", ""))
-            o.append("    return d11v_call(s, D11V_IF_%s, %d, a);" % (i, idx))
+            o.append("    uint64_t x[] = {" + fbits + "};")
+            o.append("    (void)x;")
+            o.append("    return d11v_call(s, D11V_IF_%s, %d, a, x);" % (i, idx))
             o.append("}")
         o.append("static void *const d11v_vt_%s[] = {%s};"
                  % (i, ", ".join("(void *)d11v_th_%s_%d" % (i, k) for k in range(len(vt[i])))))

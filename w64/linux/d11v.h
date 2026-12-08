@@ -26,7 +26,7 @@
 /* Objects the D3D11 side owns. The kinds are disjoint from d9v.h's so one dispatch can tell whose
  * object it was handed. */
 enum { K_D11_DEV = 100, K_D11_CTX, K_D11_TEX, K_D11_RTV, K_D11_DSV, K_D11_SWAP, K_D11_BUF,
-       K_D11_VS, K_D11_PS, K_D11_IL };
+       K_D11_VS, K_D11_PS, K_D11_IL, K_D11_SRV, K_D11_SAMP };
 
 typedef struct d11v_tex d11v_tex;
 typedef struct d11v_view d11v_view;
@@ -86,6 +86,25 @@ typedef struct d11v_view {
     VkImageView vkview;           /* only when the view's format differs from the texture's */
 } d11v_view;
 
+/* A resource view the pixel shader reads, and the sampler state it reads it through.  D3D keeps
+ * them apart and Vulkan wants them together, so both are objects here and d11v_draw pairs them the
+ * way the baked blob said the program does: t0 with s0, because that is the instruction. */
+typedef struct d11v_srv {
+    d9v_obj hdr;
+    d11v_dev *dev;
+    d11v_tex *tex;
+    uint32_t fmt, dim;
+    VkImageView vkview;           /* only when the view's format differs from the texture's */
+} d11v_srv;
+
+typedef struct d11v_samp {
+    d9v_obj hdr;
+    d11v_dev *dev;
+    uint32_t filter, u, v, w, cmp, maxaniso;
+    float lodbias, minlod, maxlod, border[4];
+    VkSampler s;
+} d11v_samp;
+
 struct d11v_dev {
     d9v_obj hdr;
     uint32_t fl;                  /* the feature level we tell the program it has */
@@ -97,7 +116,11 @@ struct d11v_dev {
     /* staging: every draw this frame appends its vertices here, because the command buffer is not
      * executed until Present and a program may reuse or rewrite one vertex buffer between draws */
     VkBuffer sbuf; VkDeviceMemory smem; void *smap; VkDeviceSize scap, sused;
-    VkPipelineLayout lplain;      /* no descriptors: the pipelines of rung h2 read no constants */
+    /* one descriptor set per draw, rewritten from the state that draw saw: the frame's command
+     * buffer is not executed until Present, so a set cannot be reused inside a frame */
+    VkDescriptorSetLayout dsl;
+    VkDescriptorPool dpool;
+    VkPipelineLayout lplain;      /* every pipeline shares it: constants at 0..3, textures at 16..23 */
     struct d11v_pipe1 *pipes; int npipes;
 };
 
@@ -112,6 +135,11 @@ struct d11v_ctxobj {
     d11v_buf *vb[16]; uint32_t vb_off[16], vb_stride[16], nvb;
     uint32_t topo;                                        /* D3D11_PRIMITIVE_TOPOLOGY, 0 until set */
     VkViewport vp[16]; uint32_t nvp;
+    /* constant buffers by slot, per stage, because D3D keeps the two slot spaces apart; and the
+     * shader resources and samplers a pixel shader reads */
+    d11v_buf *vcb[4], *pcb[4];
+    d11v_srv *srv[8];
+    d11v_samp *samp[8];
 };
 
 struct d11v_swap {
@@ -127,7 +155,18 @@ struct d11v_swap {
     uint64_t frames;
 };
 
-uint64_t d11v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a);
+/* A thunk reads the xmm registers as doubles, so a float argument sits in the low half of the
+ * double's bit pattern; this is what turns one back into the bits it was holding. */
+static inline uint64_t d11v_dblbits(double d) {
+    union { double d; uint64_t u; } c;
+    c.d = d;
+    return c.u;
+}
+
+/* a[] is the integer argument registers, x[] the eight xmm ones as bit patterns: a float argument
+ * never appears in a[] at all, and the stencil of a depth clear sits in a[] where its depth looks
+ * like it should be. */
+uint64_t d11v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x);
 
 /* d11v_api.c internals the pipeline file shares: the one allocator every object goes through, and
  * the DXGI format map, so a texture and an input element agree about what a format means. */
@@ -138,6 +177,8 @@ VkFormat d11v_vkfmt(uint32_t f);
 /* d11v_pipe.c: the pipeline, and the objects a program builds one out of. */
 uint64_t d11v_shader_new(d11v_dev *d, int ps, const void *code, uint64_t len, void **out);
 uint64_t d11v_il_new(d11v_dev *d, const void *elems, uint32_t n, const void *code, uint64_t len, void **out);
+uint64_t d11v_srv_new(d11v_dev *d, void *res, const void *desc, void **out);
+uint64_t d11v_samp_new(d11v_dev *d, const void *desc, void **out);
 uint64_t d11v_buf_new(d11v_dev *d, const void *desc, const void *init, void **out);
 void     d11v_buf_map(d11v_buf *b, void **pout);
 void     d11v_buf_unmap(d11v_buf *b);

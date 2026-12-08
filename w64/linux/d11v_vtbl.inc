@@ -17,7 +17,9 @@
 #define D11V_IF_ID3D11PixelShader 8
 #define D11V_IF_ID3D11InputLayout 9
 #define D11V_IF_ID3D11Buffer 10
-#define D11V_IF_COUNT 11
+#define D11V_IF_ID3D11ShaderResourceView 11
+#define D11V_IF_ID3D11SamplerState 12
+#define D11V_IF_COUNT 13
 
 #define D11V_M_ID3D11Device_QueryInterface 0
 #define D11V_M_ID3D11Device_AddRef 1
@@ -263,1015 +265,1628 @@
 #define D11V_M_ID3D11Buffer_SetEvictionPriority 8
 #define D11V_M_ID3D11Buffer_GetEvictionPriority 9
 #define D11V_M_ID3D11Buffer_GetDesc 10
+#define D11V_M_ID3D11ShaderResourceView_QueryInterface 0
+#define D11V_M_ID3D11ShaderResourceView_AddRef 1
+#define D11V_M_ID3D11ShaderResourceView_Release 2
+#define D11V_M_ID3D11ShaderResourceView_GetDevice 3
+#define D11V_M_ID3D11ShaderResourceView_GetPrivateData 4
+#define D11V_M_ID3D11ShaderResourceView_SetPrivateData 5
+#define D11V_M_ID3D11ShaderResourceView_SetPrivateDataInterface 6
+#define D11V_M_ID3D11ShaderResourceView_GetResource 7
+#define D11V_M_ID3D11ShaderResourceView_GetDesc 8
+#define D11V_M_ID3D11SamplerState_QueryInterface 0
+#define D11V_M_ID3D11SamplerState_AddRef 1
+#define D11V_M_ID3D11SamplerState_Release 2
+#define D11V_M_ID3D11SamplerState_GetDevice 3
+#define D11V_M_ID3D11SamplerState_GetPrivateData 4
+#define D11V_M_ID3D11SamplerState_SetPrivateData 5
+#define D11V_M_ID3D11SamplerState_SetPrivateDataInterface 6
+#define D11V_M_ID3D11SamplerState_GetDesc 7
 
 static const char *const d11v_m_ID3D11Device[] = {"QueryInterface", "AddRef", "Release", "CreateBuffer", "CreateTexture1D", "CreateTexture2D", "CreateTexture3D", "CreateShaderResourceView", "CreateUnorderedAccessView", "CreateRenderTargetView", "CreateDepthStencilView", "CreateInputLayout", "CreateVertexShader", "CreateGeometryShader", "CreateGeometryShaderWithStreamOutput", "CreatePixelShader", "CreateHullShader", "CreateDomainShader", "CreateComputeShader", "CreateClassLinkage", "CreateBlendState", "CreateDepthStencilState", "CreateRasterizerState", "CreateSamplerState", "CreateQuery", "CreatePredicate", "CreateCounter", "CreateDeferredContext", "OpenSharedResource", "CheckFormatSupport", "CheckMultisampleQualityLevels", "CheckCounterInfo", "CheckCounter", "CheckFeatureSupport", "GetPrivateData", "SetPrivateData", "SetPrivateDataInterface", "GetFeatureLevel", "GetCreationFlags", "GetDeviceRemovedReason", "GetImmediateContext", "SetExceptionMode", "GetExceptionMode"};
-static uint64_t WINAPI64 d11v_th_ID3D11Device_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 0, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 0, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 1, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 1, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 2, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 2, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 3, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 3, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 4, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 4, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 5, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 5, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 6, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 6, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_7(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_7(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 7, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 7, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_8(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_8(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 8, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 8, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_9(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_9(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 9, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 9, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_10(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_10(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 10, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 10, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_11(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_11(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 11, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 11, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_12(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_12(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 12, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 12, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_13(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_13(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 13, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 13, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_14(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_14(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 14, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 14, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_15(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_15(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 15, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 15, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_16(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_16(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 16, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 16, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_17(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_17(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 17, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 17, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_18(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_18(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 18, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 18, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_19(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_19(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 19, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 19, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_20(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_20(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 20, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 20, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_21(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_21(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 21, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 21, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_22(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_22(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 22, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 22, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_23(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_23(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 23, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 23, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_24(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_24(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 24, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 24, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_25(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_25(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 25, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 25, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_26(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_26(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 26, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 26, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_27(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_27(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 27, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 27, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_28(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_28(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 28, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 28, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_29(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_29(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 29, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 29, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_30(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_30(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 30, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 30, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_31(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_31(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 31, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 31, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_32(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_32(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 32, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 32, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_33(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_33(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 33, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 33, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_34(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_34(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 34, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 34, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_35(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_35(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 35, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 35, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_36(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_36(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 36, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 36, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_37(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_37(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 37, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 37, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_38(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_38(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 38, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 38, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_39(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_39(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 39, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 39, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_40(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_40(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 40, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 40, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_41(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_41(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 41, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 41, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Device_42(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Device_42(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Device, 42, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Device, 42, a, x);
 }
 static void *const d11v_vt_ID3D11Device[] = {(void *)d11v_th_ID3D11Device_0, (void *)d11v_th_ID3D11Device_1, (void *)d11v_th_ID3D11Device_2, (void *)d11v_th_ID3D11Device_3, (void *)d11v_th_ID3D11Device_4, (void *)d11v_th_ID3D11Device_5, (void *)d11v_th_ID3D11Device_6, (void *)d11v_th_ID3D11Device_7, (void *)d11v_th_ID3D11Device_8, (void *)d11v_th_ID3D11Device_9, (void *)d11v_th_ID3D11Device_10, (void *)d11v_th_ID3D11Device_11, (void *)d11v_th_ID3D11Device_12, (void *)d11v_th_ID3D11Device_13, (void *)d11v_th_ID3D11Device_14, (void *)d11v_th_ID3D11Device_15, (void *)d11v_th_ID3D11Device_16, (void *)d11v_th_ID3D11Device_17, (void *)d11v_th_ID3D11Device_18, (void *)d11v_th_ID3D11Device_19, (void *)d11v_th_ID3D11Device_20, (void *)d11v_th_ID3D11Device_21, (void *)d11v_th_ID3D11Device_22, (void *)d11v_th_ID3D11Device_23, (void *)d11v_th_ID3D11Device_24, (void *)d11v_th_ID3D11Device_25, (void *)d11v_th_ID3D11Device_26, (void *)d11v_th_ID3D11Device_27, (void *)d11v_th_ID3D11Device_28, (void *)d11v_th_ID3D11Device_29, (void *)d11v_th_ID3D11Device_30, (void *)d11v_th_ID3D11Device_31, (void *)d11v_th_ID3D11Device_32, (void *)d11v_th_ID3D11Device_33, (void *)d11v_th_ID3D11Device_34, (void *)d11v_th_ID3D11Device_35, (void *)d11v_th_ID3D11Device_36, (void *)d11v_th_ID3D11Device_37, (void *)d11v_th_ID3D11Device_38, (void *)d11v_th_ID3D11Device_39, (void *)d11v_th_ID3D11Device_40, (void *)d11v_th_ID3D11Device_41, (void *)d11v_th_ID3D11Device_42};
 
 static const char *const d11v_m_ID3D11DeviceContext[] = {"QueryInterface", "AddRef", "Release", "GetDevice", "GetPrivateData", "SetPrivateData", "SetPrivateDataInterface", "VSSetConstantBuffers", "PSSetShaderResources", "PSSetShader", "PSSetSamplers", "VSSetShader", "DrawIndexed", "Draw", "Map", "Unmap", "PSSetConstantBuffers", "IASetInputLayout", "IASetVertexBuffers", "IASetIndexBuffer", "DrawIndexedInstanced", "DrawInstanced", "GSSetConstantBuffers", "GSSetShader", "IASetPrimitiveTopology", "VSSetShaderResources", "VSSetSamplers", "Begin", "End", "GetData", "SetPredication", "GSSetShaderResources", "GSSetSamplers", "OMSetRenderTargets", "OMSetRenderTargetsAndUnorderedAccessViews", "OMSetBlendState", "OMSetDepthStencilState", "SOSetTargets", "DrawAuto", "DrawIndexedInstancedIndirect", "DrawInstancedIndirect", "Dispatch", "DispatchIndirect", "RSSetState", "RSSetViewports", "RSSetScissorRects", "CopySubresourceRegion", "CopyResource", "UpdateSubresource", "CopyStructureCount", "ClearRenderTargetView", "ClearUnorderedAccessViewUint", "ClearUnorderedAccessViewFloat", "ClearDepthStencilView", "GenerateMips", "SetResourceMinLOD", "GetResourceMinLOD", "ResolveSubresource", "ExecuteCommandList", "HSSetShaderResources", "HSSetShader", "HSSetSamplers", "HSSetConstantBuffers", "DSSetShaderResources", "DSSetShader", "DSSetSamplers", "DSSetConstantBuffers", "CSSetShaderResources", "CSSetUnorderedAccessViews", "CSSetShader", "CSSetSamplers", "CSSetConstantBuffers", "VSGetConstantBuffers", "PSGetShaderResources", "PSGetShader", "PSGetSamplers", "VSGetShader", "PSGetConstantBuffers", "IAGetInputLayout", "IAGetVertexBuffers", "IAGetIndexBuffer", "GSGetConstantBuffers", "GSGetShader", "IAGetPrimitiveTopology", "VSGetShaderResources", "VSGetSamplers", "GetPredication", "GSGetShaderResources", "GSGetSamplers", "OMGetRenderTargets", "OMGetRenderTargetsAndUnorderedAccessViews", "OMGetBlendState", "OMGetDepthStencilState", "SOGetTargets", "RSGetState", "RSGetViewports", "RSGetScissorRects", "HSGetShaderResources", "HSGetShader", "HSGetSamplers", "HSGetConstantBuffers", "DSGetShaderResources", "DSGetShader", "DSGetSamplers", "DSGetConstantBuffers", "CSGetShaderResources", "CSGetUnorderedAccessViews", "CSGetShader", "CSGetSamplers", "CSGetConstantBuffers", "ClearState", "Flush", "GetType", "GetContextFlags", "FinishCommandList"};
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 0, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 0, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 1, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 1, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 2, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 2, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 3, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 3, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 4, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 4, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 5, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 5, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 6, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 6, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_7(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_7(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 7, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 7, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_8(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_8(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 8, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 8, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_9(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_9(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 9, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 9, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_10(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_10(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 10, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 10, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_11(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_11(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 11, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 11, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_12(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_12(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 12, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 12, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_13(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_13(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 13, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 13, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_14(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_14(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 14, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 14, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_15(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_15(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 15, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 15, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_16(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_16(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 16, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 16, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_17(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_17(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 17, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 17, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_18(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_18(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 18, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 18, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_19(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_19(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 19, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 19, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_20(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_20(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 20, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 20, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_21(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_21(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 21, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 21, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_22(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_22(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 22, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 22, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_23(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_23(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 23, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 23, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_24(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_24(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 24, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 24, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_25(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_25(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 25, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 25, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_26(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_26(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 26, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 26, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_27(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_27(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 27, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 27, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_28(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_28(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 28, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 28, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_29(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_29(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 29, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 29, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_30(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_30(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 30, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 30, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_31(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_31(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 31, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 31, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_32(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_32(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 32, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 32, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_33(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_33(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 33, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 33, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_34(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_34(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 34, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 34, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_35(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_35(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 35, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 35, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_36(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_36(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 36, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 36, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_37(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_37(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 37, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 37, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_38(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_38(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 38, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 38, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_39(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_39(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 39, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 39, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_40(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_40(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 40, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 40, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_41(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_41(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 41, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 41, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_42(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_42(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 42, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 42, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_43(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_43(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 43, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 43, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_44(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_44(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 44, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 44, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_45(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_45(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 45, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 45, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_46(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_46(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 46, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 46, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_47(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_47(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 47, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 47, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_48(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_48(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 48, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 48, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_49(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_49(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 49, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 49, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_50(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_50(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 50, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 50, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_51(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_51(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 51, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 51, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_52(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_52(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 52, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 52, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_53(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_53(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 53, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 53, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_54(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_54(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 54, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 54, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_55(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_55(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 55, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 55, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_56(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_56(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 56, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 56, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_57(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_57(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 57, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 57, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_58(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_58(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 58, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 58, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_59(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_59(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 59, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 59, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_60(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_60(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 60, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 60, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_61(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_61(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 61, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 61, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_62(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_62(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 62, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 62, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_63(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_63(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 63, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 63, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_64(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_64(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 64, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 64, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_65(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_65(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 65, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 65, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_66(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_66(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 66, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 66, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_67(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_67(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 67, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 67, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_68(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_68(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 68, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 68, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_69(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_69(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 69, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 69, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_70(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_70(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 70, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 70, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_71(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_71(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 71, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 71, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_72(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_72(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 72, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 72, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_73(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_73(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 73, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 73, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_74(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_74(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 74, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 74, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_75(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_75(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 75, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 75, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_76(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_76(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 76, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 76, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_77(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_77(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 77, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 77, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_78(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_78(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 78, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 78, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_79(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_79(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 79, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 79, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_80(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_80(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 80, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 80, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_81(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_81(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 81, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 81, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_82(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_82(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 82, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 82, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_83(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_83(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 83, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 83, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_84(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_84(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 84, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 84, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_85(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_85(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 85, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 85, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_86(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_86(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 86, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 86, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_87(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_87(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 87, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 87, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_88(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_88(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 88, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 88, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_89(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_89(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 89, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 89, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_90(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_90(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 90, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 90, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_91(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_91(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 91, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 91, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_92(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_92(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 92, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 92, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_93(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_93(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 93, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 93, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_94(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_94(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 94, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 94, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_95(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_95(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 95, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 95, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_96(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_96(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 96, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 96, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_97(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_97(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 97, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 97, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_98(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_98(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 98, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 98, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_99(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_99(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 99, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 99, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_100(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_100(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 100, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 100, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_101(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_101(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 101, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 101, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_102(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_102(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 102, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 102, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_103(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_103(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 103, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 103, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_104(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_104(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 104, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 104, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_105(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_105(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 105, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 105, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_106(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_106(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 106, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 106, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_107(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_107(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 107, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 107, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_108(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_108(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 108, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 108, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_109(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_109(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 109, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 109, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_110(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_110(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 110, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 110, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_111(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_111(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 111, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 111, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_112(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_112(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 112, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 112, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_113(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_113(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 113, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 113, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_114(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DeviceContext_114(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 114, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DeviceContext, 114, a, x);
 }
 static void *const d11v_vt_ID3D11DeviceContext[] = {(void *)d11v_th_ID3D11DeviceContext_0, (void *)d11v_th_ID3D11DeviceContext_1, (void *)d11v_th_ID3D11DeviceContext_2, (void *)d11v_th_ID3D11DeviceContext_3, (void *)d11v_th_ID3D11DeviceContext_4, (void *)d11v_th_ID3D11DeviceContext_5, (void *)d11v_th_ID3D11DeviceContext_6, (void *)d11v_th_ID3D11DeviceContext_7, (void *)d11v_th_ID3D11DeviceContext_8, (void *)d11v_th_ID3D11DeviceContext_9, (void *)d11v_th_ID3D11DeviceContext_10, (void *)d11v_th_ID3D11DeviceContext_11, (void *)d11v_th_ID3D11DeviceContext_12, (void *)d11v_th_ID3D11DeviceContext_13, (void *)d11v_th_ID3D11DeviceContext_14, (void *)d11v_th_ID3D11DeviceContext_15, (void *)d11v_th_ID3D11DeviceContext_16, (void *)d11v_th_ID3D11DeviceContext_17, (void *)d11v_th_ID3D11DeviceContext_18, (void *)d11v_th_ID3D11DeviceContext_19, (void *)d11v_th_ID3D11DeviceContext_20, (void *)d11v_th_ID3D11DeviceContext_21, (void *)d11v_th_ID3D11DeviceContext_22, (void *)d11v_th_ID3D11DeviceContext_23, (void *)d11v_th_ID3D11DeviceContext_24, (void *)d11v_th_ID3D11DeviceContext_25, (void *)d11v_th_ID3D11DeviceContext_26, (void *)d11v_th_ID3D11DeviceContext_27, (void *)d11v_th_ID3D11DeviceContext_28, (void *)d11v_th_ID3D11DeviceContext_29, (void *)d11v_th_ID3D11DeviceContext_30, (void *)d11v_th_ID3D11DeviceContext_31, (void *)d11v_th_ID3D11DeviceContext_32, (void *)d11v_th_ID3D11DeviceContext_33, (void *)d11v_th_ID3D11DeviceContext_34, (void *)d11v_th_ID3D11DeviceContext_35, (void *)d11v_th_ID3D11DeviceContext_36, (void *)d11v_th_ID3D11DeviceContext_37, (void *)d11v_th_ID3D11DeviceContext_38, (void *)d11v_th_ID3D11DeviceContext_39, (void *)d11v_th_ID3D11DeviceContext_40, (void *)d11v_th_ID3D11DeviceContext_41, (void *)d11v_th_ID3D11DeviceContext_42, (void *)d11v_th_ID3D11DeviceContext_43, (void *)d11v_th_ID3D11DeviceContext_44, (void *)d11v_th_ID3D11DeviceContext_45, (void *)d11v_th_ID3D11DeviceContext_46, (void *)d11v_th_ID3D11DeviceContext_47, (void *)d11v_th_ID3D11DeviceContext_48, (void *)d11v_th_ID3D11DeviceContext_49, (void *)d11v_th_ID3D11DeviceContext_50, (void *)d11v_th_ID3D11DeviceContext_51, (void *)d11v_th_ID3D11DeviceContext_52, (void *)d11v_th_ID3D11DeviceContext_53, (void *)d11v_th_ID3D11DeviceContext_54, (void *)d11v_th_ID3D11DeviceContext_55, (void *)d11v_th_ID3D11DeviceContext_56, (void *)d11v_th_ID3D11DeviceContext_57, (void *)d11v_th_ID3D11DeviceContext_58, (void *)d11v_th_ID3D11DeviceContext_59, (void *)d11v_th_ID3D11DeviceContext_60, (void *)d11v_th_ID3D11DeviceContext_61, (void *)d11v_th_ID3D11DeviceContext_62, (void *)d11v_th_ID3D11DeviceContext_63, (void *)d11v_th_ID3D11DeviceContext_64, (void *)d11v_th_ID3D11DeviceContext_65, (void *)d11v_th_ID3D11DeviceContext_66, (void *)d11v_th_ID3D11DeviceContext_67, (void *)d11v_th_ID3D11DeviceContext_68, (void *)d11v_th_ID3D11DeviceContext_69, (void *)d11v_th_ID3D11DeviceContext_70, (void *)d11v_th_ID3D11DeviceContext_71, (void *)d11v_th_ID3D11DeviceContext_72, (void *)d11v_th_ID3D11DeviceContext_73, (void *)d11v_th_ID3D11DeviceContext_74, (void *)d11v_th_ID3D11DeviceContext_75, (void *)d11v_th_ID3D11DeviceContext_76, (void *)d11v_th_ID3D11DeviceContext_77, (void *)d11v_th_ID3D11DeviceContext_78, (void *)d11v_th_ID3D11DeviceContext_79, (void *)d11v_th_ID3D11DeviceContext_80, (void *)d11v_th_ID3D11DeviceContext_81, (void *)d11v_th_ID3D11DeviceContext_82, (void *)d11v_th_ID3D11DeviceContext_83, (void *)d11v_th_ID3D11DeviceContext_84, (void *)d11v_th_ID3D11DeviceContext_85, (void *)d11v_th_ID3D11DeviceContext_86, (void *)d11v_th_ID3D11DeviceContext_87, (void *)d11v_th_ID3D11DeviceContext_88, (void *)d11v_th_ID3D11DeviceContext_89, (void *)d11v_th_ID3D11DeviceContext_90, (void *)d11v_th_ID3D11DeviceContext_91, (void *)d11v_th_ID3D11DeviceContext_92, (void *)d11v_th_ID3D11DeviceContext_93, (void *)d11v_th_ID3D11DeviceContext_94, (void *)d11v_th_ID3D11DeviceContext_95, (void *)d11v_th_ID3D11DeviceContext_96, (void *)d11v_th_ID3D11DeviceContext_97, (void *)d11v_th_ID3D11DeviceContext_98, (void *)d11v_th_ID3D11DeviceContext_99, (void *)d11v_th_ID3D11DeviceContext_100, (void *)d11v_th_ID3D11DeviceContext_101, (void *)d11v_th_ID3D11DeviceContext_102, (void *)d11v_th_ID3D11DeviceContext_103, (void *)d11v_th_ID3D11DeviceContext_104, (void *)d11v_th_ID3D11DeviceContext_105, (void *)d11v_th_ID3D11DeviceContext_106, (void *)d11v_th_ID3D11DeviceContext_107, (void *)d11v_th_ID3D11DeviceContext_108, (void *)d11v_th_ID3D11DeviceContext_109, (void *)d11v_th_ID3D11DeviceContext_110, (void *)d11v_th_ID3D11DeviceContext_111, (void *)d11v_th_ID3D11DeviceContext_112, (void *)d11v_th_ID3D11DeviceContext_113, (void *)d11v_th_ID3D11DeviceContext_114};
 
 static const char *const d11v_m_ID3D11Texture2D[] = {"QueryInterface", "AddRef", "Release", "GetDevice", "GetPrivateData", "SetPrivateData", "SetPrivateDataInterface", "GetType", "SetEvictionPriority", "GetEvictionPriority", "GetDesc"};
-static uint64_t WINAPI64 d11v_th_ID3D11Texture2D_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Texture2D_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Texture2D, 0, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Texture2D, 0, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Texture2D_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Texture2D_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Texture2D, 1, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Texture2D, 1, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Texture2D_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Texture2D_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Texture2D, 2, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Texture2D, 2, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Texture2D_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Texture2D_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Texture2D, 3, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Texture2D, 3, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Texture2D_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Texture2D_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Texture2D, 4, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Texture2D, 4, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Texture2D_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Texture2D_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Texture2D, 5, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Texture2D, 5, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Texture2D_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Texture2D_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Texture2D, 6, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Texture2D, 6, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Texture2D_7(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Texture2D_7(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Texture2D, 7, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Texture2D, 7, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Texture2D_8(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Texture2D_8(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Texture2D, 8, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Texture2D, 8, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Texture2D_9(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Texture2D_9(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Texture2D, 9, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Texture2D, 9, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Texture2D_10(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Texture2D_10(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Texture2D, 10, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Texture2D, 10, a, x);
 }
 static void *const d11v_vt_ID3D11Texture2D[] = {(void *)d11v_th_ID3D11Texture2D_0, (void *)d11v_th_ID3D11Texture2D_1, (void *)d11v_th_ID3D11Texture2D_2, (void *)d11v_th_ID3D11Texture2D_3, (void *)d11v_th_ID3D11Texture2D_4, (void *)d11v_th_ID3D11Texture2D_5, (void *)d11v_th_ID3D11Texture2D_6, (void *)d11v_th_ID3D11Texture2D_7, (void *)d11v_th_ID3D11Texture2D_8, (void *)d11v_th_ID3D11Texture2D_9, (void *)d11v_th_ID3D11Texture2D_10};
 
 static const char *const d11v_m_ID3D11RenderTargetView[] = {"QueryInterface", "AddRef", "Release", "GetDevice", "GetPrivateData", "SetPrivateData", "SetPrivateDataInterface", "GetResource", "GetDesc"};
-static uint64_t WINAPI64 d11v_th_ID3D11RenderTargetView_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11RenderTargetView_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11RenderTargetView, 0, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11RenderTargetView, 0, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11RenderTargetView_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11RenderTargetView_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11RenderTargetView, 1, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11RenderTargetView, 1, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11RenderTargetView_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11RenderTargetView_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11RenderTargetView, 2, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11RenderTargetView, 2, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11RenderTargetView_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11RenderTargetView_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11RenderTargetView, 3, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11RenderTargetView, 3, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11RenderTargetView_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11RenderTargetView_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11RenderTargetView, 4, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11RenderTargetView, 4, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11RenderTargetView_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11RenderTargetView_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11RenderTargetView, 5, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11RenderTargetView, 5, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11RenderTargetView_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11RenderTargetView_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11RenderTargetView, 6, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11RenderTargetView, 6, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11RenderTargetView_7(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11RenderTargetView_7(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11RenderTargetView, 7, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11RenderTargetView, 7, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11RenderTargetView_8(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11RenderTargetView_8(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11RenderTargetView, 8, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11RenderTargetView, 8, a, x);
 }
 static void *const d11v_vt_ID3D11RenderTargetView[] = {(void *)d11v_th_ID3D11RenderTargetView_0, (void *)d11v_th_ID3D11RenderTargetView_1, (void *)d11v_th_ID3D11RenderTargetView_2, (void *)d11v_th_ID3D11RenderTargetView_3, (void *)d11v_th_ID3D11RenderTargetView_4, (void *)d11v_th_ID3D11RenderTargetView_5, (void *)d11v_th_ID3D11RenderTargetView_6, (void *)d11v_th_ID3D11RenderTargetView_7, (void *)d11v_th_ID3D11RenderTargetView_8};
 
 static const char *const d11v_m_ID3D11DepthStencilView[] = {"QueryInterface", "AddRef", "Release", "GetDevice", "GetPrivateData", "SetPrivateData", "SetPrivateDataInterface", "GetResource", "GetDesc"};
-static uint64_t WINAPI64 d11v_th_ID3D11DepthStencilView_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DepthStencilView_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DepthStencilView, 0, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DepthStencilView, 0, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DepthStencilView_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DepthStencilView_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DepthStencilView, 1, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DepthStencilView, 1, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DepthStencilView_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DepthStencilView_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DepthStencilView, 2, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DepthStencilView, 2, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DepthStencilView_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DepthStencilView_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DepthStencilView, 3, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DepthStencilView, 3, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DepthStencilView_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DepthStencilView_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DepthStencilView, 4, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DepthStencilView, 4, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DepthStencilView_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DepthStencilView_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DepthStencilView, 5, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DepthStencilView, 5, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DepthStencilView_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DepthStencilView_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DepthStencilView, 6, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DepthStencilView, 6, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DepthStencilView_7(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DepthStencilView_7(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DepthStencilView, 7, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DepthStencilView, 7, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11DepthStencilView_8(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11DepthStencilView_8(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11DepthStencilView, 8, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11DepthStencilView, 8, a, x);
 }
 static void *const d11v_vt_ID3D11DepthStencilView[] = {(void *)d11v_th_ID3D11DepthStencilView_0, (void *)d11v_th_ID3D11DepthStencilView_1, (void *)d11v_th_ID3D11DepthStencilView_2, (void *)d11v_th_ID3D11DepthStencilView_3, (void *)d11v_th_ID3D11DepthStencilView_4, (void *)d11v_th_ID3D11DepthStencilView_5, (void *)d11v_th_ID3D11DepthStencilView_6, (void *)d11v_th_ID3D11DepthStencilView_7, (void *)d11v_th_ID3D11DepthStencilView_8};
 
 static const char *const d11v_m_IDXGISwapChain[] = {"QueryInterface", "AddRef", "Release", "SetPrivateData", "SetPrivateDataInterface", "GetPrivateData", "GetParent", "GetDevice", "Present", "GetBuffer", "SetFullscreenState", "GetFullscreenState", "GetDesc", "ResizeBuffers", "ResizeTarget", "GetContainingOutput", "GetFrameStatistics", "GetLastPresentCount"};
-static uint64_t WINAPI64 d11v_th_IDXGISwapChain_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_IDXGISwapChain_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_IDXGISwapChain, 0, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_IDXGISwapChain, 0, a, x);
 }
-static uint64_t WINAPI64 d11v_th_IDXGISwapChain_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_IDXGISwapChain_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_IDXGISwapChain, 1, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_IDXGISwapChain, 1, a, x);
 }
-static uint64_t WINAPI64 d11v_th_IDXGISwapChain_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_IDXGISwapChain_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_IDXGISwapChain, 2, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_IDXGISwapChain, 2, a, x);
 }
-static uint64_t WINAPI64 d11v_th_IDXGISwapChain_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_IDXGISwapChain_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_IDXGISwapChain, 3, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_IDXGISwapChain, 3, a, x);
 }
-static uint64_t WINAPI64 d11v_th_IDXGISwapChain_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_IDXGISwapChain_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_IDXGISwapChain, 4, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_IDXGISwapChain, 4, a, x);
 }
-static uint64_t WINAPI64 d11v_th_IDXGISwapChain_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_IDXGISwapChain_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_IDXGISwapChain, 5, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_IDXGISwapChain, 5, a, x);
 }
-static uint64_t WINAPI64 d11v_th_IDXGISwapChain_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_IDXGISwapChain_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_IDXGISwapChain, 6, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_IDXGISwapChain, 6, a, x);
 }
-static uint64_t WINAPI64 d11v_th_IDXGISwapChain_7(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_IDXGISwapChain_7(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_IDXGISwapChain, 7, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_IDXGISwapChain, 7, a, x);
 }
-static uint64_t WINAPI64 d11v_th_IDXGISwapChain_8(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_IDXGISwapChain_8(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_IDXGISwapChain, 8, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_IDXGISwapChain, 8, a, x);
 }
-static uint64_t WINAPI64 d11v_th_IDXGISwapChain_9(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_IDXGISwapChain_9(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_IDXGISwapChain, 9, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_IDXGISwapChain, 9, a, x);
 }
-static uint64_t WINAPI64 d11v_th_IDXGISwapChain_10(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_IDXGISwapChain_10(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_IDXGISwapChain, 10, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_IDXGISwapChain, 10, a, x);
 }
-static uint64_t WINAPI64 d11v_th_IDXGISwapChain_11(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_IDXGISwapChain_11(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_IDXGISwapChain, 11, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_IDXGISwapChain, 11, a, x);
 }
-static uint64_t WINAPI64 d11v_th_IDXGISwapChain_12(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_IDXGISwapChain_12(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_IDXGISwapChain, 12, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_IDXGISwapChain, 12, a, x);
 }
-static uint64_t WINAPI64 d11v_th_IDXGISwapChain_13(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_IDXGISwapChain_13(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_IDXGISwapChain, 13, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_IDXGISwapChain, 13, a, x);
 }
-static uint64_t WINAPI64 d11v_th_IDXGISwapChain_14(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_IDXGISwapChain_14(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_IDXGISwapChain, 14, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_IDXGISwapChain, 14, a, x);
 }
-static uint64_t WINAPI64 d11v_th_IDXGISwapChain_15(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_IDXGISwapChain_15(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_IDXGISwapChain, 15, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_IDXGISwapChain, 15, a, x);
 }
-static uint64_t WINAPI64 d11v_th_IDXGISwapChain_16(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_IDXGISwapChain_16(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_IDXGISwapChain, 16, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_IDXGISwapChain, 16, a, x);
 }
-static uint64_t WINAPI64 d11v_th_IDXGISwapChain_17(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_IDXGISwapChain_17(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_IDXGISwapChain, 17, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_IDXGISwapChain, 17, a, x);
 }
 static void *const d11v_vt_IDXGISwapChain[] = {(void *)d11v_th_IDXGISwapChain_0, (void *)d11v_th_IDXGISwapChain_1, (void *)d11v_th_IDXGISwapChain_2, (void *)d11v_th_IDXGISwapChain_3, (void *)d11v_th_IDXGISwapChain_4, (void *)d11v_th_IDXGISwapChain_5, (void *)d11v_th_IDXGISwapChain_6, (void *)d11v_th_IDXGISwapChain_7, (void *)d11v_th_IDXGISwapChain_8, (void *)d11v_th_IDXGISwapChain_9, (void *)d11v_th_IDXGISwapChain_10, (void *)d11v_th_IDXGISwapChain_11, (void *)d11v_th_IDXGISwapChain_12, (void *)d11v_th_IDXGISwapChain_13, (void *)d11v_th_IDXGISwapChain_14, (void *)d11v_th_IDXGISwapChain_15, (void *)d11v_th_IDXGISwapChain_16, (void *)d11v_th_IDXGISwapChain_17};
 
 static const char *const d11v_m_IDXGIObject[] = {"QueryInterface", "AddRef", "Release", "SetPrivateData", "SetPrivateDataInterface", "GetPrivateData", "GetParent"};
-static uint64_t WINAPI64 d11v_th_IDXGIObject_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_IDXGIObject_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_IDXGIObject, 0, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_IDXGIObject, 0, a, x);
 }
-static uint64_t WINAPI64 d11v_th_IDXGIObject_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_IDXGIObject_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_IDXGIObject, 1, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_IDXGIObject, 1, a, x);
 }
-static uint64_t WINAPI64 d11v_th_IDXGIObject_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_IDXGIObject_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_IDXGIObject, 2, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_IDXGIObject, 2, a, x);
 }
-static uint64_t WINAPI64 d11v_th_IDXGIObject_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_IDXGIObject_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_IDXGIObject, 3, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_IDXGIObject, 3, a, x);
 }
-static uint64_t WINAPI64 d11v_th_IDXGIObject_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_IDXGIObject_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_IDXGIObject, 4, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_IDXGIObject, 4, a, x);
 }
-static uint64_t WINAPI64 d11v_th_IDXGIObject_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_IDXGIObject_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_IDXGIObject, 5, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_IDXGIObject, 5, a, x);
 }
-static uint64_t WINAPI64 d11v_th_IDXGIObject_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_IDXGIObject_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_IDXGIObject, 6, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_IDXGIObject, 6, a, x);
 }
 static void *const d11v_vt_IDXGIObject[] = {(void *)d11v_th_IDXGIObject_0, (void *)d11v_th_IDXGIObject_1, (void *)d11v_th_IDXGIObject_2, (void *)d11v_th_IDXGIObject_3, (void *)d11v_th_IDXGIObject_4, (void *)d11v_th_IDXGIObject_5, (void *)d11v_th_IDXGIObject_6};
 
 static const char *const d11v_m_ID3D11VertexShader[] = {"QueryInterface", "AddRef", "Release", "GetDevice", "GetPrivateData", "SetPrivateData", "SetPrivateDataInterface"};
-static uint64_t WINAPI64 d11v_th_ID3D11VertexShader_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11VertexShader_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11VertexShader, 0, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11VertexShader, 0, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11VertexShader_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11VertexShader_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11VertexShader, 1, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11VertexShader, 1, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11VertexShader_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11VertexShader_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11VertexShader, 2, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11VertexShader, 2, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11VertexShader_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11VertexShader_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11VertexShader, 3, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11VertexShader, 3, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11VertexShader_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11VertexShader_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11VertexShader, 4, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11VertexShader, 4, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11VertexShader_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11VertexShader_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11VertexShader, 5, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11VertexShader, 5, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11VertexShader_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11VertexShader_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11VertexShader, 6, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11VertexShader, 6, a, x);
 }
 static void *const d11v_vt_ID3D11VertexShader[] = {(void *)d11v_th_ID3D11VertexShader_0, (void *)d11v_th_ID3D11VertexShader_1, (void *)d11v_th_ID3D11VertexShader_2, (void *)d11v_th_ID3D11VertexShader_3, (void *)d11v_th_ID3D11VertexShader_4, (void *)d11v_th_ID3D11VertexShader_5, (void *)d11v_th_ID3D11VertexShader_6};
 
 static const char *const d11v_m_ID3D11PixelShader[] = {"QueryInterface", "AddRef", "Release", "GetDevice", "GetPrivateData", "SetPrivateData", "SetPrivateDataInterface"};
-static uint64_t WINAPI64 d11v_th_ID3D11PixelShader_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11PixelShader_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11PixelShader, 0, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11PixelShader, 0, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11PixelShader_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11PixelShader_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11PixelShader, 1, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11PixelShader, 1, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11PixelShader_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11PixelShader_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11PixelShader, 2, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11PixelShader, 2, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11PixelShader_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11PixelShader_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11PixelShader, 3, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11PixelShader, 3, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11PixelShader_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11PixelShader_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11PixelShader, 4, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11PixelShader, 4, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11PixelShader_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11PixelShader_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11PixelShader, 5, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11PixelShader, 5, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11PixelShader_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11PixelShader_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11PixelShader, 6, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11PixelShader, 6, a, x);
 }
 static void *const d11v_vt_ID3D11PixelShader[] = {(void *)d11v_th_ID3D11PixelShader_0, (void *)d11v_th_ID3D11PixelShader_1, (void *)d11v_th_ID3D11PixelShader_2, (void *)d11v_th_ID3D11PixelShader_3, (void *)d11v_th_ID3D11PixelShader_4, (void *)d11v_th_ID3D11PixelShader_5, (void *)d11v_th_ID3D11PixelShader_6};
 
 static const char *const d11v_m_ID3D11InputLayout[] = {"QueryInterface", "AddRef", "Release", "GetDevice", "GetPrivateData", "SetPrivateData", "SetPrivateDataInterface"};
-static uint64_t WINAPI64 d11v_th_ID3D11InputLayout_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11InputLayout_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11InputLayout, 0, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11InputLayout, 0, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11InputLayout_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11InputLayout_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11InputLayout, 1, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11InputLayout, 1, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11InputLayout_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11InputLayout_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11InputLayout, 2, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11InputLayout, 2, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11InputLayout_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11InputLayout_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11InputLayout, 3, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11InputLayout, 3, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11InputLayout_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11InputLayout_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11InputLayout, 4, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11InputLayout, 4, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11InputLayout_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11InputLayout_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11InputLayout, 5, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11InputLayout, 5, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11InputLayout_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11InputLayout_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11InputLayout, 6, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11InputLayout, 6, a, x);
 }
 static void *const d11v_vt_ID3D11InputLayout[] = {(void *)d11v_th_ID3D11InputLayout_0, (void *)d11v_th_ID3D11InputLayout_1, (void *)d11v_th_ID3D11InputLayout_2, (void *)d11v_th_ID3D11InputLayout_3, (void *)d11v_th_ID3D11InputLayout_4, (void *)d11v_th_ID3D11InputLayout_5, (void *)d11v_th_ID3D11InputLayout_6};
 
 static const char *const d11v_m_ID3D11Buffer[] = {"QueryInterface", "AddRef", "Release", "GetDevice", "GetPrivateData", "SetPrivateData", "SetPrivateDataInterface", "GetType", "SetEvictionPriority", "GetEvictionPriority", "GetDesc"};
-static uint64_t WINAPI64 d11v_th_ID3D11Buffer_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Buffer_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Buffer, 0, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Buffer, 0, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Buffer_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Buffer_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Buffer, 1, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Buffer, 1, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Buffer_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Buffer_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Buffer, 2, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Buffer, 2, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Buffer_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Buffer_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Buffer, 3, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Buffer, 3, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Buffer_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Buffer_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Buffer, 4, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Buffer, 4, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Buffer_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Buffer_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Buffer, 5, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Buffer, 5, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Buffer_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Buffer_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Buffer, 6, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Buffer, 6, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Buffer_7(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Buffer_7(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Buffer, 7, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Buffer, 7, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Buffer_8(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Buffer_8(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Buffer, 8, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Buffer, 8, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Buffer_9(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Buffer_9(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Buffer, 9, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Buffer, 9, a, x);
 }
-static uint64_t WINAPI64 d11v_th_ID3D11Buffer_10(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+static uint64_t WINAPI64 d11v_th_ID3D11Buffer_10(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
     uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
-    return d11v_call(s, D11V_IF_ID3D11Buffer, 10, a);
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11Buffer, 10, a, x);
 }
 static void *const d11v_vt_ID3D11Buffer[] = {(void *)d11v_th_ID3D11Buffer_0, (void *)d11v_th_ID3D11Buffer_1, (void *)d11v_th_ID3D11Buffer_2, (void *)d11v_th_ID3D11Buffer_3, (void *)d11v_th_ID3D11Buffer_4, (void *)d11v_th_ID3D11Buffer_5, (void *)d11v_th_ID3D11Buffer_6, (void *)d11v_th_ID3D11Buffer_7, (void *)d11v_th_ID3D11Buffer_8, (void *)d11v_th_ID3D11Buffer_9, (void *)d11v_th_ID3D11Buffer_10};
+
+static const char *const d11v_m_ID3D11ShaderResourceView[] = {"QueryInterface", "AddRef", "Release", "GetDevice", "GetPrivateData", "SetPrivateData", "SetPrivateDataInterface", "GetResource", "GetDesc"};
+static uint64_t WINAPI64 d11v_th_ID3D11ShaderResourceView_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11ShaderResourceView, 0, a, x);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11ShaderResourceView_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11ShaderResourceView, 1, a, x);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11ShaderResourceView_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11ShaderResourceView, 2, a, x);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11ShaderResourceView_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11ShaderResourceView, 3, a, x);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11ShaderResourceView_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11ShaderResourceView, 4, a, x);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11ShaderResourceView_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11ShaderResourceView, 5, a, x);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11ShaderResourceView_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11ShaderResourceView, 6, a, x);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11ShaderResourceView_7(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11ShaderResourceView, 7, a, x);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11ShaderResourceView_8(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11ShaderResourceView, 8, a, x);
+}
+static void *const d11v_vt_ID3D11ShaderResourceView[] = {(void *)d11v_th_ID3D11ShaderResourceView_0, (void *)d11v_th_ID3D11ShaderResourceView_1, (void *)d11v_th_ID3D11ShaderResourceView_2, (void *)d11v_th_ID3D11ShaderResourceView_3, (void *)d11v_th_ID3D11ShaderResourceView_4, (void *)d11v_th_ID3D11ShaderResourceView_5, (void *)d11v_th_ID3D11ShaderResourceView_6, (void *)d11v_th_ID3D11ShaderResourceView_7, (void *)d11v_th_ID3D11ShaderResourceView_8};
+
+static const char *const d11v_m_ID3D11SamplerState[] = {"QueryInterface", "AddRef", "Release", "GetDevice", "GetPrivateData", "SetPrivateData", "SetPrivateDataInterface", "GetDesc"};
+static uint64_t WINAPI64 d11v_th_ID3D11SamplerState_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11SamplerState, 0, a, x);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11SamplerState_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11SamplerState, 1, a, x);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11SamplerState_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11SamplerState, 2, a, x);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11SamplerState_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11SamplerState, 3, a, x);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11SamplerState_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11SamplerState, 4, a, x);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11SamplerState_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11SamplerState, 5, a, x);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11SamplerState_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11SamplerState, 6, a, x);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11SamplerState_7(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, double x0, double x1, double x2, double x3, double x4, double x5, double x6, double x7) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    uint64_t x[] = {d11v_dblbits(x0), d11v_dblbits(x1), d11v_dblbits(x2), d11v_dblbits(x3), d11v_dblbits(x4), d11v_dblbits(x5), d11v_dblbits(x6), d11v_dblbits(x7)};
+    (void)x;
+    return d11v_call(s, D11V_IF_ID3D11SamplerState, 7, a, x);
+}
+static void *const d11v_vt_ID3D11SamplerState[] = {(void *)d11v_th_ID3D11SamplerState_0, (void *)d11v_th_ID3D11SamplerState_1, (void *)d11v_th_ID3D11SamplerState_2, (void *)d11v_th_ID3D11SamplerState_3, (void *)d11v_th_ID3D11SamplerState_4, (void *)d11v_th_ID3D11SamplerState_5, (void *)d11v_th_ID3D11SamplerState_6, (void *)d11v_th_ID3D11SamplerState_7};
 
 static const struct { const char *iface; const char *const *m; void *const *vt; } d11v_ifaces[] = {
     {"ID3D11Device", d11v_m_ID3D11Device, d11v_vt_ID3D11Device},
@@ -1285,6 +1900,8 @@ static const struct { const char *iface; const char *const *m; void *const *vt; 
     {"ID3D11PixelShader", d11v_m_ID3D11PixelShader, d11v_vt_ID3D11PixelShader},
     {"ID3D11InputLayout", d11v_m_ID3D11InputLayout, d11v_vt_ID3D11InputLayout},
     {"ID3D11Buffer", d11v_m_ID3D11Buffer, d11v_vt_ID3D11Buffer},
+    {"ID3D11ShaderResourceView", d11v_m_ID3D11ShaderResourceView, d11v_vt_ID3D11ShaderResourceView},
+    {"ID3D11SamplerState", d11v_m_ID3D11SamplerState, d11v_vt_ID3D11SamplerState},
 };
 
 static const struct { const char *name; uint8_t g[16]; } d11v_iids[] = {

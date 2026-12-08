@@ -420,3 +420,79 @@ Both are what a rung is for: h1 could not have found either, and neither is visi
 bash tests/linux/d3d11/run.sh h2          # build the PE, convert, run headless, judge the PNG
 DAISY_D3D_TRACE=1 bash tests/linux/d3d11/run.sh h2   # plus hashes and pipeline keys on stderr
 ```
+
+## PHASE 5b, rung h3: a texture, constants and depth
+
+h2 proved two shaders, a layout and a `Draw`. h3 proves the three things a program puts *between*
+its shaders and its geometry, and each one is drawn so that its failure is a different picture:
+
+```
+== h3 textured cube, constants and depth
+h3 depth 240 x 160 format 40
+h3 shaders vs 564 bytes ps 296 bytes
+h3 layout elements 2 stride 20
+h3 buffer 720 bytes, 36 vertices
+h3 constants 64 bytes
+h3 textures 2x2 and 1x1, nearest
+h3 ok
+shot build/linux/d3d11/h3.png 240x160 (last frame)
+ok    solid:0,0,240,40,101820                    9600/9600 pixels are 101820
+ok    solid:0,0,80,160,101820                    12800/12800 pixels are 101820
+ok    solid:82,42,158,56,ffffff                  1064/1064 pixels are ffffff
+ok    solid:82,56,96,104,ffffff                  672/672 pixels are ffffff
+ok    solid:96,56,120,80,ff0000                  576/576 pixels are ff0000
+ok    solid:120,56,144,80,00ff00                 576/576 pixels are 00ff00
+ok    solid:96,80,120,104,0000ff                 576/576 pixels are 0000ff
+ok    solid:120,80,144,104,ffff00                576/576 pixels are ffff00
+ok    absent:96,56,144,104,ffffff,0              0 pixels of ffffff, allowed 0
+ok   h3: one vertex buffer, two constant-buffer matrices, four texels, and a far cube the depth buffer kept out
+```
+
+`tests/linux/d3d11/h3_cube.c` draws **one** unit cube vertex buffer twice, and the only thing that
+differs between the two calls is sixty-four bytes written into constant buffer slot 0 - a row-major
+matrix whose scale and z translate change. So two cubes of different size in different places is a
+picture of the constant buffer arriving in the vertex shader: at scale 0.60 and z -0.20 the cube is
+48x48 pixels centred at 120,80, at scale 0.95 and z +0.20 it is 76x76. Nothing in the vertex buffer
+knows which cube it belongs to.
+
+The near cube samples a 2x2 texture - red, green, blue, yellow - through a point sampler, so its face
+is four exact 24x24 blocks of colour and the check can demand `solid:` rather than a tolerance. A
+frame that lost its texture is grey; one that lost the sampler's addressing is smeared; one whose UVs
+are wrong moves the blocks. The far cube samples a 1x1 white texture, and it is drawn **second**, which
+is the whole point: on a correct depth buffer its middle is rejected where the near cube covers it and
+its rim survives, so `solid:` white on the rim (82,42 to 158,56) and `absent:` white inside the near
+cube's face are one statement about `VkCompareOp` and the depth clear. The picture without a depth
+attachment - the probe that found this rung's defect - is 5776 white pixels and no colour at all.
+
+### The defect h3 found: a float that was never in the integer registers
+
+The first h3 frame with a depth target bound was pure clear colour, while the same frame with the
+depth target unbound drew the far cube exactly where the matrix put it (76x76, 5776 pixels). Geometry,
+rasterisation, the pass and the descriptor set were all fine; every fragment was losing a depth test it
+should have won.
+
+`ClearDepthStencilView(pDSSV, ClearFlags, float Depth, UINT8 Stencil)`. The generated thunk took
+twelve `uint64_t` arguments and the runtime read `Depth` from `a[3]` - but a Windows x64 call puts a
+float in `xmm0` and gives it *no* slot in the integer sequence, so `a[3]` is `Stencil`. The fixture
+passes `Stencil = 0`, so the depth buffer was cleared to 0.0 and `LESS` rejected everything: a bug that
+looks identical to an upside-down winding, a broken pipeline and a missing attachment.
+
+The fix is in the thunk generator, not in one method: every thunk also takes eight doubles, `d11v_call`
+receives them as bit patterns beside the integers, and `fbits32(x[0])` recovers the float. The comment
+in `tools/gen_d11v_tables.py` says why, because the next floating-point argument a program passes will
+otherwise be read out of the wrong register exactly the same way.
+
+Two smaller things came with h3 and are worth naming:
+
+* **The two constant-buffer slot spaces are separate.** `VSSetConstantBuffers(0)` and
+  `PSSetConstantBuffers(0)` are different buffers in D3D11, and a shared descriptor set that put both
+  at binding 0 would silently give one stage the other's constants. Vertex constants are bindings 0..3
+  and pixel constants 8..11, so a program's `cb0` means the same slot in either stage.
+* **A descriptor set cannot be rewritten inside a frame.** The frame's command buffer is not executed
+  until `Present`, so a set rebuilt for each draw would give every earlier draw the last write. Each
+  draw allocates its own set from a pool that is reset once the submission has been waited on; the
+  constants are staged at draw time for the same reason the vertices already were.
+
+`Map` also had to answer `HRESULT` rather than `void`, which is what the SDK says and what a program
+checks; the runtime had been returning nothing and every fixture had ignored it.
+

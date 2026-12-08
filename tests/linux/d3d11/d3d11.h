@@ -29,6 +29,10 @@ typedef struct ID3D11InputLayout ID3D11InputLayout;
 typedef struct ID3D11InputLayoutVtbl ID3D11InputLayoutVtbl;
 typedef struct ID3D11Buffer ID3D11Buffer;
 typedef struct ID3D11BufferVtbl ID3D11BufferVtbl;
+typedef struct ID3D11ShaderResourceView ID3D11ShaderResourceView;
+typedef struct ID3D11ShaderResourceViewVtbl ID3D11ShaderResourceViewVtbl;
+typedef struct ID3D11SamplerState ID3D11SamplerState;
+typedef struct ID3D11SamplerStateVtbl ID3D11SamplerStateVtbl;
 
 struct ID3D11DeviceVtbl {
     HRESULT (STDMETHODCALLTYPE *QueryInterface)(ID3D11Device * This, const void * riid, void ** ppvObject);   /* 0 */
@@ -38,7 +42,7 @@ struct ID3D11DeviceVtbl {
     void *CreateTexture1D;   /* 4, unused by a fixture */
     HRESULT (STDMETHODCALLTYPE *CreateTexture2D)(ID3D11Device * This, const D3D11_TEXTURE2D_DESC * pDesc, const D3D11_SUBRESOURCE_DATA * pInitialData, ID3D11Texture2D ** ppTexture2D);   /* 5 */
     void *CreateTexture3D;   /* 6, unused by a fixture */
-    void *CreateShaderResourceView;   /* 7, unused by a fixture */
+    HRESULT (STDMETHODCALLTYPE *CreateShaderResourceView)(ID3D11Device * This, ID3D11Resource * pResource, const D3D11_SHADER_RESOURCE_VIEW_DESC * pDesc, ID3D11ShaderResourceView ** ppSRView);   /* 7 */
     void *CreateUnorderedAccessView;   /* 8, unused by a fixture */
     HRESULT (STDMETHODCALLTYPE *CreateRenderTargetView)(ID3D11Device * This, ID3D11Resource * pResource, const D3D11_RENDER_TARGET_VIEW_DESC * pDesc, ID3D11RenderTargetView ** ppRTView);   /* 9 */
     HRESULT (STDMETHODCALLTYPE *CreateDepthStencilView)(ID3D11Device * This, ID3D11Resource * pResource, const D3D11_DEPTH_STENCIL_VIEW_DESC * pDesc, ID3D11DepthStencilView ** ppDepthStencilView);   /* 10 */
@@ -54,7 +58,7 @@ struct ID3D11DeviceVtbl {
     void *CreateBlendState;   /* 20, unused by a fixture */
     void *CreateDepthStencilState;   /* 21, unused by a fixture */
     void *CreateRasterizerState;   /* 22, unused by a fixture */
-    void *CreateSamplerState;   /* 23, unused by a fixture */
+    HRESULT (STDMETHODCALLTYPE *CreateSamplerState)(ID3D11Device * This, const D3D11_SAMPLER_DESC * pDesc, ID3D11SamplerState ** ppSamplerState);   /* 23 */
     void *CreateQuery;   /* 24, unused by a fixture */
     void *CreatePredicate;   /* 25, unused by a fixture */
     void *CreateCounter;   /* 26, unused by a fixture */
@@ -85,16 +89,16 @@ struct ID3D11DeviceContextVtbl {
     void *GetPrivateData;   /* 4, unused by a fixture */
     void *SetPrivateData;   /* 5, unused by a fixture */
     void *SetPrivateDataInterface;   /* 6, unused by a fixture */
-    void *VSSetConstantBuffers;   /* 7, unused by a fixture */
-    void *PSSetShaderResources;   /* 8, unused by a fixture */
+    void (STDMETHODCALLTYPE *VSSetConstantBuffers)(ID3D11DeviceContext * This, UINT StartSlot, UINT NumBuffers, ID3D11Buffer *const * ppConstantBuffers);   /* 7 */
+    void (STDMETHODCALLTYPE *PSSetShaderResources)(ID3D11DeviceContext * This, UINT StartSlot, UINT NumViews, ID3D11ShaderResourceView *const * ppShaderResourceViews);   /* 8 */
     void (STDMETHODCALLTYPE *PSSetShader)(ID3D11DeviceContext * This, ID3D11PixelShader * pPixelShader, void *const * ppClassInstances, UINT NumClassInstances);   /* 9 */
-    void *PSSetSamplers;   /* 10, unused by a fixture */
+    void (STDMETHODCALLTYPE *PSSetSamplers)(ID3D11DeviceContext * This, UINT StartSlot, UINT NumSamplers, ID3D11SamplerState *const * ppSamplers);   /* 10 */
     void (STDMETHODCALLTYPE *VSSetShader)(ID3D11DeviceContext * This, ID3D11VertexShader * pVertexShader, void *const * ppClassInstances, UINT NumClassInstances);   /* 11 */
     void *DrawIndexed;   /* 12, unused by a fixture */
     void (STDMETHODCALLTYPE *Draw)(ID3D11DeviceContext * This, UINT VertexCount, UINT StartVertexLocation);   /* 13 */
-    void (STDMETHODCALLTYPE *Map)(ID3D11DeviceContext * This, ID3D11Resource * pResource, UINT Subresource, UINT MapType, UINT MapFlags, D3D11_MAPPED_SUBRESOURCE * pMappedResource);   /* 14 */
+    HRESULT (STDMETHODCALLTYPE *Map)(ID3D11DeviceContext * This, ID3D11Resource * pResource, UINT Subresource, UINT MapType, UINT MapFlags, D3D11_MAPPED_SUBRESOURCE * pMappedResource);   /* 14 */
     void (STDMETHODCALLTYPE *Unmap)(ID3D11DeviceContext * This, ID3D11Resource * pResource, UINT Subresource);   /* 15 */
-    void *PSSetConstantBuffers;   /* 16, unused by a fixture */
+    void (STDMETHODCALLTYPE *PSSetConstantBuffers)(ID3D11DeviceContext * This, UINT StartSlot, UINT NumBuffers, ID3D11Buffer *const * ppConstantBuffers);   /* 16 */
     void (STDMETHODCALLTYPE *IASetInputLayout)(ID3D11DeviceContext * This, ID3D11InputLayout * pInputLayout);   /* 17 */
     void (STDMETHODCALLTYPE *IASetVertexBuffers)(ID3D11DeviceContext * This, UINT StartSlot, UINT NumBuffers, ID3D11Buffer *const * ppVertexBuffers, const UINT * pStrides, const UINT * pOffsets);   /* 18 */
     void *IASetIndexBuffer;   /* 19, unused by a fixture */
@@ -103,8 +107,8 @@ struct ID3D11DeviceContextVtbl {
     void *GSSetConstantBuffers;   /* 22, unused by a fixture */
     void *GSSetShader;   /* 23, unused by a fixture */
     void (STDMETHODCALLTYPE *IASetPrimitiveTopology)(ID3D11DeviceContext * This, UINT Topology);   /* 24 */
-    void *VSSetShaderResources;   /* 25, unused by a fixture */
-    void *VSSetSamplers;   /* 26, unused by a fixture */
+    void (STDMETHODCALLTYPE *VSSetShaderResources)(ID3D11DeviceContext * This, UINT StartSlot, UINT NumViews, ID3D11ShaderResourceView *const * ppShaderResourceViews);   /* 25 */
+    void (STDMETHODCALLTYPE *VSSetSamplers)(ID3D11DeviceContext * This, UINT StartSlot, UINT NumSamplers, ID3D11SamplerState *const * ppSamplers);   /* 26 */
     void *Begin;   /* 27, unused by a fixture */
     void *End;   /* 28, unused by a fixture */
     void *GetData;   /* 29, unused by a fixture */
@@ -126,7 +130,7 @@ struct ID3D11DeviceContextVtbl {
     void *RSSetScissorRects;   /* 45, unused by a fixture */
     void *CopySubresourceRegion;   /* 46, unused by a fixture */
     void *CopyResource;   /* 47, unused by a fixture */
-    void *UpdateSubresource;   /* 48, unused by a fixture */
+    void (STDMETHODCALLTYPE *UpdateSubresource)(ID3D11DeviceContext * This, ID3D11Resource * pDstResource, UINT DstSubresource, const D3D11_BOX * pDstBox, const void * pSrcData, UINT SrcRowPitch, UINT SrcDepthPitch);   /* 48 */
     void *CopyStructureCount;   /* 49, unused by a fixture */
     void (STDMETHODCALLTYPE *ClearRenderTargetView)(ID3D11DeviceContext * This, ID3D11RenderTargetView * pRenderTargetView, const float * ColorRGBA);   /* 50 */
     void *ClearUnorderedAccessViewUint;   /* 51, unused by a fixture */
@@ -318,6 +322,31 @@ struct ID3D11BufferVtbl {
 };
 struct ID3D11Buffer { const ID3D11BufferVtbl *lpVtbl; };
 
+struct ID3D11ShaderResourceViewVtbl {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(ID3D11ShaderResourceView * This, const void * riid, void ** ppvObject);   /* 0 */
+    ULONG (STDMETHODCALLTYPE *AddRef)(ID3D11ShaderResourceView * This);   /* 1 */
+    ULONG (STDMETHODCALLTYPE *Release)(ID3D11ShaderResourceView * This);   /* 2 */
+    void *GetDevice;   /* 3, unused by a fixture */
+    void *GetPrivateData;   /* 4, unused by a fixture */
+    void *SetPrivateData;   /* 5, unused by a fixture */
+    void *SetPrivateDataInterface;   /* 6, unused by a fixture */
+    void (STDMETHODCALLTYPE *GetResource)(ID3D11ShaderResourceView * This, ID3D11Resource ** ppResource);   /* 7 */
+    void (STDMETHODCALLTYPE *GetDesc)(ID3D11ShaderResourceView * This, D3D11_SHADER_RESOURCE_VIEW_DESC * pDesc);   /* 8 */
+};
+struct ID3D11ShaderResourceView { const ID3D11ShaderResourceViewVtbl *lpVtbl; };
+
+struct ID3D11SamplerStateVtbl {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(ID3D11SamplerState * This, const void * riid, void ** ppvObject);   /* 0 */
+    ULONG (STDMETHODCALLTYPE *AddRef)(ID3D11SamplerState * This);   /* 1 */
+    ULONG (STDMETHODCALLTYPE *Release)(ID3D11SamplerState * This);   /* 2 */
+    void *GetDevice;   /* 3, unused by a fixture */
+    void *GetPrivateData;   /* 4, unused by a fixture */
+    void *SetPrivateData;   /* 5, unused by a fixture */
+    void *SetPrivateDataInterface;   /* 6, unused by a fixture */
+    void (STDMETHODCALLTYPE *GetDesc)(ID3D11SamplerState * This, D3D11_SAMPLER_DESC * pDesc);   /* 7 */
+};
+struct ID3D11SamplerState { const ID3D11SamplerStateVtbl *lpVtbl; };
+
 /* The sixteen bytes a program passes to QueryInterface, as the Windows headers define
  * them. The runtime carries the same table (w64/linux/d11v_vtbl.inc), so a program's own
  * copy and the answer it gets agree by construction. */
@@ -332,3 +361,5 @@ static const GUID IID_ID3D11VertexShader = {0x3b301d64, 0xd678, 0x4289, {0x88, 0
 static const GUID IID_ID3D11PixelShader = {0xea82e40d, 0x51dc, 0x4f33, {0x93, 0xd4, 0xdb, 0x7c, 0x91, 0x25, 0xae, 0x8c}};
 static const GUID IID_ID3D11InputLayout = {0xe4819ddc, 0x4cf0, 0x4025, {0xbd, 0x26, 0x5d, 0xe8, 0x2a, 0x3e, 0x07, 0xb7}};
 static const GUID IID_ID3D11Buffer = {0x48570b85, 0xd1ee, 0x4fcd, {0xa2, 0x50, 0xeb, 0x35, 0x07, 0x22, 0xb0, 0x37}};
+static const GUID IID_ID3D11ShaderResourceView = {0xb0e06fe0, 0x8192, 0x4e1a, {0xb1, 0xca, 0x36, 0xd7, 0x41, 0x47, 0x10, 0xb2}};
+static const GUID IID_ID3D11SamplerState = {0xda6fea51, 0x564c, 0x4487, {0x98, 0x10, 0xf0, 0xd0, 0xf9, 0xb4, 0xe3, 0xa5}};

@@ -72,12 +72,14 @@ typedef struct {
  * anonymous pieces of the SDK's union are laid out as three dwords here, which is their size. */
 typedef struct { DXGI_FORMAT Format; u32 ViewDimension; u32 u[3]; } D3D11_RENDER_TARGET_VIEW_DESC;   /* 20 bytes */
 typedef struct { DXGI_FORMAT Format; u32 ViewDimension, Flags; u32 u[3]; } D3D11_DEPTH_STENCIL_VIEW_DESC; /* 24 bytes */
+typedef struct { DXGI_FORMAT Format; u32 ViewDimension; u32 u[3]; } D3D11_SHADER_RESOURCE_VIEW_DESC;      /* 20 bytes, one texture2d slice */
 
 typedef struct { FLOAT TopLeftX, TopLeftY, Width, Height, MinDepth, MaxDepth; } D3D11_VIEWPORT;      /* 24 */
 typedef struct {
     UINT ByteWidth, Usage, BindFlags, CPUAccessFlags, MiscFlags, StructureByteStride;
 } D3D11_BUFFER_DESC;                /* 24 */
 typedef struct { const void *pSysMem; UINT SysMemPitch, SysMemSlicePitch; } D3D11_SUBRESOURCE_DATA;  /* 16 */
+typedef struct { UINT left, top, front, right, bottom, back; } D3D11_BOX;                             /* 24 */
 typedef struct { void *pData; UINT RowPitch, DepthPitch; } D3D11_MAPPED_SUBRESOURCE;                  /* 16 */
 typedef struct {
     const char *SemanticName; UINT SemanticIndex; DXGI_FORMAT Format; UINT InputSlot;

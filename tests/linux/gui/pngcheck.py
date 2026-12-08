@@ -9,6 +9,9 @@ Assertions, one per argument after the size:
                                  0.45 reaches the image as 0x72 on a conversion that truncates and
                                  0x73 on one that rounds
     count:X0,Y0,X1,Y1,RRGGBB,MIN at least MIN pixels in the box are that colour
+    absent:X0,Y0,X1,Y1,RRGGBB[,TOL]  no pixel in the box is that colour, within TOL (0) - the
+                                 depth test's shape of assertion: a colour that must not have
+                                 survived to the image
     diff:X0,Y0,X1,Y1,RRGGBB,MIN  at least MIN pixels in the box are NOT that colour
     ink:X0,Y0,X1,Y1,RRGGBB,MIN   at least MIN pixels in the box differ from that colour by more
                                  than 24 in some channel - antialiased glyph edges included
@@ -151,6 +154,12 @@ def main(argv):
         elif kind == 'count':
             ok = hits >= int(f[5])
             print('%s  %-42s %d pixels of %02x%02x%02x (need %s)' % ('ok  ' if ok else 'FAIL', spec, hits, *c, f[5]))
+        elif kind == 'absent':
+            tol = int(f[5]) if len(f) > 5 else 0
+            hits = sum(1 for y in range(y0, y1) for x in range(x0, x1)
+                       if max(abs(px[y * W + x][i] - c[i]) for i in range(3)) <= tol)
+            ok = hits == 0
+            print('%s  %-42s %d pixels of %02x%02x%02x, allowed 0' % ('ok  ' if ok else 'FAIL', spec, hits, *c))
         elif kind == 'diff':
             ok = total - hits >= int(f[5])
             print('%s  %-42s %d pixels differ from %02x%02x%02x (need %s)' % ('ok  ' if ok else 'FAIL', spec, total - hits, *c, f[5]))

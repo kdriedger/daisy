@@ -209,31 +209,186 @@ void d11v_buf_unmap(d11v_buf *b) { if (b && b->mapped) b->mapped--; }
 
 void d11v_frame_reset(d11v_dev *d) {
     d->sused = 0;
+    /* The frame's descriptor sets were read by the draw calls that just finished, and the queue is
+     * idle by the time this runs, so the whole pool may be handed back at once. */
+    if (d->dpool) vkResetDescriptorPool(g_vk.dev, d->dpool, 0);
 }
 
-static int stage(d11v_dev *d, const void *p, VkDeviceSize n, VkBuffer *buf, VkDeviceSize *off) {
+static int stage_al(d11v_dev *d, const void *p, VkDeviceSize n, VkDeviceSize align,
+                    VkBuffer *buf, VkDeviceSize *off) {
     if (!n) return 0;
     if (!d->sbuf) {
         d->scap = D11V_STAGE_BYTES;
-        d->sbuf = d9v_buffer(d->scap, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, &d->smem);
+        d->sbuf = d9v_buffer(d->scap, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                             &d->smem);
         if (!d->sbuf) return 0;
         if (vkMapMemory(g_vk.dev, d->smem, 0, d->scap, 0, &d->smap) != VK_SUCCESS) {
             say("no staging map"); return 0;
         }
         d->sused = 0;
     }
-    if (d->sused + n > d->scap) {
+    VkDeviceSize at = (d->sused + (align - 1)) & ~(align - 1);
+    if (at + n > d->scap) {
         /* A bigger frame than the buffer: said out loud and dropped, because the alternative is a
          * command buffer left pointing at memory the next frame overwrote. */
         say("staging is full: %llu of %llu bytes used, this draw needs %llu",
             (unsigned long long)d->sused, (unsigned long long)d->scap, (unsigned long long)n);
         return 0;
     }
-    memcpy((char *)d->smap + d->sused, p, (size_t)n);
+    memcpy((char *)d->smap + at, p, (size_t)n);
     *buf = d->sbuf;
-    *off = d->sused;
-    d->sused += n;
+    *off = at;
+    d->sused = at + n;
     return 1;
+}
+
+static int stage(d11v_dev *d, const void *p, VkDeviceSize n, VkBuffer *buf, VkDeviceSize *off) {
+    /* sixteen, not one: a vertex buffer offset has to line up with the element sizes a program
+     * uses, and every element this backend knows is 16 bytes or smaller */
+    return stage_al(d, p, n, 16, buf, off);
+}
+
+/* ---- descriptors ----
+ * D3D hands pipeline state over piecemeal and Vulkan wants it at bind time, so each draw allocates
+ * one set and fills it from what that draw's shaders said they read: vertex constant buffers at
+ * binding 0..3, pixel constant buffers at 8..11, textures at 16..23.  The set cannot be reused
+ * inside a frame, because the command buffer is not executed until Present - a rewrite would be
+ * seen by every earlier draw as well. */
+#define D11V_UBO_PS 8
+#define D11V_TEX_BIND 16
+#define D11V_SET_MAX 1024
+#define D11V_CB_LIMIT 65536u
+#define D11V_CB_ALIGN 256u                                /* minUniformBufferOffsetAlignment */
+
+static int desc_layout(d11v_dev *d) {
+    if (d->dsl) return 1;
+    VkDescriptorSetLayoutBinding b[16];
+    memset(b, 0, sizeof b);
+    uint32_t nb = 0;
+    for (uint32_t i = 0; i < 4; i++, nb++) {
+        b[nb].binding = i;
+        b[nb].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        b[nb].descriptorCount = 1;
+        b[nb].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    }
+    for (uint32_t i = 0; i < 4; i++, nb++) {
+        b[nb].binding = D11V_UBO_PS + i;
+        b[nb].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        b[nb].descriptorCount = 1;
+        b[nb].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    }
+    for (uint32_t i = 0; i < 8; i++, nb++) {
+        b[nb].binding = D11V_TEX_BIND + i;
+        b[nb].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        b[nb].descriptorCount = 1;
+        b[nb].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    }
+    VkDescriptorSetLayoutCreateInfo li = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    li.bindingCount = nb; li.pBindings = b;
+    if (vkCreateDescriptorSetLayout(g_vk.dev, &li, 0, &d->dsl) != VK_SUCCESS) {
+        say("no descriptor set layout"); return 0;
+    }
+    VkDescriptorPoolSize ps[2] = {
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 8 * D11V_SET_MAX},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 8 * D11V_SET_MAX},
+    };
+    VkDescriptorPoolCreateInfo pi = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+    pi.maxSets = D11V_SET_MAX; pi.poolSizeCount = 2; pi.pPoolSizes = ps;
+    if (vkCreateDescriptorPool(g_vk.dev, &pi, 0, &d->dpool) != VK_SUCCESS) {
+        say("no descriptor pool"); vkDestroyDescriptorSetLayout(g_vk.dev, d->dsl, 0); d->dsl = 0; return 0;
+    }
+    VkPipelineLayoutCreateInfo pl = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    pl.setLayoutCount = 1; pl.pSetLayouts = &d->dsl;
+    if (vkCreatePipelineLayout(g_vk.dev, &pl, 0, &d->lplain) != VK_SUCCESS) {
+        say("no pipeline layout"); return 0;
+    }
+    return 1;
+}
+
+/* How many bytes of a constant buffer a shader may read: the whole buffer, in 16-byte units, and
+ * never more than Vulkan's guaranteed uniform range. */
+static VkDeviceSize cb_span(d11v_buf *b) {
+    VkDeviceSize n = b->bytes & ~(VkDeviceSize)15u;
+    return n > D11V_CB_LIMIT ? D11V_CB_LIMIT : n;
+}
+
+/* One draw's descriptors: the constants staged at draw time (a program may rewrite a constant
+ * buffer between two draws, and the frame is not executed until Present) and the texture/sampler
+ * pairs the pixel shader's own instructions named. */
+static VkDescriptorSet desc_for(d11v_ctxobj *c) {
+    d11v_dev *d = c->dev;
+    if (!desc_layout(d)) return 0;
+    VkDescriptorSetAllocateInfo ai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    ai.descriptorPool = d->dpool; ai.descriptorSetCount = 1; ai.pSetLayouts = &d->dsl;
+    VkDescriptorSet set = 0;
+    if (vkAllocateDescriptorSets(g_vk.dev, &ai, &set) != VK_SUCCESS) {
+        say("descriptor pool is out of sets after %d draws in one frame", D11V_SET_MAX);
+        return 0;
+    }
+    VkDescriptorBufferInfo bi[8]; VkDescriptorImageInfo ii[8];
+    VkWriteDescriptorSet wr[16];
+    memset(bi, 0, sizeof bi); memset(ii, 0, sizeof ii); memset(wr, 0, sizeof wr);
+    uint32_t nw = 0, nu = 0, ni = 0;
+
+    const d11v_spvblob *both[2] = {c->vs->blob, c->ps->blob};
+    for (int stage = 0; stage < 2; stage++) {
+        uint32_t base = stage == 0 ? 0 : D11V_UBO_PS;
+        for (uint32_t i = 0; i < both[stage]->ncb; i++) {
+            uint32_t slot = both[stage]->cbs[i];
+            d11v_buf *b = stage == 0 ? c->vcb[slot] : c->pcb[slot];
+            if (!b) {
+                say("Draw: the %s shader reads cb%u, and no buffer is bound there",
+                    stage == 0 ? "vertex" : "pixel", slot);
+                return 0;
+            }
+            VkDeviceSize n = cb_span(b), at = 0;
+            if (!n) { say("Draw: cb%u is %u bytes, too small to read", slot, b->bytes); return 0; }
+            VkBuffer sb = 0;
+            if (!stage_al(d, b->data, n, D11V_CB_ALIGN, &sb, &at)) return 0;
+            bi[nu].buffer = sb; bi[nu].offset = at; bi[nu].range = n;
+            if (d9v_trace()) {
+                const float *f = (const float *)b->data;
+                say("cb%u bind %u of %u bytes at %llu, row0 %.3f %.3f %.3f %.3f, row3 %.3f %.3f %.3f %.3f",
+                    slot, base + slot, (unsigned)b->bytes, (unsigned long long)at,
+                    f[0], f[1], f[2], f[3], f[12], f[13], f[14], f[15]);
+            }
+            wr[nw].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            wr[nw].dstSet = set; wr[nw].dstBinding = base + slot;
+            wr[nw].descriptorCount = 1;
+            wr[nw].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+            wr[nw].pBufferInfo = &bi[nu];
+            nw++; nu++;
+        }
+    }
+    for (uint32_t i = 0; i < c->ps->blob->ntex; i++) {
+        uint32_t slot = c->ps->blob->ts[i * 2], sslot = c->ps->blob->ts[i * 2 + 1];
+        d11v_srv *sv = c->srv[slot];
+        d11v_samp *sp = c->samp[sslot];
+        if (!sv || !sv->tex) { say("Draw: the pixel shader reads t%u, and no view is bound", slot); return 0; }
+        if (!sp || !sp->s) { say("Draw: t%u is sampled through s%u, and no sampler is bound", slot, sslot); return 0; }
+        ii[ni].imageView = sv->vkview ? sv->vkview : sv->tex->view;
+        ii[ni].sampler = sp->s;
+        ii[ni].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        wr[nw].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        wr[nw].dstSet = set; wr[nw].dstBinding = D11V_TEX_BIND + slot;
+        wr[nw].descriptorCount = 1;
+        wr[nw].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        wr[nw].pImageInfo = &ii[ni];
+        nw++; ni++;
+    }
+    if (nw) vkUpdateDescriptorSets(g_vk.dev, nw, wr, 0, 0);
+    return set;
+}
+
+/* A sampled image has to be in the one layout a descriptor says it is in.  A texture that arrived
+ * with initial data was left in it at upload; one that has been a target or was never written is
+ * moved here. */
+static void tex_ready(d11v_dev *d, d11v_tex *t) {
+    if (t->layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) return;
+    d9v_barrier(d->cmd, t->img, VK_IMAGE_ASPECT_COLOR_BIT, t->layout,
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_MEMORY_WRITE_BIT,
+                VK_ACCESS_SHADER_READ_BIT);
+    t->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 }
 
 /* ---- the pipeline ---- */
@@ -257,6 +412,7 @@ static VkPipeline pipe_get(d11v_ctxobj *c) {
     key = key * 0x100000001b3ull ^ ((uint64_t)topo << 32 | (uint64_t)cf << 16 | (uint64_t)df);
     for (int i = 0; i < d->npipes; i++) if (d->pipes[i].key == key) return d->pipes[i].p;
 
+    if (!desc_layout(d)) return 0;
     if (!d->lplain) {
         VkPipelineLayoutCreateInfo li = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         if (vkCreatePipelineLayout(g_vk.dev, &li, 0, &d->lplain) != VK_SUCCESS) {
@@ -377,6 +533,16 @@ uint64_t d11v_draw(d11v_ctxobj *c, uint32_t count, uint32_t start) {
     VkRect2D sc = {{0, 0}, {d->scope_w, d->scope_h}};
     vkCmdSetScissor(d->cmd, 0, 1, &sc);
     vkCmdBindVertexBuffers(d->cmd, 0, 1, &sb, &soff);
+    /* The set is built after the pass opens, so a texture that has to change layout gets its
+     * barrier inside the pass; an image barrier is legal there as long as the image is not one of
+     * the pass's own attachments, and a sampled texture never is. */
+    for (uint32_t i = 0; i < c->ps->blob->ntex; i++) {
+        d11v_srv *sv = c->srv[c->ps->blob->ts[i * 2]];
+        if (sv && sv->tex) tex_ready(d, sv->tex);
+    }
+    VkDescriptorSet set = desc_for(c);
+    if (!set) return 0;
+    vkCmdBindDescriptorSets(d->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, d->lplain, 0, 1, &set, 0, 0);
     vkCmdDraw(d->cmd, count, 1, 0, 0);
     if (d9v_trace()) say("Draw: %u vertices from %u, staged at %llu", count, start, (unsigned long long)soff);
     return 0;
@@ -385,6 +551,8 @@ uint64_t d11v_draw(d11v_ctxobj *c, uint32_t count, uint32_t start) {
 void d11v_pipe_free(d11v_dev *d) {
     for (int i = 0; i < d->npipes; i++) vkDestroyPipeline(g_vk.dev, d->pipes[i].p, 0);
     free(d->pipes); d->pipes = 0; d->npipes = 0;
+    if (d->dpool) { vkDestroyDescriptorPool(g_vk.dev, d->dpool, 0); d->dpool = 0; }
+    if (d->dsl) { vkDestroyDescriptorSetLayout(g_vk.dev, d->dsl, 0); d->dsl = 0; }
     if (d->lplain) { vkDestroyPipelineLayout(g_vk.dev, d->lplain, 0); d->lplain = 0; }
     if (d->smap) { vkUnmapMemory(g_vk.dev, d->smem); d->smap = 0; }
     if (d->sbuf) vkDestroyBuffer(g_vk.dev, d->sbuf, 0);
