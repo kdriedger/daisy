@@ -56,6 +56,8 @@ struct d12_dev {
     d12_res *resv;                     /* every live resource, newest first */
     uint64_t next_va;
     uint64_t nodes;
+    uint64_t next_gpu;                 /* descriptor heaps get disjoint GPU address ranges */
+    VkDescriptorPool dpool;            /* root signature tables */
 };
 
 typedef struct { d12_obj o; d12_dev *dev; } d12_queue;
@@ -65,7 +67,17 @@ typedef struct { d12_obj o; const void *p; uint64_t n; } d12_blob;
 typedef struct { d12_obj o; d12_dev *dev; } d12_fac;
 
 /* A root signature: the blob CreateRootSignature was handed, parsed as far as this backend uses it,
- * and the Vulkan pipeline layout every pipeline made under it shares. */
+ * and the Vulkan pipeline layout every pipeline made under it shares.
+ *
+ * The parameters come in three shapes and each becomes one Vulkan thing: a descriptor table becomes
+ * a descriptor set layout (one set per table, in parameter order), 32-bit constants become a push
+ * constant range (at its shader register's byte offset), and the tables' ranges become the set's
+ * bindings, numbered across the tables in declaration order. A static sampler in the signature is
+ * an immutable sampler on the binding whose register it names, which is what makes an SRV a
+ * combined image sampler in the shader. */
+typedef struct { uint32_t type, vis, n32, reg, space, first_range, nranges; } d12_rp;
+typedef struct { uint32_t type, num, reg, space, off; } d12_rrange;
+
 struct d12_rs {
     d12_obj o;
     d12_dev *dev;
@@ -73,6 +85,14 @@ struct d12_rs {
     uint32_t version;
     VkPipelineLayout layout;           /* 0 until a pipeline needs it */
     uint8_t *blob; uint32_t blobn;
+    d12_rp rp[16]; uint32_t nrp;
+    d12_rrange rr[32]; uint32_t nrr;
+    VkDescriptorSetLayout dsl;         /* every table's descriptors, one set */
+    uint32_t nset;                     /* descriptor sets = table parameters */
+    VkSampler sam[8]; uint32_t nsam;
+    uint32_t nvis[8];                  /* each set's stage flags, from the parameter's visibility */
+    uint32_t npush; VkPushConstantRange push[8];
+    uint32_t nbind;                    /* bindings emitted, so the shader's numbering is known */
 };
 
 /* One VkPipeline a PSO made, under the key of the strides and target formats it was built for. */
@@ -112,9 +132,13 @@ typedef struct d12_list {
     d12_rs *rs;
     uint32_t topo;                     /* D3D_PRIMITIVE_TOPOLOGY from the list, 0 = the PSO's type */
     d12_vb vb[8]; int nvb;
+    d12_vb ib; int has_ib;             /* IASetIndexBuffer: the buffer and the index width's format */
     VkViewport vp[4]; int nvp;         /* RSSetViewports, already flipped for Vulkan */
     VkRect2D sc[4]; int nsc;
     int in_render;                     /* a rendering scope is open on this list's buffer */
+    /* SetGraphicsRootDescriptorTable: one descriptor set per table parameter, remade only when the
+     * program names a different descriptor than last time in this recording. */
+    struct { uint64_t base; VkDescriptorSet set; int have; } dset[4];
 } d12_list;
 
 struct d12_swap {
@@ -136,6 +160,7 @@ void *const *d12v_vtbl_of(const char *iface);
 const void *d12v_iid_of(const char *iface);
 uint32_t d12v_iface_number(const char *iface);
 d12_slot *d12v_slot_of(d12_dev *d, uint64_t ptr);
+d12_slot *d12v_slot_of_gpu(d12_dev *d, uint64_t gpu);
 void d12v_image_to(VkCommandBuffer cmd, d12_res *r, VkImageLayout to);
 void d12v_res_link(d12_dev *d, d12_res *r);
 d12_res *d12v_res_by_va(d12_dev *d, uint64_t va);
@@ -144,6 +169,9 @@ d12_res *d12v_res_by_va(d12_dev *d, uint64_t va);
 uint64_t d12v_root_signature_new(d12_dev *d, uint32_t node_mask, const void *blob, uint64_t n,
                                  const void *iid, void **out);
 uint64_t d12v_pso_new(d12_dev *d, const void *desc, const void *iid, void **out);
+uint64_t d12v_sampler_new(const void *desc);
+void d12v_bind_table(d12_list *l, uint32_t param, uint64_t gpu);
+void d12v_push_constants(d12_list *l, uint32_t param, uint32_t n, const void *src, uint32_t dest_words);
 int d12v_draw(d12_list *l, uint32_t nverts, uint32_t ninst, uint32_t first_vertex,
               uint32_t first_instance);
 int d12v_draw_indexed(d12_list *l, uint32_t nindices, uint32_t ninst);

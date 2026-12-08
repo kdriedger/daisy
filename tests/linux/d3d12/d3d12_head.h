@@ -287,6 +287,49 @@ _Static_assert(sizeof(D3D12_SAMPLER_DESC) == 52, "D3D12_SAMPLER_DESC");
 typedef struct { u32 Format, ViewDimension; u32 Shader4ComponentMapping; union { u32 raw[3]; } u; }
     D3D12_SHADER_RESOURCE_VIEW_DESC;                                        /* 20 */
 
+/* A static sampler is not the device sampler: BorderColor is one enum here and four floats there,
+ * so every field after it sits four bytes earlier. Both are 52 bytes; the runtime reads them at
+ * these offsets and this assert keeps the two transcriptions honest. */
+typedef struct {
+    u32 Filter;                        /* 0 */
+    u32 AddressU, AddressV, AddressW;  /* 4, 8, 12 */
+    float MipLODBias;                  /* 16 */
+    u32 MaxAnisotropy;                 /* 20 */
+    u32 ComparisonFunc;                /* 24 */
+    u32 BorderColor;                   /* 28: D3D12_STATIC_BORDER_COLOR, one enum */
+    float MinLOD, MaxLOD;              /* 32, 36 */
+    u32 ShaderRegister, RegisterSpace;  /* 40, 44 */
+    u32 ShaderVisibility;              /* 48 */
+} D3D12_STATIC_SAMPLER_DESC;                                                /* 52 */
+_Static_assert(sizeof(D3D12_STATIC_SAMPLER_DESC) == 52, "D3D12_STATIC_SAMPLER_DESC");
+_Static_assert(__builtin_offsetof(D3D12_STATIC_SAMPLER_DESC, ShaderRegister) == 40, "static sampler register");
+
+typedef struct { u32 Format, ViewDimension, Flags, MipSlice, PlaneSlice, pad; }
+    D3D12_DEPTH_STENCIL_VIEW_DESC;                                          /* 24 */
+_Static_assert(sizeof(D3D12_DEPTH_STENCIL_VIEW_DESC) == 24, "D3D12_DEPTH_STENCIL_VIEW_DESC");
+
+typedef struct { u32 Format, Width, Height, Depth, RowPitch; } D3D12_SUBRESOURCE_FOOTPRINT;  /* 20 */
+typedef struct { u64 Offset; D3D12_SUBRESOURCE_FOOTPRINT Footprint; u32 pad; }
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT;                                     /* 32 */
+_Static_assert(sizeof(D3D12_PLACED_SUBRESOURCE_FOOTPRINT) == 32, "placed footprint");
+_Static_assert(__builtin_offsetof(D3D12_PLACED_SUBRESOURCE_FOOTPRINT, Footprint) == 8, "footprint at 8");
+
+/* pResource 0, Type 8, then the union at 16: a footprint's Offset 16 and its fields from 24, or a
+ * subresource index in the same eight bytes. */
+typedef struct {
+    void *pResource;                   /* 0 */
+    u32 Type;                          /* 8: D3D12_TEXTURE_COPY_TYPE */
+    u32 pad;                           /* 12 */
+    union {                            /* 16 */
+        D3D12_PLACED_SUBRESOURCE_FOOTPRINT PlacedFootprint;
+        u32 SubresourceIndex;
+        u8 raw_union[32];
+    };
+} D3D12_TEXTURE_COPY_LOCATION;                                              /* 48 */
+_Static_assert(sizeof(D3D12_TEXTURE_COPY_LOCATION) == 48, "D3D12_TEXTURE_COPY_LOCATION");
+_Static_assert(__builtin_offsetof(D3D12_TEXTURE_COPY_LOCATION, PlacedFootprint) == 16, "copy union at 16");
+
+
 /* The pipeline descriptor, in Microsoft's field order. The offsets asserted below are the ones
  * w64/d3d12.h reads a real program's descriptor at; two readers agreeing is the check. */
 typedef struct { u32 BlendEnable, LogicOpEnable, SrcBlend, DestBlend, BlendOp, SrcBlendAlpha,

@@ -69,6 +69,7 @@ ID3D12GraphicsCommandList	void	IASetPrimitiveTopology	ID3D12GraphicsCommandList 
 ID3D12GraphicsCommandList	void	DrawIndexedInstanced	ID3D12GraphicsCommandList *This, u32 indexCountPerInstance, u32 instanceCount, u32 startIndexLocation, i32 baseVertexLocation, u32 startInstanceLocation
 ID3D12GraphicsCommandList	void	DrawInstanced	ID3D12GraphicsCommandList *This, u32 vertexCountPerInstance, u32 instanceCount, u32 startVertexLocation, u32 startInstanceLocation
 ID3D12GraphicsCommandList	void	CopyResource	ID3D12GraphicsCommandList *This, void *pDstResource, void *pSrcResource
+ID3D12GraphicsCommandList	void	CopyTextureRegion	ID3D12GraphicsCommandList *This, const void *pDst, u32 DstX, u32 DstY, u32 DstZ, const void *pSrc, const void *pSrcBox
 
 ID3D12Fence	i32	QueryInterface	ID3D12Fence *This, const void *riid, void **ppvObject
 ID3D12Fence	u32	AddRef	ID3D12Fence *This

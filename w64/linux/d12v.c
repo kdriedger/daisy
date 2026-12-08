@@ -176,6 +176,8 @@ static d12_res *res_buffer(d12_dev *d, VkDeviceSize n, VkBufferUsageFlags use, i
     return r;
 }
 
+static VkImageAspectFlags aspect_of(const d12_res *r);
+
 /* vf overrides the Vulkan format the DXGI format would map to; a swap chain buffer needs it, because
  * the pixels Present reads back are the window's AARRGGBB dwords (B8G8R8A8 in memory) whatever
  * 32-bit DXGI format the program named. Zero means "the format the program asked for". */
@@ -185,14 +187,13 @@ static d12_res *res_image(d12_dev *d, uint32_t w, uint32_t h, uint32_t fmt, VkFo
     r->dev = d; r->w = w; r->h = h; r->fmt = fmt; r->vfmt = vf ? vf : vkfmt_of(fmt);
     r->img = d9v_image(w, h, r->vfmt, use, &r->imem);
     if (!r->img) { free(r); return 0; }
-    VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-    vi.image = r->img; vi.viewType = VK_IMAGE_VIEW_TYPE_2D; vi.format = r->vfmt;
-    vi.subresourceRange = (VkImageSubresourceRange){VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    vkCreateImageView(g_vk.dev, &vi, 0, &r->view);
+    /* the view's aspect is the format's: a depth attachment sampled or cleared as a colour one is
+     * not a thing Vulkan allows, and d9v_view is the one place that decides it */
+    r->view = d9v_view(r->img, r->vfmt);
     VkImageMemoryBarrier b = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
     b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED; b.newLayout = VK_IMAGE_LAYOUT_GENERAL;
     b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    b.image = r->img; b.subresourceRange = vi.subresourceRange;
+    b.image = r->img; b.subresourceRange = (VkImageSubresourceRange){aspect_of(r), 0, 1, 0, 1};
     b.dstAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
     VkCommandBuffer cb; d9v_one_shot(&cb);
     vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
@@ -220,9 +221,17 @@ static void res_free(d12_res *r) {
 static VkImageLayout layout_of(uint32_t st) {
     if (st & 4) return VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;          /* RENDER_TARGET */
     if (st & (0x10 | 0x20)) return VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    if (st & 0xC0) return VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;       /* (non-)PIXEL_SHADER_RESOURCE */
     if (st & 0x400) return VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;          /* COPY_DEST */
     if (st & 0x800) return VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;          /* COPY_SOURCE */
     return VK_IMAGE_LAYOUT_GENERAL;
+}
+
+/* A depth format's aspect is DEPTH, not COLOR, and every barrier and clear of the image has to
+ * agree with the view d9v_view made for it. */
+static VkImageAspectFlags aspect_of(const d12_res *r) {
+    return (r->vfmt == VK_FORMAT_D32_SFLOAT || r->vfmt == VK_FORMAT_D24_UNORM_S8_UINT ||
+            r->vfmt == VK_FORMAT_D16_UNORM) ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
 }
 
 void d12v_image_to(VkCommandBuffer cmd, d12_res *r, VkImageLayout to) {
@@ -231,7 +240,7 @@ void d12v_image_to(VkCommandBuffer cmd, d12_res *r, VkImageLayout to) {
     b.oldLayout = r->layout; b.newLayout = to;
     b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     b.image = r->img;
-    b.subresourceRange = (VkImageSubresourceRange){VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    b.subresourceRange = (VkImageSubresourceRange){aspect_of(r), 0, 1, 0, 1};
     b.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
     b.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
@@ -250,6 +259,20 @@ d12_slot *d12v_slot_of(d12_dev *d, uint64_t ptr) {
         if (ptr >= base && ptr < base + (uint64_t)h->n * h->inc) {
             uint64_t off = ptr - base;
             if (off % h->inc == 0) return (d12_slot *)(uintptr_t)ptr;
+        }
+    }
+    return 0;
+}
+
+/* A GPU handle is the value a program adds increments to; it is not an address here, so the heap
+ * that owns a range decides which slot it names.  Each heap's range is disjoint by construction
+ * (next_gpu), because two heaps of different lengths used to be able to overlap. */
+d12_slot *d12v_slot_of_gpu(d12_dev *d, uint64_t gpu) {
+    for (int i = 0; i < d->nheap; i++) {
+        d12_heap *h = d->heaps[i];
+        if (gpu >= h->gpu && gpu < h->gpu + (uint64_t)h->n * h->inc) {
+            uint64_t k = (gpu - h->gpu) / h->inc;
+            return k < h->n ? &h->slots[k] : 0;
         }
     }
     return 0;
@@ -341,6 +364,18 @@ int32_t d12v_create_device(void *adapter, uint32_t minlevel, const void *iid, vo
     d->fl = minlevel ? minlevel : 0xb000;
     d->next_va = 0x100000000ull;
     d->nodes = 1;
+    /* one pool for every root signature's tables: a program that rebinds a table each frame
+     * allocates a set for it here, and 64 of each kind is more than a rung needs */
+    VkDescriptorPoolSize ps[5] = {
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 64}, {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 64},
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 64}, {VK_DESCRIPTOR_TYPE_SAMPLER, 64},
+        {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 16} };
+    VkDescriptorPoolCreateInfo pi = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+    pi.maxSets = 64; pi.poolSizeCount = 5; pi.pPoolSizes = ps;
+    if (vkCreateDescriptorPool(g_vk.dev, &pi, 0, &d->dpool) != VK_SUCCESS) {
+        d12v_say("device: no descriptor pool for root signature tables");
+        return E_OUTOFMEMORY_;
+    }
     *out = d;
     if (d9v_trace()) d12v_say("device feature level 0x%x", d->fl);
     return 0;
@@ -401,7 +436,8 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
             if (!h) return E_OUTOFMEMORY_;
             h->dev = d; h->type = type; h->n = n; h->inc = sizeof(d12_slot);
             h->slots = calloc(n, h->inc);
-            h->gpu = 0x700000000ull + 0x10000ull * n;
+            if (!d->next_gpu) d->next_gpu = 0x700000000ull;
+            h->gpu = d->next_gpu; d->next_gpu += (uint64_t)n * h->inc + 0x1000;
             if (d->nheap < 16) d->heaps[d->nheap++] = h;
             if (a[3]) *(void **)(uintptr_t)a[3] = h;
             if (d9v_trace()) d12v_say("descriptor heap type %u count %u increment %u", type, n, h->inc);
@@ -417,6 +453,36 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
             if (!r) return 0x80070057u;
             sl->res = res_ref(r); sl->kind = 1; sl->fmt = r->fmt;
             if (d9v_trace()) d12v_say("rtv %p -> resource %p %ux%u format %u", (void *)sl, (void *)r, r->w, r->h, r->fmt);
+            return 0;
+        }
+        /* A descriptor heap slot names a resource, and what the slot is for is the kind: an RTV is
+         * 1, an SRV/table entry 2, a depth-stencil view 3, a sampler 4 (whose VkSampler rides in
+         * extra). The draw path reads these back through d12v_slot_of / d12v_slot_of_gpu. */
+        case D12V_M_ID3D12Device_CreateShaderResourceView: {
+            d12_slot *sl = d12v_slot_of(d, a[3]);
+            d12_res *r = (d12_res *)(uintptr_t)a[1];
+            if (!sl) { d12v_say("CreateShaderResourceView: handle %llx names no slot", (unsigned long long)a[3]); return 0x80070057u; }
+            if (!r) return 0x80070057u;
+            sl->res = res_ref(r); sl->kind = 2; sl->fmt = r->fmt;
+            if (d9v_trace()) d12v_say("srv %p -> resource %p %ux%u format %u", (void *)sl, (void *)r, r->w, r->h, r->fmt);
+            return 0;
+        }
+        case D12V_M_ID3D12Device_CreateDepthStencilView: {
+            d12_slot *sl = d12v_slot_of(d, a[3]);
+            d12_res *r = (d12_res *)(uintptr_t)a[1];
+            if (!sl) { d12v_say("CreateDepthStencilView: handle %llx names no slot", (unsigned long long)a[3]); return 0x80070057u; }
+            if (!r) return 0x80070057u;
+            sl->res = res_ref(r); sl->kind = 3; sl->fmt = r->fmt;
+            if (d9v_trace()) d12v_say("dsv %p -> resource %p %ux%u format %u", (void *)sl, (void *)r, r->w, r->h, r->fmt);
+            return 0;
+        }
+        case D12V_M_ID3D12Device_CreateSampler: {
+            d12_slot *sl = d12v_slot_of(d, a[2]);
+            const void *sd = (const void *)(uintptr_t)a[1];
+            if (!sl || !sd) return 0x80070057u;
+            sl->kind = 4; sl->res = 0; sl->fmt = 0;
+            sl->extra = (void *)(uintptr_t)d12v_sampler_new(sd);
+            if (!sl->extra) return 0x80070057u;
             return 0;
         }
         /* Root signature, pipeline state and a committed resource: the three creators a rung that
@@ -536,6 +602,8 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
             }
             l->recording = 1; l->nrt = 0; l->ds = 0;
             l->pso = 0; l->rs = 0; l->topo = 0; l->nvb = 0; l->nvp = 0; l->nsc = 0;
+            l->has_ib = 0; memset(&l->ib, 0, sizeof l->ib);
+            memset(l->dset, 0, sizeof l->dset);
             return 0;
         }
         case D12V_M_ID3D12GraphicsCommandList_Close:
@@ -605,6 +673,75 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
             /* the heaps are already addressable: a descriptor handle is a pointer into one, and a
              * root parameter that names a table is answered when the table is set */
             return 0;
+        case D12V_M_ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable:
+            /* the table is one descriptor set: its slots are read here, at the handle the program
+             * named, and the set is bound at the index this table parameter holds */
+            d12v_bind_table(l, (uint32_t)a[1], a[2]);
+            return 0;
+        case D12V_M_ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants:
+            d12v_push_constants(l, (uint32_t)a[1], (uint32_t)a[2], (const void *)(uintptr_t)a[3],
+                                (uint32_t)a[4]);
+            return 0;
+        case D12V_M_ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstant: {
+            uint32_t v = (uint32_t)a[2];
+            d12v_push_constants(l, (uint32_t)a[1], 1, &v, (uint32_t)a[3]);
+            return 0;
+        }
+        case D12V_M_ID3D12GraphicsCommandList_ClearDepthStencilView: {
+            d12_slot *sl = d12v_slot_of(l->dev, a[1]);
+            d12_res *r = sl ? sl->res : 0;
+            if (!r) { d12v_say("ClearDepthStencilView: handle %llx names no slot of any heap", (unsigned long long)a[1]); return 0; }
+            if (!l->recording) { d12v_say("ClearDepthStencilView outside a recording list"); return 0; }
+            if (l->ds == r) d12v_scope_close(l);
+            /* a depth clear is a transfer like a colour clear, so it needs no render pass either */
+            d12v_image_to(l->cmd, r, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+            VkClearDepthStencilValue cv = {0, 0};
+            memcpy(&cv.depth, &a[3], 4);              /* a float in a register-sized slot */
+            cv.stencil = (uint32_t)a[4] & 0xff;
+            VkImageSubresourceRange rg = {aspect_of(r), 0, 1, 0, 1};
+            vkCmdClearDepthStencilImage(l->cmd, r->img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &cv, 1, &rg);
+            if (d9v_trace()) d12v_say("clear depth %ux%u to %g", r->w, r->h, cv.depth);
+            return 0;
+        }
+        case D12V_M_ID3D12GraphicsCommandList_CopyTextureRegion: {
+            /* a[1] the destination location, then the corner inside it, then a[5] the source.
+             * D3D12_TEXTURE_COPY_LOCATION: pResource 0, Type 8, and the union at 16 - a placed
+             * footprint is Offset 16, Format 24, Width 28, Height 32, Depth 36, RowPitch 40. */
+            const uint8_t *dst = (const uint8_t *)(uintptr_t)a[1];
+            const uint8_t *src = (const uint8_t *)(uintptr_t)a[5];
+            d12_res *dr = dst ? (d12_res *)(uintptr_t)rd64(dst, 0) : 0;
+            d12_res *sr = src ? (d12_res *)(uintptr_t)rd64(src, 0) : 0;
+            if (!dr || !sr) { d12v_say("CopyTextureRegion: a location names no resource"); return 0; }
+            uint32_t w = rd32(src, 28), h = rd32(src, 32), rowpitch = rd32(src, 40);
+            VkBufferImageCopy c;
+            memset(&c, 0, sizeof c);
+            c.bufferOffset = rd64(src, 16);
+            /* RowPitch is bytes and this path copies R8G8B8A8, so a texel is four of them */
+            c.bufferRowLength = w ? rowpitch / 4 : 0;
+            c.bufferImageHeight = 0;
+            c.imageSubresource = (VkImageSubresourceLayers){aspect_of(dr), 0, 0, 1};
+            c.imageOffset = (VkOffset3D){(int32_t)a[2], (int32_t)a[3], (int32_t)a[4]};
+            c.imageExtent = (VkExtent3D){w, h, 1};
+            d12v_image_to(l->cmd, dr, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+            vkCmdCopyBufferToImage(l->cmd, sr->buf, dr->img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+            if (d9v_trace()) d12v_say("copy %ux%u footprint at %llu into %ux%u at %d,%d", w, h,
+                                      (unsigned long long)c.bufferOffset, dr->w, dr->h,
+                                      c.imageOffset.x, c.imageOffset.y);
+            return 0;
+        }
+        case D12V_M_ID3D12GraphicsCommandList_IASetIndexBuffer: {
+            const uint8_t *v = (const uint8_t *)(uintptr_t)a[1];
+            uint64_t loc = v ? rd64(v, 0) : 0;
+            uint32_t fmt = v ? rd32(v, 12) : 0;
+            l->ib.res = loc ? d12v_res_by_va(l->dev, loc) : 0;
+            l->ib.off = l->ib.res ? loc - l->ib.res->va : 0;
+            l->ib.size = v ? rd32(v, 8) : 0;
+            l->ib.stride = fmt == 57 ? 2 : 4;         /* R16_UINT 57, R32_UINT 42 */
+            l->has_ib = l->ib.res != 0;
+            if (loc && !l->ib.res)
+                d12v_say("IASetIndexBuffer: address %llx names no live buffer", (unsigned long long)loc);
+            return 0;
+        }
         case D12V_M_ID3D12GraphicsCommandList_IASetPrimitiveTopology:
             l->topo = (uint32_t)a[1];
             return 0;
@@ -745,6 +882,13 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
  * it was given, in Microsoft's container - a DXBC header, then an RTS0 part holding the parameters
  * and the static samplers. Writing the real container means a blob taken from this runtime is the
  * same shape a Windows program's blob has, and CreateRootSignature (d12v_pipe.c) reads it back.
+ *
+ * The one thing the container cannot carry as Microsoft writes it is a pointer: a parameter that
+ * names descriptor ranges holds the program's address for them, and by the time a second call reads
+ * the blob that stack may be gone.  So a signature with parameters is written as version 2, whose
+ * body has four more header words (ranges offset and count) and a flattened range table after the
+ * samplers; a table parameter's pointer field holds the index of its first range there.  A
+ * signature with nothing in it stays version 1, byte for byte what i2 was handed.
  */
 int32_t d12v_serialize_root_signature(const void *d, uint32_t version, void **blob, void **err) {
     if (err) *err = 0;
@@ -753,7 +897,12 @@ int32_t d12v_serialize_root_signature(const void *d, uint32_t version, void **bl
     const void *pp = (const void *)(uintptr_t)rd64(d, 8);
     const void *sp = (const void *)(uintptr_t)rd64(d, 24);
     uint32_t psz = np * 32, ssz = ns * 52;
-    uint32_t n = 36 + 8 + 24 + psz + ssz;
+    uint32_t nrr = 0;
+    for (uint32_t i = 0; i < np && pp; i++)
+        if (rd32(pp, i * 32ull) == 0) nrr += rd32(pp, i * 32ull + 8);   /* DESCRIPTOR_TABLE */
+    int v2 = (np || ns) && version;
+    uint32_t hdr = v2 ? 32 : 24;
+    uint32_t n = 36 + 8 + hdr + psz + ssz + nrr * 20;
     uint8_t *b = calloc(1, n);
     if (!b) return E_OUTOFMEMORY_;
     memcpy(b, "DXBC", 4);
@@ -765,17 +914,30 @@ int32_t d12v_serialize_root_signature(const void *d, uint32_t version, void **bl
     uint32_t *h = (uint32_t *)(b + 44);
     h[0] = version ? version : 1;
     h[1] = np;
-    h[2] = 24;                                 /* parameters start this far into the part */
+    h[2] = hdr;                                /* parameters start this far into the part */
     h[3] = ns;
-    uint32_t so = 24 + psz; h[4] = so;
+    uint32_t so = hdr + psz; h[4] = so;
     h[5] = fl;
+    if (v2) {
+        h[6] = so + ssz;                       /* the flattened range table */
+        h[7] = nrr;
+    }
+    uint32_t ri = 0;
     if (np && pp) for (uint32_t i = 0; i < np; i++) {
         /* a serialized parameter: type, visibility, then the union, which is what the descriptor
          * says - copied whole because a parameter is a fixed 32 bytes on both sides */
         uint32_t t = rd32(pp, i * 32ull), vis = rd32(pp, i * 32ull + 24);
-        uint8_t *q = b + 44 + 24 + i * 32;
+        uint8_t *q = b + 44 + hdr + i * 32;
         memcpy(q, &t, 4); memcpy(q + 4, &vis, 4);
-        memcpy(q + 8, (const char *)pp + i * 32ull + 8, 24);
+        memcpy(q + 8, (const char *)pp + i * 32ull + 8, 16);
+        memcpy(q + 24, &vis, 4);
+        if (t == 0 && v2) {                    /* the range pointer becomes a range index */
+            uint32_t nr = rd32(pp, i * 32ull + 8);
+            const uint8_t *rp = (const uint8_t *)(uintptr_t)rd64(pp, i * 32ull + 16);
+            uint32_t start = ri; memcpy(q + 16, &start, 4);
+            for (uint32_t k = 0; k < nr && rp; k++, ri++)
+                memcpy(b + 44 + h[6] + ri * 20, rp + (size_t)k * 20, 20);
+        }
     }
     if (ns && sp) memcpy(b + 44 + so, sp, ssz);
     d12_blob *o = obj_new(D12_BLOB, D12V_IF_ID3D10Blob, d12v_vt_ID3D10Blob, sizeof *o);

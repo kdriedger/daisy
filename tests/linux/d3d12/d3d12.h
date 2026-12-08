@@ -135,7 +135,7 @@ struct ID3D12GraphicsCommandListVtbl {
     void (STDMETHODCALLTYPE *DrawIndexedInstanced)(ID3D12GraphicsCommandList * This, u32 indexCountPerInstance, u32 instanceCount, u32 startIndexLocation, i32 baseVertexLocation, u32 startInstanceLocation);   /* 13 */
     void *Dispatch;   /* 14, unused by a fixture */
     void *CopyBufferRegion;   /* 15, unused by a fixture */
-    void *CopyTextureRegion;   /* 16, unused by a fixture */
+    void (STDMETHODCALLTYPE *CopyTextureRegion)(ID3D12GraphicsCommandList * This, const void * pDst, u32 DstX, u32 DstY, u32 DstZ, const void * pSrc, const void * pSrcBox);   /* 16 */
     void (STDMETHODCALLTYPE *CopyResource)(ID3D12GraphicsCommandList * This, void * pDstResource, void * pSrcResource);   /* 17 */
     void *CopyTiles;   /* 18, unused by a fixture */
     void *ResolveSubresource;   /* 19, unused by a fixture */

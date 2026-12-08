@@ -96,19 +96,209 @@ static VkShaderModule stage_module(const void *code, uint64_t len, int ps) {
 }
 
 /* ---- root signatures ---- */
-/* D3D12SerializeRootSignature (d12v.c) writes a DXBC container whose RTS0 part holds the parameter
- * count and then the parameters; CreateRootSignature reads it back and makes the pipeline layout
- * every pipeline under it shares.  A signature with no parameters - what i2's shaders need - makes
- * an empty layout.  Parameters that name a descriptor table need a descriptor set layout, which is
- * rung i3's work; until then a signature that names one is traced rather than silently mis-bound. */
+/* D3D12SerializeRootSignature (d12v.c) writes a DXBC container whose RTS0 part holds the parameters,
+ * a flattened descriptor-range table and the static samplers; CreateRootSignature reads it back and
+ * makes the pipeline layout every pipeline under it shares.
+ *
+ * The three parameter shapes map one-to-one onto Vulkan:
+ *   - a descriptor table    -> a descriptor set, one per table in parameter order; its ranges become
+ *                              the set's bindings, numbered from 0 in declaration order.
+ *   - 32-bit constants      -> a push constant range at the byte offset its shader register names.
+ *   - a single CBV/SRV/UAV  -> not emitted: nothing here takes one, and a table covers the case.
+ * A static sampler whose register matches an SRV range makes that binding a combined image sampler
+ * with the sampler immutable, which is the Vulkan spelling of "s0 goes with t0". */
+static uint32_t vis_stages(uint32_t vis) {
+    switch (vis) {
+    case 1: return VK_SHADER_STAGE_VERTEX_BIT;
+    case 2: return VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT;
+    case 3: return VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT;
+    case 4: return VK_SHADER_STAGE_GEOMETRY_BIT;
+    case 5: return VK_SHADER_STAGE_FRAGMENT_BIT;
+    default: return VK_SHADER_STAGE_ALL_GRAPHICS;
+    }
+}
+
+/* D3D12_TEXTURE_ADDRESS_MODE -> Vulkan. 1 WRAP, 2 MIRROR, 3 CLAMP, 4 BORDER, 5 MIRROR_ONCE. */
+static VkSamplerAddressMode addr_mode(uint32_t m) {
+    switch (m) {
+    case 1: return VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    case 2: return VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
+    case 3: return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    case 4: return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+    case 5: return VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE;
+    default: return VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    }
+}
+
+/* A static sampler's descriptor is not a device sampler's: BorderColor is one enum there and four
+ * floats here, so the fields after it move.  Both are 52 bytes; the offsets are the whole story. */
+static VkSampler sampler_make(const void *s, int is_static) {
+    uint32_t f = rd32(s, 0);
+    uint32_t aniso = (f & 0x7f) == 0x55;                    /* ANISOTROPIC and the comparison forms */
+    VkSamplerCreateInfo ci = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+    ci.magFilter = (f & 4) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+    ci.minFilter = (f & 16) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+    ci.mipmapMode = (f & 1) ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    if (aniso) { ci.magFilter = ci.minFilter = VK_FILTER_LINEAR; ci.anisotropyEnable = VK_TRUE;
+                 ci.maxAnisotropy = (float)rd32(s, 20); }
+    uint32_t au = rd32(s, 4), av = rd32(s, 8), aw = rd32(s, 12);
+    ci.addressModeU = addr_mode(au);
+    ci.addressModeV = addr_mode(av);
+    ci.addressModeW = addr_mode(aw);
+    ci.mipLodBias = rdf32(s, 16);
+    ci.compareEnable = (f & 0x80) ? VK_TRUE : VK_FALSE;
+    ci.compareOp = (VkCompareOp)rd32(s, 24);
+    ci.minLod = rdf32(s, is_static ? 32 : 44);
+    ci.maxLod = rdf32(s, is_static ? 36 : 48);
+    VkSampler v = 0;
+    if (vkCreateSampler(g_vk.dev, &ci, 0, &v) != VK_SUCCESS) return 0;
+    return v;
+}
+
+/* CreateSampler hands us the device form of the same 52 bytes. */
+uint64_t d12v_sampler_new(const void *desc) {
+    return (uint64_t)(uintptr_t)sampler_make(desc, 0);
+}
+
+/* Does a static sampler belong to this register?  Microsoft matches sampler sN to texture tN by
+ * register; a signature that names one sampler and one SRV is the common case and the one i3 uses. */
+static VkSampler rs_sampler_for(d12_rs *r, uint32_t reg, uint32_t space) {
+    for (uint32_t i = 0; i < r->nsam; i++) {
+        const void *s = r->blob + 44 + rd32(r->blob, 60) + i * 52;
+        if (rd32(s, 40) == reg && rd32(s, 44) == space) return r->sam[i];
+    }
+    return 0;
+}
+
 static VkPipelineLayout rs_layout(d12_rs *r) {
     if (r->layout) return r->layout;
+    VkDescriptorSetLayoutBinding b[32];
+    uint32_t nb = 0;
+    uint32_t ranges_seen = 0;
+    for (uint32_t i = 0; i < r->nrp; i++) {
+        d12_rp *p = &r->rp[i];
+        if (p->type != 0) continue;
+        ranges_seen = 0;
+        for (uint32_t k = 0; k < p->nranges; k++) {
+            d12_rrange *g = &r->rr[p->first_range + k];
+            for (uint32_t j = 0; j < g->num && nb < 32; j++) {
+                VkSampler im = 0;
+                VkDescriptorType t;
+                switch (g->type) {
+                case 0: t = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+                        if ((im = rs_sampler_for(r, g->reg + j, g->space)))
+                            t = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+                        break;
+                case 1: t = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE; break;
+                case 2: t = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER; break;
+                case 3: t = VK_DESCRIPTOR_TYPE_SAMPLER; break;
+                default: t = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE; break;
+                }
+                b[nb++] = (VkDescriptorSetLayoutBinding){
+                    .binding = ranges_seen + j, .descriptorType = t, .descriptorCount = 1,
+                    .stageFlags = vis_stages(p->vis), .pImmutableSamplers = im ? &im : 0 };
+            }
+            ranges_seen += g->num;
+        }
+    }
+    VkDescriptorSetLayoutCreateInfo dci = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    dci.bindingCount = nb; dci.pBindings = b;
+    if (nb && vkCreateDescriptorSetLayout(g_vk.dev, &dci, 0, &r->dsl) != VK_SUCCESS) {
+        say("CreateRootSignature: no descriptor set layout for %u binding(s)", nb);
+        return 0;
+    }
+    r->nbind = nb;
     VkPipelineLayoutCreateInfo ci = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    VkDescriptorSetLayout sets[4]; uint32_t nsets = 0;
+    for (uint32_t i = 0; i < r->nrp && nsets < 4; i++)
+        if (r->rp[i].type == 0) { r->nvis[nsets] = vis_stages(r->rp[i].vis); sets[nsets] = r->dsl; nsets++; }
+    r->nset = nsets;
+    ci.setLayoutCount = nsets; ci.pSetLayouts = sets;
+    ci.pushConstantRangeCount = r->npush; ci.pPushConstantRanges = r->push;
     if (vkCreatePipelineLayout(g_vk.dev, &ci, 0, &r->layout) != VK_SUCCESS) {
         say("CreateRootSignature: no pipeline layout");
         r->layout = 0;
     }
     return r->layout;
+}
+
+/* SetGraphicsRootDescriptorTable: the program names a descriptor in a heap, and the set that goes
+ * with this parameter is rebuilt from the slots there.  A recording that names the same descriptor
+ * twice reuses the set, so a program that binds once per frame allocates once per frame. */
+void d12v_bind_table(d12_list *l, uint32_t param, uint64_t gpu) {
+    d12_rs *r = l->rs;
+    if (!r || param >= r->nrp || r->rp[param].type != 0) {
+        say("SetGraphicsRootDescriptorTable(%u): no such descriptor table parameter", param);
+        return;
+    }
+    d12_rp *p = &r->rp[param];
+    uint32_t set_index = 0;
+    for (uint32_t i = 0; i < param; i++) if (r->rp[i].type == 0) set_index++;
+    if (l->dset[set_index].have && l->dset[set_index].base == gpu) {
+        vkCmdBindDescriptorSets(l->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r->layout, set_index, 1,
+                                &l->dset[set_index].set, 0, 0);
+        return;
+    }
+    if (!r->dsl || !r->layout) { say("SetGraphicsRootDescriptorTable: the signature made no layout"); return; }
+    VkDescriptorSetAllocateInfo ai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    ai.descriptorPool = l->dev->dpool; ai.descriptorSetCount = 1; ai.pSetLayouts = &r->dsl;
+    VkDescriptorSet set = 0;
+    if (vkAllocateDescriptorSets(g_vk.dev, &ai, &set) != VK_SUCCESS) {
+        say("SetGraphicsRootDescriptorTable: no descriptor set to bind the table to");
+        return;
+    }
+    VkWriteDescriptorSet w[32]; VkDescriptorImageInfo ii[32]; VkDescriptorBufferInfo bi[32];
+    uint32_t nw = 0, binding = 0;
+    for (uint32_t k = 0; k < p->nranges; k++) {
+        d12_rrange *g = &r->rr[p->first_range + k];
+        for (uint32_t j = 0; j < g->num && nw < 32; j++, binding++) {
+            d12_slot *sl = d12v_slot_of_gpu(l->dev, gpu + (uint64_t)(g->off + j) * sizeof(d12_slot));
+            if (!sl || (!sl->res && g->type != 3)) {
+                say("SetGraphicsRootDescriptorTable(%u) binding %u: the handle names no descriptor",
+                    param, binding);
+                return;
+            }
+            VkWriteDescriptorSet *x = &w[nw];
+            memset(x, 0, sizeof *x);
+            x->sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; x->dstSet = set; x->dstBinding = binding;
+            x->descriptorCount = 1;
+            if (g->type == 2) {                       /* CBV */
+                x->descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+                bi[nw] = (VkDescriptorBufferInfo){sl->res->buf, 0, VK_WHOLE_SIZE};
+                x->pBufferInfo = &bi[nw];
+            } else if (g->type == 3) {                /* SAMPLER */
+                x->descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+                ii[nw] = (VkDescriptorImageInfo){(VkSampler)(uintptr_t)sl->extra, 0, VK_IMAGE_LAYOUT_UNDEFINED};
+                x->pImageInfo = &ii[nw];
+            } else {                                  /* SRV, or a UAV */
+                x->descriptorType = g->type == 1 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
+                                                 : (rs_sampler_for(r, g->reg + j, g->space)
+                                                    ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
+                                                    : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE);
+                ii[nw] = (VkDescriptorImageInfo){0, sl->res->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+                x->pImageInfo = &ii[nw];
+            }
+            nw++;
+        }
+    }
+    if (nw) vkUpdateDescriptorSets(g_vk.dev, nw, w, 0, 0);
+    l->dset[set_index].base = gpu; l->dset[set_index].set = set; l->dset[set_index].have = 1;
+    vkCmdBindDescriptorSets(l->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r->layout, set_index, 1, &set, 0, 0);
+}
+
+/* SetGraphicsRoot32BitConstants: root constants are push constants, at the byte offset the
+ * parameter's shader register names (b1 is 16 bytes past b0, as in HLSL). */
+void d12v_push_constants(d12_list *l, uint32_t param, uint32_t n, const void *src, uint32_t dest_words) {
+    d12_rs *r = l->rs;
+    if (!r || param >= r->nrp || r->rp[param].type != 1) {
+        say("SetGraphicsRoot32BitConstants(%u): no such 32-bit constants parameter", param);
+        return;
+    }
+    d12_rp *p = &r->rp[param];
+    if (dest_words + n > p->n32) { say("SetGraphicsRoot32BitConstants(%u): %u+%u past %u values",
+                                       param, dest_words, n, p->n32); return; }
+    vkCmdPushConstants(l->cmd, r->layout, vis_stages(p->vis), p->reg * 16 + dest_words * 4,
+                       n * 4, src);
 }
 
 uint64_t d12v_root_signature_new(d12_dev *d, uint32_t node_mask, const void *blob, uint64_t n,
@@ -131,9 +321,48 @@ uint64_t d12v_root_signature_new(d12_dev *d, uint32_t node_mask, const void *blo
     r->blobn = (uint32_t)n;
     r->blob = malloc((size_t)n);
     if (r->blob) memcpy(r->blob, blob, (size_t)n);
-    if (r->nparams) {
-        say("CreateRootSignature: %u parameter(s); descriptors and constants are rung i3's work, so "
-            "this layout is empty", r->nparams);
+    /* Read the parameters back out of the container.  Offsets are the ones d12v.c's serializer
+     * wrote: the part body starts at 44, and the four header words after the version-1 six carry
+     * the range table's offset and entry count. */
+    {
+        const uint8_t *b = r->blob;
+        uint32_t ver = rd32(b, 44), np = rd32(b, 48), poff = rd32(b, 52);
+        uint32_t ns = rd32(b, 56), soff = rd32(b, 60);
+        uint32_t roff = ver >= 2 && n >= 76 ? rd32(b, 68) : 0;
+        for (uint32_t i = 0; i < np; i++) {
+            if (i >= 16) { say("CreateRootSignature: %u parameters, the first 16 are what a draw path can hold", np); break; }
+            const uint8_t *q = b + 44 + poff + (size_t)i * 32;
+            d12_rp *p = &r->rp[r->nrp];
+            p->type = rd32(q, 0); p->vis = rd32(q, 4);
+            if (p->type == 1) {                       /* 32-bit constants */
+                p->reg = rd32(q, 8); p->space = rd32(q, 12); p->n32 = rd32(q, 16);
+                if (r->npush < 8) {
+                    r->push[r->npush++] = (VkPushConstantRange){
+                        vis_stages(p->vis), p->reg * 16, p->n32 * 4 };
+                }
+            } else if (p->type == 0) {                /* descriptor table */
+                p->nranges = rd32(q, 8); p->first_range = rd32(q, 16);
+                if (p->first_range + p->nranges > 32 || !roff) {
+                    say("CreateRootSignature: parameter %u names %u range(s) the blob does not carry",
+                        i, p->nranges);
+                    p->nranges = p->first_range = 0;
+                }
+                for (uint32_t k = 0; k < p->nranges; k++) {
+                    const uint8_t *g = b + 44 + roff + (size_t)(p->first_range + k) * 20;
+                    r->rr[p->first_range + k] = (d12_rrange){
+                        rd32(g, 0), rd32(g, 4), rd32(g, 8), rd32(g, 12), rd32(g, 16) };
+                }
+                if (p->first_range + p->nranges > r->nrr) r->nrr = p->first_range + p->nranges;
+            } else {
+                say("CreateRootSignature: parameter %u is type %u, which no draw path here takes", i, p->type);
+            }
+            r->nrp++;
+        }
+        for (uint32_t i = 0; i < ns && r->nsam < 8; i++) {
+            VkSampler s = sampler_make(b + 44 + soff + (size_t)i * 52, 1);
+            if (s) r->sam[r->nsam++] = s;
+        }
+        (void)ver;
     }
     if (!rs_layout(r)) { free(r->blob); free(r); return 0x80004005u; }
     if (d9v_trace()) say("root signature %u parameter(s), version %u", r->nparams, r->version);
