@@ -56,7 +56,8 @@ static const uint32_t d12v_spv_i2_vs[] = {
     0x00000020, 0x000100fd, 0x00010038,
 };
 
-static const struct { uint64_t hash; uint32_t ps, n; const uint32_t *code; } d12v_spvs[] = {
+typedef struct { uint64_t hash; uint32_t ps, n; const uint32_t *code; } d12v_spvblob;
+static const d12v_spvblob d12v_spvs[] = {
     {0xdb4102f5db05d019ull, 1, 92, d12v_spv_i2_ps},
     {0xbc20a7ae5e4c28fbull, 0, 251, d12v_spv_i2_vs},
 };

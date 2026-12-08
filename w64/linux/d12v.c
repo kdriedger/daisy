@@ -14,7 +14,7 @@
  *     StateBefore a program names is not trusted to describe the image: a clear leaves the image in
  *     TRANSFER_DST, which no D3D12 state names, so every transition starts from the tracked layout.
  */
-#include "linux/d12v.h"
+#include "linux/d12v_int.h"
 #include <stdarg.h>
 #include "d12v_vtbl.inc"
 
@@ -26,7 +26,7 @@
  * D3D11 one does, so there is one table, not two that could disagree. */
 VkFormat d11v_vkfmt(uint32_t f);
 
-static void say(const char *fmt, ...) {
+void d12v_say(const char *fmt, ...) {
     va_list ap; va_start(ap, fmt);
     fputs("d3d12: ", stderr); vfprintf(stderr, fmt, ap); fputc('\n', stderr);
     va_end(ap);
@@ -36,70 +36,7 @@ static uint64_t rd64(const void *p, size_t off) { uint64_t v; memcpy(&v, (const 
 static void wr64(void *p, size_t off, uint64_t v) { memcpy((char *)p + off, &v, 8); }
 
 /* ---- objects ---- */
-typedef struct { d9v_obj hdr; uint32_t iface; } d12_obj;
-
-typedef struct d12_dev d12_dev;
-typedef struct d12_swap d12_swap;
-
-struct d12_res {
-    d12_obj o;
-    d12_dev *dev;
-    uint8_t desc[56];                  /* as the program asked for it, byte for byte */
-    int is_buf;
-    VkBuffer buf; VkDeviceMemory bmem; void *host; VkDeviceSize bsize;
-    VkImage img; VkImageView view; VkDeviceMemory imem; VkFormat vfmt;
-    uint32_t w, h, fmt;
-    VkImageLayout layout;
-    uint64_t va;
-};
-
-typedef struct { d12_res *res; uint32_t kind, fmt; void *extra; uint32_t pad[2]; } d12_slot;
-
-typedef struct {
-    d12_obj o;
-    d12_dev *dev;
-    uint32_t type, n, inc;
-    d12_slot *slots;
-    uint64_t gpu;
-} d12_heap;
-
-struct d12_dev {
-    d12_obj o;
-    d12_dev *self;
-    uint32_t fl;
-    d12_swap *sw;
-    d12_heap *heaps[16]; int nheap;
-    uint64_t next_va;
-    uint64_t nodes;
-};
-
-typedef struct { d12_obj o; d12_dev *dev; } d12_queue;
-typedef struct { d12_obj o; d12_dev *dev; } d12_alloc;
-typedef struct { d12_obj o; d12_dev *dev; uint64_t value; uint64_t hint; } d12_fence;
-typedef struct { d12_obj o; const void *p; uint64_t n; } d12_blob;
-
-typedef struct d12_list {
-    d12_obj o;
-    d12_dev *dev;
-    uint32_t type;
-    VkCommandBuffer cmd;
-    int recording;
-    d12_res *rt[8]; int nrt;
-    d12_res *ds;
-} d12_list;
-
-struct d12_swap {
-    d12_obj o;
-    d12_dev *dev;
-    lgwin *win;
-    int w, h;
-    uint32_t fmt, n, cur;
-    d12_res *bb[4];
-    VkBuffer rbuf; VkDeviceMemory rmem; void *rhost;
-    uint64_t frames;
-};
-
-typedef struct { d12_obj o; d12_dev *dev; } d12_fac;
+/* The objects themselves are in d12v_int.h: d12v_pipe.c answers the same ones. */
 
 static void *obj_new(uint32_t kind, uint32_t iface, void *const *vt, size_t n) {
     d12_obj *o = calloc(1, n);
@@ -131,6 +68,8 @@ static void obj_destroy(d9v_obj *o) {
         if (s->rbuf) { vkDestroyBuffer(g_vk.dev, s->rbuf, 0); vkFreeMemory(g_vk.dev, s->rmem, 0); }
         break;
     }
+    case D12_RS: d12v_rs_free((d12_rs *)o); break;
+    case D12_PSO: d12v_pso_free((d12_pso *)o); break;
     default: break;
     }
     free(o);
@@ -158,6 +97,26 @@ static int accepts(d9v_obj *o, const char *want) {
     return 0;
 }
 
+/* The interface table is generated, so the numbers live in d12v_vtbl.inc and only d12v.c includes
+ * it; d12v_pipe.c asks for the vtable and the IID by the interface's own name. */
+static uint32_t iface_at(const char *name) {
+    for (uint32_t i = 0; i < D12V_IF_COUNT; i++)
+        if (!strcmp(d12v_ifaces[i].iface, name)) return i;
+    return D12V_IF_COUNT;
+}
+
+void *const *d12v_vtbl_of(const char *name) {
+    uint32_t i = iface_at(name);
+    return i < D12V_IF_COUNT ? d12v_ifaces[i].vt : 0;
+}
+
+uint32_t d12v_iface_number(const char *name) { return iface_at(name); }
+
+const void *d12v_iid_of(const char *name) {
+    uint32_t i = iface_at(name);
+    return i < D12V_IF_COUNT ? d12v_iids[i].g : 0;
+}
+
 static uint64_t obj_qi(d9v_obj *o, const void *iid, void **out, uint32_t self) {
     (void)self;
     if (!out) return E_NOINTERFACE;
@@ -181,6 +140,23 @@ static uint32_t mem_type(uint32_t bits, VkMemoryPropertyFlags want) {
 
 static VkFormat vkfmt_of(uint32_t f) { return d11v_vkfmt(f); }
 
+/* A resource is on the device's list from the moment it exists until it is freed: a vertex-buffer
+ * view names its buffer by GPU address, and the draw path has nothing else to go on. */
+void d12v_res_link(d12_dev *d, d12_res *r) {
+    r->rnext = d->resv; d->resv = r;
+}
+
+d12_res *d12v_res_by_va(d12_dev *d, uint64_t va) {
+    for (d12_res *r = d->resv; r; r = r->rnext)
+        if (r->is_buf && va >= r->va && va < r->va + r->bsize) return r;
+    return 0;
+}
+
+static void res_unlink(d12_dev *d, d12_res *r) {
+    for (d12_res **p = &d->resv; *p; p = &(*p)->rnext)
+        if (*p == r) { *p = r->rnext; return; }
+}
+
 static d12_res *res_buffer(d12_dev *d, VkDeviceSize n, VkBufferUsageFlags use, int host) {
     d12_res *r = obj_new(D12_RES, D12V_IF_ID3D12Resource, d12v_vt_ID3D12Resource, sizeof *r);
     if (!r) return 0;
@@ -196,6 +172,7 @@ static d12_res *res_buffer(d12_dev *d, VkDeviceSize n, VkBufferUsageFlags use, i
         r->host = m;
     }
     r->va = d->next_va; d->next_va += (n + 0xffff) & ~0xffffull;
+    d12v_res_link(d, r);
     return r;
 }
 
@@ -222,10 +199,12 @@ static d12_res *res_image(d12_dev *d, uint32_t w, uint32_t h, uint32_t fmt, VkFo
                          0, 0, 0, 0, 1, &b);
     d9v_submit(cb);
     r->layout = VK_IMAGE_LAYOUT_GENERAL;
+    d12v_res_link(d, r);
     return r;
 }
 
 static void res_free(d12_res *r) {
+    res_unlink(r->dev, r);
     if (r->host) vkUnmapMemory(g_vk.dev, r->bmem);
     if (r->buf) { vkDestroyBuffer(g_vk.dev, r->buf, 0); vkFreeMemory(g_vk.dev, r->bmem, 0); }
     if (r->img) {
@@ -246,7 +225,7 @@ static VkImageLayout layout_of(uint32_t st) {
     return VK_IMAGE_LAYOUT_GENERAL;
 }
 
-static void image_to(VkCommandBuffer cmd, d12_res *r, VkImageLayout to) {
+void d12v_image_to(VkCommandBuffer cmd, d12_res *r, VkImageLayout to) {
     if (!r || r->layout == to) return;
     VkImageMemoryBarrier b = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
     b.oldLayout = r->layout; b.newLayout = to;
@@ -264,7 +243,7 @@ static void image_to(VkCommandBuffer cmd, d12_res *r, VkImageLayout to) {
 /* A descriptor handle is the address of a slot in memory this backend owns, exactly as it is a
  * pointer into a heap the driver owns on Windows. A program adds increments to it and the device
  * writes where it points, so the increment is the slot size and nothing else has to be true. */
-static d12_slot *slot_of(d12_dev *d, uint64_t ptr) {
+d12_slot *d12v_slot_of(d12_dev *d, uint64_t ptr) {
     for (int i = 0; i < d->nheap; i++) {
         d12_heap *h = d->heaps[i];
         uint64_t base = (uint64_t)(uintptr_t)h->slots;
@@ -283,12 +262,12 @@ static void queue_run(d12_queue *q, uint32_t n, void *const *lists) {
     for (uint32_t i = 0; i < n; i++) {
         d12_list *l = (d12_list *)lists[i];
         if (!l || !l->cmd) continue;
-        if (l->recording) { say("ExecuteCommandLists: list %p was never closed", (void *)l); continue; }
+        if (l->recording) { d12v_say("ExecuteCommandLists: list %p was never closed", (void *)l); continue; }
         VkCommandBuffer cb = l->cmd;
         VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO};
         si.commandBufferCount = 1; si.pCommandBuffers = &cb;
         VkResult vr = vkQueueSubmit(g_vk.q, 1, &si, 0);
-        if (vr != VK_SUCCESS) say("vkQueueSubmit failed (%d)", (int)vr);
+        if (vr != VK_SUCCESS) d12v_say("vkQueueSubmit failed (%d)", (int)vr);
         vkQueueWaitIdle(g_vk.q);      /* correct before fast: Present reads the result back */
     }
     (void)q;
@@ -298,7 +277,7 @@ static int32_t swap_present(d12_swap *s) {
     if (!s->n) return DXGI_ERROR_INVALID_CALL;
     d12_res *r = s->bb[s->cur];
     VkCommandBuffer cb; d9v_one_shot(&cb);
-    image_to(cb, r, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    d12v_image_to(cb, r, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     VkBufferImageCopy cp = {0};
     cp.imageSubresource = (VkImageSubresourceLayers){VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     cp.imageExtent = (VkExtent3D){(uint32_t)s->w, (uint32_t)s->h, 1};
@@ -306,7 +285,7 @@ static int32_t swap_present(d12_swap *s) {
     d9v_submit(cb);
     if (s->win) lp_frame_argb(s->win, s->rhost, s->w, s->h);
     else lp_frame_snap(s->rhost, s->w, s->h);
-    if (d9v_trace()) say("present %dx%d buffer %u frame %ld readback %08x", s->w, s->h, s->cur,
+    if (d9v_trace()) d12v_say("present %dx%d buffer %u frame %ld readback %08x", s->w, s->h, s->cur,
                          (long)s->frames + 1,
                          ((uint32_t *)s->rhost)[(size_t)s->w * (s->h / 2) + s->w / 2]);
     s->frames++;
@@ -335,7 +314,7 @@ static d12_swap *swap_new(d12_dev *d, void *hwnd, const void *desc1) {
     for (uint32_t i = 0; i < n; i++) {
         VkFormat vf = (fmt == 28 || fmt == 29) ? VK_FORMAT_B8G8R8A8_UNORM : 0;
         s->bb[i] = res_image(d, w, h, fmt, vf, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
-        if (!s->bb[i]) { say("swap chain: buffer %u did not become an image", i); return s; }
+        if (!s->bb[i]) { d12v_say("swap chain: buffer %u did not become an image", i); return s; }
         s->bb[i]->desc[0] = 3; wr64(s->bb[i]->desc, 16, w); memcpy(s->bb[i]->desc + 24, &h, 4);
         wr64(s->bb[i]->desc, 32, fmt);
     }
@@ -346,7 +325,7 @@ static d12_swap *swap_new(d12_dev *d, void *hwnd, const void *desc1) {
         if (vkMapMemory(g_vk.dev, s->rmem, 0, VK_WHOLE_SIZE, 0, &m) == VK_SUCCESS) s->rhost = m;
     }
     d->sw = s;
-    if (d9v_trace()) say("swap chain %ux%u format %u buffers %u window %p", w, h, fmt, n, (void *)s->win);
+    if (d9v_trace()) d12v_say("swap chain %ux%u format %u buffers %u window %p", w, h, fmt, n, (void *)s->win);
     return s;
 }
 
@@ -363,7 +342,7 @@ int32_t d12v_create_device(void *adapter, uint32_t minlevel, const void *iid, vo
     d->next_va = 0x100000000ull;
     d->nodes = 1;
     *out = d;
-    if (d9v_trace()) say("device feature level 0x%x", d->fl);
+    if (d9v_trace()) d12v_say("device feature level 0x%x", d->fl);
     return 0;
 }
 
@@ -389,7 +368,7 @@ static void miss(uint32_t iface, uint32_t m) {
     const char *name = d12v_ifaces[iface].m[m];
     if (m < 1024 && said[iface][m]) return;
     if (m < 1024) said[iface][m] = 1;
-    say("%s::%s is not implemented", d12v_ifaces[iface].iface, name ? name : "?");
+    d12v_say("%s::%s is not implemented", d12v_ifaces[iface].iface, name ? name : "?");
 }
 
 uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x) {
@@ -410,7 +389,7 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
             if (!q) return E_OUTOFMEMORY_;
             q->dev = d;
             if (a[3]) *(void **)(uintptr_t)a[3] = q;
-            if (d9v_trace()) say("command queue type %u flags %u", desc ? rd32(desc, 0) : 0,
+            if (d9v_trace()) d12v_say("command queue type %u flags %u", desc ? rd32(desc, 0) : 0,
                                  desc ? rd32(desc, 8) : 0);
             return 0;
         }
@@ -425,19 +404,68 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
             h->gpu = 0x700000000ull + 0x10000ull * n;
             if (d->nheap < 16) d->heaps[d->nheap++] = h;
             if (a[3]) *(void **)(uintptr_t)a[3] = h;
-            if (d9v_trace()) say("descriptor heap type %u count %u increment %u", type, n, h->inc);
+            if (d9v_trace()) d12v_say("descriptor heap type %u count %u increment %u", type, n, h->inc);
             return 0;
         }
         case D12V_M_ID3D12Device_GetDescriptorHandleIncrementSize: {
             (void)d; return sizeof(d12_slot);
         }
         case D12V_M_ID3D12Device_CreateRenderTargetView: {
-            d12_slot *sl = slot_of(d, a[3]);
+            d12_slot *sl = d12v_slot_of(d, a[3]);
             d12_res *r = (d12_res *)(uintptr_t)a[1];
-            if (!sl) { say("CreateRenderTargetView: handle %llx names no slot of any heap", (unsigned long long)a[3]); return 0x80070057u; }
+            if (!sl) { d12v_say("CreateRenderTargetView: handle %llx names no slot of any heap", (unsigned long long)a[3]); return 0x80070057u; }
             if (!r) return 0x80070057u;
             sl->res = res_ref(r); sl->kind = 1; sl->fmt = r->fmt;
-            if (d9v_trace()) say("rtv %p -> resource %p %ux%u format %u", (void *)sl, (void *)r, r->w, r->h, r->fmt);
+            if (d9v_trace()) d12v_say("rtv %p -> resource %p %ux%u format %u", (void *)sl, (void *)r, r->w, r->h, r->fmt);
+            return 0;
+        }
+        /* Root signature, pipeline state and a committed resource: the three creators a rung that
+         * draws needs. Each is parsed in d12v_pipe.c, which is where the descriptor offsets live
+         * beside the Vulkan objects they become. */
+        case D12V_M_ID3D12Device_CreateRootSignature:
+            return d12v_root_signature_new(d, (uint32_t)a[1], (const void *)(uintptr_t)a[2], a[3],
+                                           (const void *)(uintptr_t)a[4], (void **)(uintptr_t)a[5]);
+        case D12V_M_ID3D12Device_CreateGraphicsPipelineState:
+            return d12v_pso_new(d, (const void *)(uintptr_t)a[1], (const void *)(uintptr_t)a[2],
+                                (void **)(uintptr_t)a[3]);
+        case D12V_M_ID3D12Device_CreateCommittedResource: {
+            /* HeapProperties a[1], HeapFlags a[2], pDesc a[3], InitialState a[4],
+             * pOptimizedClearValue a[5], riid a[6], ppResource a[7] */
+            const void *hp = (const void *)(uintptr_t)a[1];
+            const void *desc = (const void *)(uintptr_t)a[3];
+            uint32_t heap = hp ? rd32(hp, 0) : 0;          /* D3D12_HEAP_TYPE */
+            uint32_t dim = desc ? rd32(desc, 0) : 0;
+            uint64_t width = desc ? rd64(desc, 16) : 0;
+            uint32_t h = desc ? rd32(desc, 24) : 0, fmt = desc ? rd32(desc, 32) : 0;
+            uint32_t st = (uint32_t)a[4];
+            if (!desc) return 0x80070057u;
+            d12_res *r = 0;
+            if (dim == 0) {                                /* D3D12_RESOURCE_DIMENSION_BUFFER */
+                VkBufferUsageFlags use = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
+                                         VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
+                                         VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT |
+                                         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                                         VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
+                                         VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+                r = res_buffer(d, width, use, heap == 1);  /* D3D12_HEAP_TYPE_UPLOAD */
+            } else if (dim == 3) {                         /* TEXTURE2D */
+                VkFormat vf = vkfmt_of(fmt);
+                VkImageUsageFlags use = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+                int depth = vf == VK_FORMAT_D32_SFLOAT || vf == VK_FORMAT_D24_UNORM_S8_UINT;
+                use |= depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
+                             : (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+                if (h == 0) h = 1;
+                r = res_image(d, (uint32_t)width, h, fmt, 0, use);
+            } else {
+                d12v_say("CreateCommittedResource: dimension %u is not backed", dim);
+                return E_NOTIMPL;
+            }
+            if (!r) return E_OUTOFMEMORY_;
+            memcpy(r->desc, desc, 56);
+            r->layout = layout_of(st);
+            if (a[7]) *(void **)(uintptr_t)a[7] = r;
+            if (d9v_trace()) d12v_say("committed resource %ux%u format %u heap %u state %#x va %llx",
+                                      r->w, r->h, r->fmt, heap, st, (unsigned long long)r->va);
             return 0;
         }
         case D12V_M_ID3D12Device_CreateCommandAllocator: {
@@ -495,66 +523,141 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
         switch (m) {
         case D12V_M_ID3D12GraphicsCommandList_GetType: return l->type;
         case D12V_M_ID3D12GraphicsCommandList_Reset: {
+            d12v_scope_close(l);                 /* a scope cannot outlive the recording it began in */
             if (l->recording) vkEndCommandBuffer(l->cmd);
             vkResetCommandBuffer(l->cmd, 0);
             VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
             bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
             if (vkBeginCommandBuffer(l->cmd, &bi) != VK_SUCCESS) {
-                say("command list: vkBeginCommandBuffer failed");
+                d12v_say("command list: vkBeginCommandBuffer failed");
                 return E_FAIL;
             }
             l->recording = 1; l->nrt = 0; l->ds = 0;
+            l->pso = 0; l->rs = 0; l->topo = 0; l->nvb = 0; l->nvp = 0; l->nsc = 0;
             return 0;
         }
         case D12V_M_ID3D12GraphicsCommandList_Close:
             if (!l->recording) return 0;
+            d12v_scope_close(l);
             vkEndCommandBuffer(l->cmd);
             l->recording = 0;
             return 0;
         case D12V_M_ID3D12GraphicsCommandList_ResourceBarrier: {
             uint32_t n = (uint32_t)a[1];
             const uint8_t *p = (const uint8_t *)(uintptr_t)a[2];
-            if (!l->recording) { say("ResourceBarrier outside a recording list"); return 0; }
+            if (!l->recording) { d12v_say("ResourceBarrier outside a recording list"); return 0; }
             for (uint32_t i = 0; i < n; i++) {
                 const uint8_t *b = p + (size_t)i * 32;
                 if (rd32(b, 0) != 0) continue;             /* only a transition moves an image */
-                image_to(l->cmd, (d12_res *)(uintptr_t)rd64(b, 8), layout_of(rd32(b, 24)));
+                d12_res *r = (d12_res *)(uintptr_t)rd64(b, 8);
+                /* a target being moved cannot be the one a rendering scope is open on */
+                for (int k = 0; k < l->nrt; k++) if (l->rt[k] == r) d12v_scope_close(l);
+                if (r == l->ds) d12v_scope_close(l);
+                d12v_image_to(l->cmd, r, layout_of(rd32(b, 24)));
             }
             return 0;
         }
         case D12V_M_ID3D12GraphicsCommandList_OMSetRenderTargets: {
+            d12v_scope_close(l);                       /* the scope names its attachments */
             uint32_t n = (uint32_t)a[1];
             const uint64_t *hd = (const uint64_t *)(uintptr_t)a[2];
             l->nrt = 0;
             for (uint32_t i = 0; i < n && i < 8; i++) {
-                d12_slot *sl = slot_of(l->dev, hd[i]);
+                d12_slot *sl = d12v_slot_of(l->dev, hd[i]);
                 l->rt[i] = sl && sl->kind == 1 ? sl->res : 0;
                 if (l->rt[i]) l->nrt = (int)i + 1;
             }
             l->ds = 0;
             if (a[4]) {
-                d12_slot *sl = slot_of(l->dev, *(const uint64_t *)(uintptr_t)a[4]);
+                d12_slot *sl = d12v_slot_of(l->dev, *(const uint64_t *)(uintptr_t)a[4]);
                 l->ds = sl ? sl->res : 0;
             }
             return 0;
         }
         case D12V_M_ID3D12GraphicsCommandList_ClearRenderTargetView: {
-            d12_slot *sl = slot_of(l->dev, a[1]);
+            d12_slot *sl = d12v_slot_of(l->dev, a[1]);
             d12_res *r = sl ? sl->res : 0;
-            if (!r) { say("ClearRenderTargetView: handle %llx names no slot of any heap", (unsigned long long)a[1]); return 0; }
-            if (!l->recording) { say("ClearRenderTargetView outside a recording list"); return 0; }
+            if (!r) { d12v_say("ClearRenderTargetView: handle %llx names no slot of any heap", (unsigned long long)a[1]); return 0; }
+            if (!l->recording) { d12v_say("ClearRenderTargetView outside a recording list"); return 0; }
+            for (int k = 0; k < l->nrt; k++) if (l->rt[k] == r) d12v_scope_close(l);
             /* A clear writes the whole image, so it needs no render pass: it is a transfer, which
              * also means a program may clear a view it never bound as a target in this list. */
-            image_to(l->cmd, r, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+            d12v_image_to(l->cmd, r, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
             VkClearColorValue cv = {{0, 0, 0, 0}};
             const float *col = (const float *)(uintptr_t)a[2];
             for (int i = 0; i < 4; i++) cv.float32[i] = col ? col[i] : 0.0f;
             VkImageSubresourceRange rg = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
             vkCmdClearColorImage(l->cmd, r->img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &cv, 1, &rg);
-            if (d9v_trace()) say("clear %ux%u to %g %g %g %g", r->w, r->h,
+            if (d9v_trace()) d12v_say("clear %ux%u to %g %g %g %g", r->w, r->h,
                                  cv.float32[0], cv.float32[1], cv.float32[2], cv.float32[3]);
             return 0;
         }
+        /* ---- the draw path: d12v_pipe.c ---- */
+        case D12V_M_ID3D12GraphicsCommandList_SetPipelineState:
+            l->pso = (d12_pso *)(uintptr_t)a[1];
+            return 0;
+        case D12V_M_ID3D12GraphicsCommandList_SetGraphicsRootSignature:
+            l->rs = (d12_rs *)(uintptr_t)a[1];
+            return 0;
+        case D12V_M_ID3D12GraphicsCommandList_SetDescriptorHeaps:
+            /* the heaps are already addressable: a descriptor handle is a pointer into one, and a
+             * root parameter that names a table is answered when the table is set */
+            return 0;
+        case D12V_M_ID3D12GraphicsCommandList_IASetPrimitiveTopology:
+            l->topo = (uint32_t)a[1];
+            return 0;
+        case D12V_M_ID3D12GraphicsCommandList_IASetVertexBuffers: {
+            uint32_t slot = (uint32_t)a[1], n = (uint32_t)a[2];
+            const uint8_t *v = (const uint8_t *)(uintptr_t)a[3];
+            for (uint32_t i = 0; v && i < n && slot + i < 8; i++) {
+                const uint8_t *e = v + (size_t)i * 16;      /* D3D12_VERTEX_BUFFER_VIEW */
+                uint64_t loc = rd64(e, 0);
+                uint32_t size = rd32(e, 8), stride = rd32(e, 12);
+                d12_vb *b = &l->vb[slot + i];
+                b->res = loc ? d12v_res_by_va(l->dev, loc) : 0;
+                b->off = b->res ? loc - b->res->va : 0;
+                b->stride = stride; b->size = size;
+                if (slot + i + 1 > (uint32_t)l->nvb) l->nvb = (int)(slot + i + 1);
+                if (loc && !b->res)
+                    d12v_say("IASetVertexBuffers: address %llx names no live buffer", (unsigned long long)loc);
+            }
+            return 0;
+        }
+        case D12V_M_ID3D12GraphicsCommandList_RSSetViewports: {
+            uint32_t n = (uint32_t)a[1];
+            const float *v = (const float *)(uintptr_t)a[2];
+            l->nvp = 0;
+            for (uint32_t i = 0; v && i < n && i < 4; i++) {
+                /* D3D12_VIEWPORT: TopLeftX, TopLeftY, Width, Height, MinDepth, MaxDepth. Direct3D's
+                 * clip space is y-up and Vulkan's is y-down; i2's shader is the arithmetic both APIs
+                 * share, so the flip is here, as the negative height Vulkan expects for it. */
+                const float *p6 = v + (size_t)i * 6;
+                l->vp[i].x = p6[0];
+                l->vp[i].y = p6[1] + p6[3];
+                l->vp[i].width = p6[2];
+                l->vp[i].height = -p6[3];
+                l->vp[i].minDepth = p6[4];
+                l->vp[i].maxDepth = p6[5];
+                l->nvp = (int)i + 1;
+            }
+            return 0;
+        }
+        case D12V_M_ID3D12GraphicsCommandList_RSSetScissorRects: {
+            uint32_t n = (uint32_t)a[1];
+            const int32_t *r = (const int32_t *)(uintptr_t)a[2];
+            l->nsc = 0;
+            for (uint32_t i = 0; r && i < n && i < 4; i++) {
+                const int32_t *q = r + (size_t)i * 4;       /* left, top, right, bottom */
+                l->sc[i].offset = (VkOffset2D){q[0], q[1]};
+                l->sc[i].extent = (VkExtent2D){(uint32_t)(q[2] - q[0]), (uint32_t)(q[3] - q[1])};
+                l->nsc = (int)i + 1;
+            }
+            return 0;
+        }
+        case D12V_M_ID3D12GraphicsCommandList_DrawInstanced:
+            return d12v_draw(l, (uint32_t)a[1], (uint32_t)a[2], (uint32_t)a[3], (uint32_t)a[4]);
+        case D12V_M_ID3D12GraphicsCommandList_DrawIndexedInstanced:
+            return d12v_draw_indexed(l, (uint32_t)a[1], (uint32_t)a[2]);
         default: miss(iface, m); return E_NOTIMPL;
         }
     }
@@ -615,7 +718,7 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
                 d12_obj *q = (d12_obj *)(uintptr_t)a[1];
                 if (q && q->hdr.kind == D12_QUEUE) d = ((d12_queue *)q)->dev;
             }
-            if (!d) { say("CreateSwapChainForHwnd: the first argument is not a command queue"); return 0x80070057u; }
+            if (!d) { d12v_say("CreateSwapChainForHwnd: the first argument is not a command queue"); return 0x80070057u; }
             d12_swap *s = swap_new(d, (void *)(uintptr_t)a[2], (const void *)(uintptr_t)a[3]);
             if (!s) return E_OUTOFMEMORY_;
             if (a[6]) *(void **)(uintptr_t)a[6] = s;

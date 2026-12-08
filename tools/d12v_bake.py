@@ -98,7 +98,8 @@ def gen(rows, dxils, spvs):
             o.append('    ' + ', '.join('0x%08x' % x for x in w[i:i + 8]) + ',')
         o.append('};')
         o.append('')
-    o.append('static const struct { uint64_t hash; uint32_t ps, n; const uint32_t *code; } d12v_spvs[] = {')
+    o.append('typedef struct { uint64_t hash; uint32_t ps, n; const uint32_t *code; } d12v_spvblob;')
+    o.append('static const d12v_spvblob d12v_spvs[] = {')
     for stem, ps, _ll, _src, _dxil in rows:
         o.append('    {0x%016xull, %d, %d, d12v_spv_%s},' % (fnv1a(dxils[stem]), 1 if ps else 0,
                                                             len(spvs[stem]), stem))
