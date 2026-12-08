@@ -47,59 +47,33 @@ static uint64_t hlsl_mix(uint64_t h, const void *p, uint64_t n) {
     return h;
 }
 
-W64(d3dcompiler_47, D3DCompile, int32_t, const void *src, uint64_t n, const char *name,
-    const void *defines, void *include, const char *entry, const char *target, uint32_t flags1,
-    uint32_t flags2, void **code, void **errs) {
-    (void)name; (void)defines; (void)include; (void)flags1; (void)flags2;
-    if (code) *code = 0;
-    if (errs) *errs = 0;
-    if (!src || !n || !entry || !target) return (int32_t)D12_E_INVALIDARG;
-    uint64_t h = 0xcbf29ce484222325ull;
-    h = hlsl_mix(h, entry, strlen(entry) + 1);
-    h = hlsl_mix(h, target, strlen(target) + 1);
-    h = hlsl_mix(h, src, n);
-    /* the bake first: a source it saw is answered with the DXIL transcribed from it at build time */
+/* ---- d3dcompiler_47.dll: HLSL is answered from a bake, never by a compiler ---------------------
+ * Dear ImGui's DX12 back end holds its two programs as HLSL text and calls D3DCompile on them when
+ * its device objects are made.  Nothing is compiled while a program runs, so a run with
+ * DAISY_LEARN_DIR set records each (entry, target, source), a build transcribes that source once
+ * into a DXIL module and bakes it to SPIR-V (tools/d12v_bake.py), and w64/shaders/d3d12/hlsl.map
+ * keys that module by the hash of the same three (tools/d12v_hlslh.py).
+ *
+ * This file registers no D3DCompile: d3dcompiler_47.dll is one DLL for both lanes, the thunk is
+ * registered once by the Direct3D 11 lane, and that thunk asks this function before it gives up -
+ * so a Direct3D 12 program's source is answered from this lane's bake instead of from a table that
+ * has never seen it.  A miss stays a miss: E_FAIL with the hash traced, never S_OK with a null blob,
+ * which passes a program's FAILED() check and then releases through nothing.
+ *
+ * Returns 1 with a blob in *code on a hit, 0 on a miss, -1 when the blob cannot be made.
+ */
+int d12v_hlsl_answer(uint64_t h, void **code) {
+    if (!code) return 0;
     for (size_t i = 0; i < D12V_NHLSL; i++) {
         if (d12v_hlsl_baked[i].hash != h) continue;
-        if (!code) return (int32_t)D12_E_INVALIDARG;
         void *b = d12v_blob_static(d12v_hlsl_baked[i].data, d12v_hlsl_baked[i].len);
-        if (!b) return (int32_t)D12_E_OUTOFMEMORY;
+        if (!b) return -1;
         *code = b;
-        fprintf(stderr, "d3d12: D3DCompile %s (%s) hash %016llx from the bake (%s, %u bytes)\n",
-                entry, target, (unsigned long long)h, d12v_hlsl_baked[i].name,
-                d12v_hlsl_baked[i].len);
-        return 0;
+        fprintf(stderr, "d3d12: D3DCompile hash %016llx from the bake (%s, %u bytes)\n",
+                (unsigned long long)h, d12v_hlsl_baked[i].name, d12v_hlsl_baked[i].len);
+        return 1;
     }
-    const char *dir = getenv("DAISY_LEARN_DIR");
-    if (dir && *dir) {
-        mkdir(dir, 0755);
-        char path[512];
-        snprintf(path, sizeof path, "%s/%016llx.hlsl", dir, (unsigned long long)h);
-        FILE *f = fopen(path, "wb");
-        if (f) {
-            uint32_t n32 = n > 0xffffffffu ? 0xffffffffu : (uint32_t)n;
-            fprintf(f, "DAISY-HLSL 1\nentry %s\ntarget %s\nbytes %u\n", entry, target, n32);
-            fwrite(src, 1, n32, f);
-            fclose(f);
-            fprintf(stderr, "d3d12: learned HLSL %016llx (%s %s, %u bytes) in %s\n",
-                    (unsigned long long)h, entry, target, n32, path);
-        } else {
-            fprintf(stderr, "d3d12: cannot write %s\n", path);
-        }
-    }
-    fprintf(stderr, "d3d12: D3DCompile %s (%s) hash %016llx has no DXIL in the bake: nothing is "
-                    "compiled at run time, so this source is E_FAIL\n",
-            entry, target, (unsigned long long)h);
-    return (int32_t)D12_E_FAIL;
-}
-
-/* the blob a compile would be handed to write into: not built yet, and saying so is the honest
- * answer a program can act on */
-W64(d3dcompiler_47, D3DCreateBlob, int32_t, uint64_t size, void **blob) {
-    (void)size;
-    if (blob) *blob = 0;
-    fprintf(stderr, "d3d12: D3DCreateBlob has no writer yet\n");
-    return (int32_t)D12_E_NOTIMPL;
+    return 0;
 }
 
 W64(dxgi, CreateDXGIFactory2, int32_t, uint32_t flags, const void *iid, void **out) {

@@ -456,7 +456,9 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
             return 0;
         }
         case D12V_M_ID3D12Device_GetDescriptorHandleIncrementSize: {
-            (void)d; return sizeof(d12_slot);
+            (void)d;
+            if (d9v_trace()) d12v_say("descriptor handle increment size %u", (unsigned)sizeof(d12_slot));
+            return sizeof(d12_slot);
         }
         case D12V_M_ID3D12Device_CreateRenderTargetView: {
             d12_slot *sl = d12v_slot_of(d, a[3]);
@@ -473,7 +475,18 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
         case D12V_M_ID3D12Device_CreateShaderResourceView: {
             d12_slot *sl = d12v_slot_of(d, a[3]);
             d12_res *r = (d12_res *)(uintptr_t)a[1];
-            if (!sl) { d12v_say("CreateShaderResourceView: handle %llx names no slot", (unsigned long long)a[3]); return 0x80070057u; }
+            if (!sl) {
+                d12v_say("CreateShaderResourceView: handle %llx names no slot of %d heap(s)",
+                         (unsigned long long)a[3], d->nheap);
+                for (int i = 0; i < d->nheap; i++) {
+                    d12_heap *h = d->heaps[i];
+                    d12v_say("  heap %d type %u: %llx .. %llx (%u x %u)", i, h->type,
+                             (unsigned long long)(uintptr_t)h->slots,
+                             (unsigned long long)(uintptr_t)h->slots + (uint64_t)h->n * h->inc,
+                             h->n, h->inc);
+                }
+                return 0x80070057u;
+            }
             if (!r) return 0x80070057u;
             sl->res = res_ref(r); sl->kind = 2; sl->fmt = r->fmt;
             if (d9v_trace()) d12v_say("srv %p -> resource %p %ux%u format %u", (void *)sl, (void *)r, r->w, r->h, r->fmt);
@@ -919,7 +932,10 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
             return 0;
         case D12V_M_IDXGISwapChain3_GetFrameLatencyWaitableObject: {
             if (!s->lat_event) {
-                void *(*create)(void *, int, int, const void *) =
+                /* WINAPI64 is not decoration: w64_native_fn hands back a runtime function declared
+                 * with the Windows calling convention, and called through a plain C pointer its
+                 * arguments land in the wrong registers. */
+                WINAPI64 void *(*create)(void *, int, int, const void *) =
                     w64_native_fn("KERNEL32.dll", "CreateEventW");
                 if (create) s->lat_event = create(0, 1, 1, 0);   /* manual reset, signalled */
             }

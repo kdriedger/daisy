@@ -8,6 +8,11 @@
 #include "linux/d11v_hlsl.inc"     /* the source hashes D3DCompile answers from */
 #include <sys/stat.h>
 
+/* The Direct3D 12 lane's HLSL bake: d3dcompiler_47.dll is one DLL for both lanes and its D3DCompile
+ * thunk is registered here, so this is where a Direct3D 12 program's source is answered from that
+ * lane's table (w64/linux/d12v_thunks.c). */
+int d12v_hlsl_answer(uint64_t h, void **code);
+
 W64(d3d11, D3D11CreateDevice, int32_t, const void *adapter, uint32_t drvtype, const void *software,
     uint32_t flags, const uint32_t *levels, uint32_t nlevels, uint32_t sdkver, void **dev,
     uint32_t *outfl, void **ctx) {
@@ -95,6 +100,12 @@ W64(d3dcompiler_47, D3DCompile, int32_t, const void *src, uint64_t n, const char
                 entry, target, (unsigned long long)h, d11v_hlsl_baked[i].name,
                 d11v_hlsl_baked[i].len);
         return 0;
+    }
+    {
+        void *b = 0;
+        int hit = d12v_hlsl_answer(h, &b);
+        if (hit < 0) return (int32_t)E_OUTOFMEMORY;
+        if (hit > 0) { *code = b; return 0; }      /* a Direct3D 12 source, from that lane's bake */
     }
     const char *dir = getenv("DAISY_LEARN_DIR");
     if (dir && *dir) {
