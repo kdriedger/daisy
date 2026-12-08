@@ -702,6 +702,17 @@ static uint64_t draw_body(d11v_ctxobj *c, uint32_t count, uint32_t start, uint32
     }
     VkBuffer sb = 0; VkDeviceSize soff = 0;
     if (!stage(d, b->data + off, bytes, &sb, &soff)) return 0;
+    if (d9v_trace() && bytes >= 20) {
+        /* the first vertex, as the program wrote it: two floats of position, two of uv, then the
+         * packed colour.  A draw that lands nowhere usually answers here first. */
+        const char *v = (const char *)(b->data + off);
+        float px, py, ux, uy; uint32_t col;
+        memcpy(&px, v, 4); memcpy(&py, v + 4, 4);
+        memcpy(&ux, v + 8, 4); memcpy(&uy, v + 12, 4);
+        memcpy(&col, v + 16, 4);
+        say("%s: vertex 0 pos %g,%g uv %g,%g colour %08x (stride %u)",
+            indexed ? "DrawIndexed" : "Draw", px, py, ux, uy, col, stride);
+    }
 
     d11v_scope_open(d);
     if (!d->scope) return 0;
@@ -711,12 +722,19 @@ static uint64_t draw_body(d11v_ctxobj *c, uint32_t count, uint32_t start, uint32
      * rasterizer state has ScissorEnable: ImGui clips every draw command to its own window. */
     VkRect2D sc = {{0, 0}, {d->scope_w, d->scope_h}};
     if (c->nscissor) {
+        /* D3D11_RECT is left, top, right, bottom; a VkRect2D is an offset and an extent.  ImGui
+         * scissor-clips every draw command to the window it belongs to, so a rect read as
+         * (right, bottom) would be a rectangle four times too wide and never what was asked. */
+        int32_t r = c->scissor[0][2], bo = c->scissor[0][3];
         sc.offset.x = c->scissor[0][0]; sc.offset.y = c->scissor[0][1];
-        sc.extent.width = (uint32_t)c->scissor[0][2]; sc.extent.height = (uint32_t)c->scissor[0][3];
-        if (sc.offset.x < 0) { sc.extent.width += (uint32_t)sc.offset.x; sc.offset.x = 0; }
-        if (sc.offset.y < 0) { sc.extent.height += (uint32_t)sc.offset.y; sc.offset.y = 0; }
-        if (sc.extent.width > d->scope_w) sc.extent.width = d->scope_w;
-        if (sc.extent.height > d->scope_h) sc.extent.height = d->scope_h;
+        if (r > (int32_t)d->scope_w) r = (int32_t)d->scope_w;
+        if (bo > (int32_t)d->scope_h) bo = (int32_t)d->scope_h;
+        if (r < sc.offset.x) r = sc.offset.x;
+        if (bo < sc.offset.y) bo = sc.offset.y;
+        if (sc.offset.x < 0) sc.offset.x = 0;
+        if (sc.offset.y < 0) sc.offset.y = 0;
+        sc.extent.width = (uint32_t)(r - sc.offset.x);
+        sc.extent.height = (uint32_t)(bo - sc.offset.y);
     }
     vkCmdSetScissor(d->cmd, 0, 1, &sc);
     vkCmdBindVertexBuffers(d->cmd, 0, 1, &sb, &soff);
