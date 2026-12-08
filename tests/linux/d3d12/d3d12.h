@@ -210,7 +210,7 @@ struct ID3D12ResourceVtbl {
     void *GetDevice;   /* 7, unused by a fixture */
     i32 (STDMETHODCALLTYPE *Map)(ID3D12Resource * This, u32 subresource, const void * pReadRange, void ** ppData);   /* 8 */
     void (STDMETHODCALLTYPE *Unmap)(ID3D12Resource * This, u32 subresource, const void * pWrittenRange);   /* 9 */
-    void (STDMETHODCALLTYPE *GetDesc)(ID3D12Resource * This, void * pDesc);   /* 10 */
+    D3D12_RESOURCE_DESC *(STDMETHODCALLTYPE *GetDesc)(ID3D12Resource * This, D3D12_RESOURCE_DESC *__ret);   /* 10 */
     u64 (STDMETHODCALLTYPE *GetGPUVirtualAddress)(ID3D12Resource * This);   /* 11 */
     void *WriteToSubresource;   /* 12, unused by a fixture */
     void *ReadFromSubresource;   /* 13, unused by a fixture */
@@ -227,9 +227,9 @@ struct ID3D12DescriptorHeapVtbl {
     void *SetPrivateDataInterface;   /* 5, unused by a fixture */
     void *SetName;   /* 6, unused by a fixture */
     void *GetDevice;   /* 7, unused by a fixture */
-    void (STDMETHODCALLTYPE *GetDesc)(ID3D12DescriptorHeap * This, void * pDesc);   /* 8 */
-    u64 (STDMETHODCALLTYPE *GetCPUDescriptorHandleForHeapStart)(ID3D12DescriptorHeap * This);   /* 9 */
-    u64 (STDMETHODCALLTYPE *GetGPUDescriptorHandleForHeapStart)(ID3D12DescriptorHeap * This);   /* 10 */
+    D3D12_DESCRIPTOR_HEAP_DESC *(STDMETHODCALLTYPE *GetDesc)(ID3D12DescriptorHeap * This, D3D12_DESCRIPTOR_HEAP_DESC *__ret);   /* 8 */
+    D3D12_CPU_DESCRIPTOR_HANDLE *(STDMETHODCALLTYPE *GetCPUDescriptorHandleForHeapStart)(ID3D12DescriptorHeap * This, D3D12_CPU_DESCRIPTOR_HANDLE *__ret);   /* 9 */
+    D3D12_GPU_DESCRIPTOR_HANDLE *(STDMETHODCALLTYPE *GetGPUDescriptorHandleForHeapStart)(ID3D12DescriptorHeap * This, D3D12_GPU_DESCRIPTOR_HANDLE *__ret);   /* 10 */
 };
 struct ID3D12DescriptorHeap { const ID3D12DescriptorHeapVtbl *lpVtbl; };
 

@@ -42,7 +42,7 @@ typedef struct { d12_res *res; uint32_t kind, fmt; void *extra; uint32_t pad[2];
 typedef struct {
     d12_obj o;
     d12_dev *dev;
-    uint32_t type, n, inc;
+    uint32_t type, n, inc, flags;
     d12_slot *slots;
     uint64_t gpu;
 } d12_heap;

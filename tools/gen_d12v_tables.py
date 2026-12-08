@@ -64,8 +64,26 @@ def read_sigs():
     return sigs, order
 
 
+def wret_type(ret):
+    """The C type of a method that returns a struct through the caller's out-parameter, or None.
+
+    mingw-w64 - and so the headers zig ships, which is what every program in this repo is built
+    against - defines WIDL_EXPLICIT_AGGREGATE_RETURNS for C++ targets.  A method whose return type is
+    a struct is then declared `T *Method(IFace *This, T *__ret)`: the caller passes the storage as
+    an ordinary second argument and gets that same pointer back in rax.  That is a two-argument C
+    call in every ABI, with no register repurposed, so one thunk answers both a zig-built program
+    and a fixture compiled here.  (A program built with Microsoft's own headers would instead pass
+    the storage in rcx with `this` moved to rdx - a different convention for the same slot, and not
+    one this runtime serves, because nothing here is compiled that way.)
+    """
+    return ret[5:] if ret.startswith("wret:") else None
+
+
 def decl(ret, name, params):
     args = ", ".join("%s%s" % (t + " " if t else "", n) for t, n in params)
+    w = wret_type(ret)
+    if w:
+        return "%s *(%s%s)(%s, %s *__ret)" % (w, STDCALL, name, args, w)
     return "%s (%s%s)(%s)" % (ret, STDCALL, name, args)
 
 
@@ -150,6 +168,9 @@ def gen_inc(vt, iids, sigs, order):
         o.append("static const char *const d12v_m_%s[] = {%s};"
                  % (i, ", ".join('"%s"' % m for m in vt[i])))
         for idx in range(len(vt[i])):
+            # One thunk shape for every slot.  A struct return does not change it: the out pointer
+            # is an ordinary second argument (see wret_type), so it arrives in a0 and the answer
+            # goes back in rax like any other return value.
             o.append("static uint64_t WINAPI64 d12v_th_%s_%d(void *s, %s, %s) {" % (i, idx, args, fargs))
             o.append("    uint64_t a[] = {(uint64_t)(uintptr_t)s, %s};" % args.replace("uint64_t ", ""))
             o.append("    uint64_t x[] = {" + fbits + "};")

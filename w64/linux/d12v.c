@@ -442,10 +442,11 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
         case D12V_M_ID3D12Device_CreateDescriptorHeap: {
             const void *desc = (const void *)(uintptr_t)a[1];
             uint32_t type = desc ? rd32(desc, 0) : 0, n = desc ? rd32(desc, 4) : 0;
+            uint32_t flags = desc ? rd32(desc, 8) : 0;
             if (!n) n = 1;
             d12_heap *h = obj_new(D12_DHEAP, D12V_IF_ID3D12DescriptorHeap, d12v_vt_ID3D12DescriptorHeap, sizeof *h);
             if (!h) return E_OUTOFMEMORY_;
-            h->dev = d; h->type = type; h->n = n; h->inc = sizeof(d12_slot);
+            h->dev = d; h->type = type; h->n = n; h->inc = sizeof(d12_slot); h->flags = flags;
             h->slots = calloc(n, h->inc);
             if (!d->next_gpu) d->next_gpu = 0x700000000ull;
             h->gpu = d->next_gpu; d->next_gpu += (uint64_t)n * h->inc + 0x1000;
@@ -844,25 +845,38 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
             if (a[3]) *(void **)(uintptr_t)a[3] = r->host;
             return r->host ? 0 : E_FAIL;
         case D12V_M_ID3D12Resource_Unmap: return 0;
+        /* GetDesc returns its 56-byte struct through the pointer the caller passes as the second
+         * argument (a[1]), and rax hands that same pointer back. */
         case D12V_M_ID3D12Resource_GetDesc:
             if (a[1]) memcpy((void *)(uintptr_t)a[1], r->desc, 56);
-            return 0;
+            return a[1];
         default: miss(iface, m); return E_NOTIMPL;
         }
     }
     case D12V_IF_ID3D12DescriptorHeap: {
         d12_heap *h = (d12_heap *)o;
         switch (m) {
-        /* Both of these return an eight-byte struct BY VALUE - Direct3D 12 declares
-         * `D3D12_CPU_DESCRIPTOR_HANDLE GetCPUDescriptorHandleForHeapStart()` - so the handle comes
-         * back in rax, which is the same register this function's uint64_t return already travels
-         * in.  A caller that expected an out-pointer instead (rung i1 and i3 did, and the crash that
-         * found this was ImGui calling the tail-call-free wrapper) would read the handle's first
-         * eight bytes as a pointer and follow it. */
+        /* Both of these name an eight-byte handle through the caller's out-parameter: mingw - the
+         * headers every program here is built against - declares them `handle *Get...Start(heap,
+         * handle *__ret)`, so a[1] is the storage and rax hands that same pointer back.  A program
+         * that read rax as the handle itself would chase a stack address; that was rung i4's crash,
+         * where ImGui walked its own local as a vtable. */
         case D12V_M_ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart:
-            return (uint64_t)(uintptr_t)h->slots;
+            if (a[1]) *(uint64_t *)(uintptr_t)a[1] = (uint64_t)(uintptr_t)h->slots;
+            return a[1];
         case D12V_M_ID3D12DescriptorHeap_GetGPUDescriptorHandleForHeapStart:
-            return h->gpu;
+            if (a[1]) *(uint64_t *)(uintptr_t)a[1] = h->gpu;
+            return a[1];
+        /* D3D12_DESCRIPTOR_HEAP_DESC { Type, NumDescriptors, Flags, NodeMask }: the heap is the
+         * only node and has no other flags to report, so type, count and flags are what it was
+         * made with. */
+        case D12V_M_ID3D12DescriptorHeap_GetDesc: {
+            if (a[1]) {
+                uint32_t *o2 = (uint32_t *)(uintptr_t)a[1];
+                o2[0] = h->type; o2[1] = h->n; o2[2] = h->flags; o2[3] = 0;
+            }
+            return a[1];
+        }
         default: miss(iface, m); return E_NOTIMPL;
         }
     }
@@ -878,6 +892,20 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
             return 0;
         }
         case D12V_M_IDXGISwapChain3_GetCurrentBackBufferIndex: return s->cur;
+        /* DXGI_SWAP_CHAIN_DESC1, 48 bytes through the caller's pointer: the size and format it was
+         * created with, one sample, a buffer count, STRETCH scaling and FLIP_DISCARD - the only swap
+         * effect this runtime presents with - and no flags, since tearing was reported unsupported. */
+        case D12V_M_IDXGISwapChain3_GetDesc1: {
+            if (a[1]) {
+                uint32_t *o2 = (uint32_t *)(uintptr_t)a[1];
+                memset(o2, 0, 48);
+                o2[0] = (uint32_t)s->w; o2[1] = (uint32_t)s->h; o2[2] = s->fmt;
+                o2[4] = 1;                                   /* SampleDesc.Count */
+                o2[6] = 32;                                  /* BufferUsage: RENDER_TARGET_OUTPUT */
+                o2[7] = s->n; o2[9] = 4;                     /* BufferCount, SwapEffect FLIP_DISCARD */
+            }
+            return a[1];
+        }
         /* Frame-latency pacing is the swap chain's own ability to hold a frame until the display
          * asks for it; this one presents when the program says Present, so the count is recorded
          * and nothing waits on it.  The waitable object is a manual-reset event that is already

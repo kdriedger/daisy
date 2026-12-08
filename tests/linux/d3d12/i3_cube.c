@@ -178,7 +178,7 @@ int main(void) {
     if (hr || !rtvheap) { printf("i3 FAIL CreateDescriptorHeap RTV %08x\n", (unsigned)hr); return 1; }
     u32 rinc = dev->lpVtbl->GetDescriptorHandleIncrementSize(dev, D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
     D3D12_CPU_DESCRIPTOR_HANDLE rtv[2];
-    rtv[0].ptr = rtvheap->lpVtbl->GetCPUDescriptorHandleForHeapStart(rtvheap);
+    rtvheap->lpVtbl->GetCPUDescriptorHandleForHeapStart(rtvheap, &rtv[0]);
     rtv[1].ptr = rtv[0].ptr + rinc;
 
     zero(&hd, sizeof hd);
@@ -188,7 +188,7 @@ int main(void) {
     hr = dev->lpVtbl->CreateDescriptorHeap(dev, &hd, &IID_ID3D12DescriptorHeap, (void **)&dsvheap);
     if (hr || !dsvheap) { printf("i3 FAIL CreateDescriptorHeap DSV %08x\n", (unsigned)hr); return 1; }
     D3D12_CPU_DESCRIPTOR_HANDLE dsv;
-    dsv.ptr = dsvheap->lpVtbl->GetCPUDescriptorHandleForHeapStart(dsvheap);
+    dsvheap->lpVtbl->GetCPUDescriptorHandleForHeapStart(dsvheap, &dsv);
 
     zero(&hd, sizeof hd);
     hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
@@ -200,8 +200,8 @@ int main(void) {
     u32 sinc = dev->lpVtbl->GetDescriptorHandleIncrementSize(dev, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     D3D12_CPU_DESCRIPTOR_HANDLE srv[2];
     D3D12_GPU_DESCRIPTOR_HANDLE srgpu[2];
-    srv[0].ptr = srvheap->lpVtbl->GetCPUDescriptorHandleForHeapStart(srvheap);
-    srgpu[0].ptr = srvheap->lpVtbl->GetGPUDescriptorHandleForHeapStart(srvheap);
+    srvheap->lpVtbl->GetCPUDescriptorHandleForHeapStart(srvheap, &srv[0]);
+    srvheap->lpVtbl->GetGPUDescriptorHandleForHeapStart(srvheap, &srgpu[0]);
     srv[1].ptr = srv[0].ptr + sinc;
     srgpu[1].ptr = srgpu[0].ptr + sinc;
 

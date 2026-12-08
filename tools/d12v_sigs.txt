@@ -84,14 +84,14 @@ ID3D12Resource	u32	Release	ID3D12Resource *This
 ID3D12Resource	u64	GetGPUVirtualAddress	ID3D12Resource *This
 ID3D12Resource	i32	Map	ID3D12Resource *This, u32 subresource, const void *pReadRange, void **ppData
 ID3D12Resource	void	Unmap	ID3D12Resource *This, u32 subresource, const void *pWrittenRange
-ID3D12Resource	void	GetDesc	ID3D12Resource *This, void *pDesc
+ID3D12Resource	wret:D3D12_RESOURCE_DESC	GetDesc	ID3D12Resource *This
 
 ID3D12DescriptorHeap	i32	QueryInterface	ID3D12DescriptorHeap *This, const void *riid, void **ppvObject
 ID3D12DescriptorHeap	u32	AddRef	ID3D12DescriptorHeap *This
 ID3D12DescriptorHeap	u32	Release	ID3D12DescriptorHeap *This
-ID3D12DescriptorHeap	u64	GetCPUDescriptorHandleForHeapStart	ID3D12DescriptorHeap *This
-ID3D12DescriptorHeap	u64	GetGPUDescriptorHandleForHeapStart	ID3D12DescriptorHeap *This
-ID3D12DescriptorHeap	void	GetDesc	ID3D12DescriptorHeap *This, void *pDesc
+ID3D12DescriptorHeap	wret:D3D12_CPU_DESCRIPTOR_HANDLE	GetCPUDescriptorHandleForHeapStart	ID3D12DescriptorHeap *This
+ID3D12DescriptorHeap	wret:D3D12_GPU_DESCRIPTOR_HANDLE	GetGPUDescriptorHandleForHeapStart	ID3D12DescriptorHeap *This
+ID3D12DescriptorHeap	wret:D3D12_DESCRIPTOR_HEAP_DESC	GetDesc	ID3D12DescriptorHeap *This
 
 ID3D12RootSignature	i32	QueryInterface	ID3D12RootSignature *This, const void *riid, void **ppvObject
 ID3D12RootSignature	u32	AddRef	ID3D12RootSignature *This
