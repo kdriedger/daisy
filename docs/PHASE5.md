@@ -496,3 +496,51 @@ Two smaller things came with h3 and are worth naming:
 `Map` also had to answer `HRESULT` rather than `void`, which is what the SDK says and what a program
 checks; the runtime had been returning nothing and every fixture had ignored it.
 
+
+## PHASE 5b, rung h4: Dear ImGui's DX11 example (open)
+
+g1 was the DX9 example and needed no shader compiler: its back end ships pre-transformed vertices
+through the fixed-function pipeline. `example_win32_directx11` is the same program on the other API,
+and it is the first specimen on this ladder whose shaders exist as **HLSL text**: `imgui_impl_dx11.cpp`
+holds two string literals and calls `D3DCompile` on them every time the device objects are created.
+Nothing here may compile a shader while a program runs, so that call is the rung.
+
+What is already proven, on this host, as of this commit:
+
+* The example builds unmodified: `bash tools/imgui_build.sh --dx11` produces a 1.3 MB PE from Dear
+  ImGui v1.93.1. MinGW ships no import library for `d3dcompiler_47.dll`, so the script makes one with
+  `llvm-dlltool` for the two symbols the example imports. `--dx9` with no argument still builds the
+  g1 program, and g1 is green again on the rebuilt binary.
+* `tools/gui_run.sh` converts it and links it: `w64: imgui-dx11.exe at 0x140000000, 123 imports
+  (9 missing), DllMain ok`.
+* It then dies at `imgui-dx11.exe+0xd22f1` with `0xc0000005`. The address is
+  `movq (%rcx), %rax` with `rcx` zero: a null `ID3DBlob`. `D3DCompile` is one of the nine missing
+  imports, and the missing stub answers **0**, which the program reads as `S_OK`; it then calls
+  `Release` through the null blob's vtable. A missing HRESULT call that answers S_OK is a landmine
+  for every program that checks `FAILED(hr)`, and this one found it.
+
+The nine missing imports, with `W64_MISSING=1`:
+
+```
+D3DCOMPILER_47.dll!D3DCompile    USER32.dll!OpenClipboard     USER32.dll!EmptyClipboard
+USER32.dll!CloseClipboard        USER32.dll!GetClipboardData  USER32.dll!SetClipboardData
+USER32.dll!IsWindowUnicode       USER32.dll!GetKeyboardLayout SHELL32.dll!ShellExecuteW
+```
+
+So h4 is two pieces of work, and only the first is architectural:
+
+1. **`D3DCompile`, answered by a bake, not by a compiler.** The plan is the one f3 and h3 already use,
+   one step earlier in the pipeline: the two HLSL strings are recorded by a learn run, each is
+   transcribed once into DXBC assembly beside it (`w64/shaders/d3d11/im_*.asm`, which
+   `tools/d11v_dxbc.py --asm` assembles), and a table keyed by FNV-1a64 of the source bytes plus entry
+   and target maps the program's own call to the blob. The runtime hashes the string it was handed,
+   and refuses - traced, `E_FAIL` - for source the bake never saw. `D3DCreateBlob` returns an
+   `ID3DBlob` the runtime owns: `GetBufferPointer`, `GetBufferSize`, `Release`.
+2. **The API surface ImGui's DX11 back end uses that h1-h3 never touched**: `IASetIndexBuffer`,
+   `DrawIndexed`, `CreateRasterizerState`/`RSSetState`, `CreateBlendState`/`OMSetBlendState` with a
+   blend factor and sample mask, and `UpdateSubresource` into a **texture** (the font atlas is
+   uploaded that way, and only buffers are backed today).
+
+Then the judged frame is g1's: the demo window in the first frame, gone after a click, its text
+neutral rather than one channel of an atlas, plus the drag witness g2 established. The example reads
+`DAISY_EVENTS` exactly as the DX9 one does, so the same scripted clicks land on the same widgets.
