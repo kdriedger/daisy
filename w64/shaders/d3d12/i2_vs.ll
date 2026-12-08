@@ -3,7 +3,7 @@
 ; This file is the shader a Direct3D 12 program hands the device, in the only form DXIL has -
 ; LLVM bitcode - so it is assembled with `llvm-as`, not with a compiler. The dxil triple is what
 ; makes the container DXIL rather than plain bitcode; the function below is the same arithmetic
-; the GLSL beside it (i2.vert) states, and the SPIR-V the bake holds for it was produced from
+; the GLSL beside it (i2_vs.vert) states, and the SPIR-V the bake holds for it was produced from
 ; that GLSL at build time. Nothing translates DXIL while a program runs; see tools/d12v_bake.py.
 target triple = "dxilv1.0-pc-shadermodel6.0-vertex"
 target datalayout = "e-m:e-p:32:32-i64:64-a:0:32-n32"

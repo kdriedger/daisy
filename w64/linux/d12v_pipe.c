@@ -275,6 +275,9 @@ void d12v_bind_table(d12_list *l, uint32_t param, uint64_t gpu) {
                                                  : (rs_sampler_for(r, g->reg + j, g->space)
                                                     ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
                                                     : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE);
+                /* the image has to be in the layout the descriptor names, and it was last in
+                 * whatever the program's copy or clear left it: TRANSFER_DST after an upload */
+                if (g->type == 0) d12v_image_to(l->cmd, sl->res, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
                 ii[nw] = (VkDescriptorImageInfo){0, sl->res->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
                 x->pImageInfo = &ii[nw];
             }

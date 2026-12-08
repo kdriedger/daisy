@@ -696,8 +696,11 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
             /* a depth clear is a transfer like a colour clear, so it needs no render pass either */
             d12v_image_to(l->cmd, r, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
             VkClearDepthStencilValue cv = {0, 0};
-            memcpy(&cv.depth, &a[3], 4);              /* a float in a register-sized slot */
-            cv.stencil = (uint32_t)a[4] & 0xff;
+            /* ClearDepthStencilView(pResource, ClearFlags, Depth, Stencil, NumRects, pRects): the
+             * float arrives in xmm0, so it is x[0] here, while the flags and the stencil are the
+             * integer registers after the view. */
+            memcpy(&cv.depth, &x[0], 4);
+            cv.stencil = (uint32_t)a[3] & 0xff;
             VkImageSubresourceRange rg = {aspect_of(r), 0, 1, 0, 1};
             vkCmdClearDepthStencilImage(l->cmd, r->img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &cv, 1, &rg);
             if (d9v_trace()) d12v_say("clear depth %ux%u to %g", r->w, r->h, cv.depth);
