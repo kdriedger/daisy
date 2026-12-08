@@ -164,9 +164,14 @@ def gen_inc(vt, iids, sigs, order):
         o.append('    {"%s", d12v_m_%s, d12v_vt_%s},' % (i, i, i))
     o.append("};")
     o.append("")
+    # The IID table must sit in the same order as the D12V_IF_* numbers: d12v.c reaches an IID by
+    # its interface constant, so a table sorted by name would answer IDXGIFactory4's index with
+    # somebody else's bytes and turn every create call into E_NOINTERFACE.
     o.append("static const struct { const char *name; uint8_t g[16]; } d12v_iids[] = {")
-    for name, g in sorted(iids.items()):
-        o.append('    {"%s", {%s}},' % (name, ", ".join("0x%02x" % b for b in g)))
+    for i in order:
+        if i not in iids:
+            sys.exit("gen_d12v_tables: %s is in d12v_sigs.txt but has no IID in %s" % (i, SRC))
+        o.append('    {"%s", {%s}},' % (i, ", ".join("0x%02x" % b for b in iids[i])))
     o.append("};")
     o.append("")
     return "\n".join(o)

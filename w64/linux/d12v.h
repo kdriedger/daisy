@@ -28,8 +28,11 @@ static inline uint64_t d12v_dblbits(double d) {
     return c.u;
 }
 
-/* a[] is the integer argument registers, x[] the eight xmm ones as bit patterns. Element 0 of a[]
- * is the receiver: d12v_call is reached through a thunk, not through a method with a name. */
+/* a[] is the integer argument registers, x[] the eight xmm ones as bit patterns. The thunks are
+ * ms_abi, so a[] is the Windows register file as the callee sees it: a[0] is the receiver (rcx),
+ * a[1] the first argument after it (rdx), a[2] the second (r8), and so on. A site that indexes
+ * one slot too high reads the IID as the out pointer and faults on a write, which is how rung i1
+ * found this: d12v_call is reached through a thunk, not through a method with a name. */
 uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x);
 
 /* D3D12CreateDevice and friends: the exports (d12v_thunks.c) forward here. */

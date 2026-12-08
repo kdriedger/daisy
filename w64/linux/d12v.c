@@ -199,10 +199,13 @@ static d12_res *res_buffer(d12_dev *d, VkDeviceSize n, VkBufferUsageFlags use, i
     return r;
 }
 
-static d12_res *res_image(d12_dev *d, uint32_t w, uint32_t h, uint32_t fmt, VkImageUsageFlags use) {
+/* vf overrides the Vulkan format the DXGI format would map to; a swap chain buffer needs it, because
+ * the pixels Present reads back are the window's AARRGGBB dwords (B8G8R8A8 in memory) whatever
+ * 32-bit DXGI format the program named. Zero means "the format the program asked for". */
+static d12_res *res_image(d12_dev *d, uint32_t w, uint32_t h, uint32_t fmt, VkFormat vf, VkImageUsageFlags use) {
     d12_res *r = obj_new(D12_RES, D12V_IF_ID3D12Resource, d12v_vt_ID3D12Resource, sizeof *r);
     if (!r) return 0;
-    r->dev = d; r->w = w; r->h = h; r->fmt = fmt; r->vfmt = vkfmt_of(fmt);
+    r->dev = d; r->w = w; r->h = h; r->fmt = fmt; r->vfmt = vf ? vf : vkfmt_of(fmt);
     r->img = d9v_image(w, h, r->vfmt, use, &r->imem);
     if (!r->img) { free(r); return 0; }
     VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
@@ -330,7 +333,8 @@ static d12_swap *swap_new(d12_dev *d, void *hwnd, const void *desc1) {
     if (!fmt) fmt = 28;
     s->w = (int)w; s->h = (int)h; s->fmt = fmt; s->n = n;
     for (uint32_t i = 0; i < n; i++) {
-        s->bb[i] = res_image(d, w, h, fmt, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+        VkFormat vf = (fmt == 28 || fmt == 29) ? VK_FORMAT_B8G8R8A8_UNORM : 0;
+        s->bb[i] = res_image(d, w, h, fmt, vf, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
         if (!s->bb[i]) { say("swap chain: buffer %u did not become an image", i); return s; }
         s->bb[i]->desc[0] = 3; wr64(s->bb[i]->desc, 16, w); memcpy(s->bb[i]->desc + 24, &h, 4);
         wr64(s->bb[i]->desc, 32, fmt);
@@ -374,8 +378,7 @@ int32_t d12v_create_factory(uint32_t flags, const void *iid, void **out) {
     *out = 0;
     d12_fac *f = factory_new();
     if (!f) return E_OUTOFMEMORY_;
-    if (iid && memcmp(d12v_iids[D12V_IF_IDXGIFactory4].g, iid, 16) &&
-        memcmp(d12v_iids[D12V_IF_IDXGIFactory2].g, iid, 16)) { free(f); return E_NOINTERFACE; }
+    if (iid && memcmp(d12v_iids[D12V_IF_IDXGIFactory4].g, iid, 16)) { free(f); return E_NOINTERFACE; }
     *out = f;
     return 0;
 }
@@ -393,7 +396,7 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
     (void)x;
     d9v_obj *o = (d9v_obj *)s;
     if (!o) return 0;
-    if (m == 0) return obj_qi(o, (const void *)(uintptr_t)a[2], (void **)(uintptr_t)a[3], iface);
+    if (m == 0) return obj_qi(o, (const void *)(uintptr_t)a[1], (void **)(uintptr_t)a[2], iface);
     if (m == 1) return obj_addref(o);
     if (m == 2) return obj_release(o);
     switch (iface) {
@@ -402,17 +405,17 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
         switch (m) {
         case D12V_M_ID3D12Device_GetNodeCount: return 1;
         case D12V_M_ID3D12Device_CreateCommandQueue: {
-            const void *desc = (const void *)(uintptr_t)a[2];
+            const void *desc = (const void *)(uintptr_t)a[1];
             d12_queue *q = obj_new(D12_QUEUE, D12V_IF_ID3D12CommandQueue, d12v_vt_ID3D12CommandQueue, sizeof *q);
             if (!q) return E_OUTOFMEMORY_;
             q->dev = d;
-            if (a[4]) *(void **)(uintptr_t)a[4] = q;
+            if (a[3]) *(void **)(uintptr_t)a[3] = q;
             if (d9v_trace()) say("command queue type %u flags %u", desc ? rd32(desc, 0) : 0,
                                  desc ? rd32(desc, 8) : 0);
             return 0;
         }
         case D12V_M_ID3D12Device_CreateDescriptorHeap: {
-            const void *desc = (const void *)(uintptr_t)a[2];
+            const void *desc = (const void *)(uintptr_t)a[1];
             uint32_t type = desc ? rd32(desc, 0) : 0, n = desc ? rd32(desc, 4) : 0;
             if (!n) n = 1;
             d12_heap *h = obj_new(D12_DHEAP, D12V_IF_ID3D12DescriptorHeap, d12v_vt_ID3D12DescriptorHeap, sizeof *h);
@@ -421,7 +424,7 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
             h->slots = calloc(n, h->inc);
             h->gpu = 0x700000000ull + 0x10000ull * n;
             if (d->nheap < 16) d->heaps[d->nheap++] = h;
-            if (a[4]) *(void **)(uintptr_t)a[4] = h;
+            if (a[3]) *(void **)(uintptr_t)a[3] = h;
             if (d9v_trace()) say("descriptor heap type %u count %u increment %u", type, n, h->inc);
             return 0;
         }
@@ -429,9 +432,9 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
             (void)d; return sizeof(d12_slot);
         }
         case D12V_M_ID3D12Device_CreateRenderTargetView: {
-            d12_slot *sl = slot_of(d, a[4]);
-            d12_res *r = (d12_res *)(uintptr_t)a[2];
-            if (!sl) { say("CreateRenderTargetView: handle %llx names no slot of any heap", (unsigned long long)a[4]); return 0x80070057u; }
+            d12_slot *sl = slot_of(d, a[3]);
+            d12_res *r = (d12_res *)(uintptr_t)a[1];
+            if (!sl) { say("CreateRenderTargetView: handle %llx names no slot of any heap", (unsigned long long)a[3]); return 0x80070057u; }
             if (!r) return 0x80070057u;
             sl->res = res_ref(r); sl->kind = 1; sl->fmt = r->fmt;
             if (d9v_trace()) say("rtv %p -> resource %p %ux%u format %u", (void *)sl, (void *)r, r->w, r->h, r->fmt);
@@ -441,13 +444,13 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
             d12_alloc *al = obj_new(D12_ALLOC, D12V_IF_ID3D12CommandAllocator, d12v_vt_ID3D12CommandAllocator, sizeof *al);
             if (!al) return E_OUTOFMEMORY_;
             al->dev = d;
-            if (a[4]) *(void **)(uintptr_t)a[4] = al;
+            if (a[3]) *(void **)(uintptr_t)a[3] = al;
             return 0;
         }
         case D12V_M_ID3D12Device_CreateCommandList: {
             d12_list *l = obj_new(D12_LIST, D12V_IF_ID3D12GraphicsCommandList, d12v_vt_ID3D12GraphicsCommandList, sizeof *l);
             if (!l) return E_OUTOFMEMORY_;
-            l->dev = d; l->type = (uint32_t)a[2];
+            l->dev = d; l->type = (uint32_t)a[2];       /* nodeMask is a[1], type a[2] */
             VkCommandBufferAllocateInfo ai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
             ai.commandPool = g_vk.pool; ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; ai.commandBufferCount = 1;
             if (vkAllocateCommandBuffers(g_vk.dev, &ai, &l->cmd) != VK_SUCCESS) { free(l); return E_OUTOFMEMORY_; }
@@ -457,7 +460,7 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
         case D12V_M_ID3D12Device_CreateFence: {
             d12_fence *f = obj_new(D12_FENCE, D12V_IF_ID3D12Fence, d12v_vt_ID3D12Fence, sizeof *f);
             if (!f) return E_OUTOFMEMORY_;
-            f->dev = d; f->value = a[2];
+            f->dev = d; f->value = a[1];
             if (a[4]) *(void **)(uintptr_t)a[4] = f;
             return 0;
         }
@@ -468,15 +471,15 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
         d12_queue *q = (d12_queue *)o;
         switch (m) {
         case D12V_M_ID3D12CommandQueue_ExecuteCommandLists:
-            queue_run(q, (uint32_t)a[2], (void *const *)(uintptr_t)a[3]);
+            queue_run(q, (uint32_t)a[1], (void *const *)(uintptr_t)a[2]);
             return 0;
         case D12V_M_ID3D12CommandQueue_Signal: {
-            d12_fence *f = (d12_fence *)(uintptr_t)a[2];
-            if (f) { f->value = f->value > a[3] ? f->value : a[3]; }
+            d12_fence *f = (d12_fence *)(uintptr_t)a[1];
+            if (f) { f->value = f->value > a[2] ? f->value : a[2]; }
             return 0;
         }
         case D12V_M_ID3D12CommandQueue_GetTimestampFrequency:
-            if (a[2]) *(uint64_t *)(uintptr_t)a[2] = 1000000000ull;
+            if (a[1]) *(uint64_t *)(uintptr_t)a[1] = 1000000000ull;
             return 0;
         default: miss(iface, m); return E_NOTIMPL;
         }
@@ -509,8 +512,8 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
             l->recording = 0;
             return 0;
         case D12V_M_ID3D12GraphicsCommandList_ResourceBarrier: {
-            uint32_t n = (uint32_t)a[2];
-            const uint8_t *p = (const uint8_t *)(uintptr_t)a[3];
+            uint32_t n = (uint32_t)a[1];
+            const uint8_t *p = (const uint8_t *)(uintptr_t)a[2];
             if (!l->recording) { say("ResourceBarrier outside a recording list"); return 0; }
             for (uint32_t i = 0; i < n; i++) {
                 const uint8_t *b = p + (size_t)i * 32;
@@ -520,8 +523,8 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
             return 0;
         }
         case D12V_M_ID3D12GraphicsCommandList_OMSetRenderTargets: {
-            uint32_t n = (uint32_t)a[2];
-            const uint64_t *hd = (const uint64_t *)(uintptr_t)a[3];
+            uint32_t n = (uint32_t)a[1];
+            const uint64_t *hd = (const uint64_t *)(uintptr_t)a[2];
             l->nrt = 0;
             for (uint32_t i = 0; i < n && i < 8; i++) {
                 d12_slot *sl = slot_of(l->dev, hd[i]);
@@ -529,22 +532,22 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
                 if (l->rt[i]) l->nrt = (int)i + 1;
             }
             l->ds = 0;
-            if (a[5]) {
-                d12_slot *sl = slot_of(l->dev, *(const uint64_t *)(uintptr_t)a[5]);
+            if (a[4]) {
+                d12_slot *sl = slot_of(l->dev, *(const uint64_t *)(uintptr_t)a[4]);
                 l->ds = sl ? sl->res : 0;
             }
             return 0;
         }
         case D12V_M_ID3D12GraphicsCommandList_ClearRenderTargetView: {
-            d12_slot *sl = slot_of(l->dev, a[2]);
+            d12_slot *sl = slot_of(l->dev, a[1]);
             d12_res *r = sl ? sl->res : 0;
-            if (!r) { say("ClearRenderTargetView: handle %llx names no slot of any heap", (unsigned long long)a[2]); return 0; }
+            if (!r) { say("ClearRenderTargetView: handle %llx names no slot of any heap", (unsigned long long)a[1]); return 0; }
             if (!l->recording) { say("ClearRenderTargetView outside a recording list"); return 0; }
             /* A clear writes the whole image, so it needs no render pass: it is a transfer, which
              * also means a program may clear a view it never bound as a target in this list. */
             image_to(l->cmd, r, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
             VkClearColorValue cv = {{0, 0, 0, 0}};
-            const float *col = (const float *)(uintptr_t)a[3];
+            const float *col = (const float *)(uintptr_t)a[2];
             for (int i = 0; i < 4; i++) cv.float32[i] = col ? col[i] : 0.0f;
             VkImageSubresourceRange rg = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
             vkCmdClearColorImage(l->cmd, r->img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &cv, 1, &rg);
@@ -567,12 +570,12 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
         d12_res *r = (d12_res *)o;
         switch (m) {
         case D12V_M_ID3D12Resource_GetGPUVirtualAddress: return r->va;
-        case D12V_M_ID3D12Resource_Map:
-            if (a[3]) *(void **)(uintptr_t)a[3] = r->host ? (char *)r->host + a[2] : 0;
+        case D12V_M_ID3D12Resource_Map:            /* Subresource a[1], pReadRange a[2], ppData a[3] */
+            if (a[3]) *(void **)(uintptr_t)a[3] = r->host;
             return r->host ? 0 : E_FAIL;
         case D12V_M_ID3D12Resource_Unmap: return 0;
         case D12V_M_ID3D12Resource_GetDesc:
-            if (a[2]) memcpy((void *)(uintptr_t)a[2], r->desc, 56);
+            if (a[1]) memcpy((void *)(uintptr_t)a[1], r->desc, 56);
             return 0;
         default: miss(iface, m); return E_NOTIMPL;
         }
@@ -581,10 +584,10 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
         d12_heap *h = (d12_heap *)o;
         switch (m) {
         case D12V_M_ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart:
-            if (a[2]) *(uint64_t *)(uintptr_t)a[2] = (uint64_t)(uintptr_t)h->slots;
+            if (a[1]) *(uint64_t *)(uintptr_t)a[1] = (uint64_t)(uintptr_t)h->slots;
             return 0;
         case D12V_M_ID3D12DescriptorHeap_GetGPUDescriptorHandleForHeapStart:
-            if (a[2]) *(uint64_t *)(uintptr_t)a[2] = h->gpu;
+            if (a[1]) *(uint64_t *)(uintptr_t)a[1] = h->gpu;
             return 0;
         default: miss(iface, m); return E_NOTIMPL;
         }
@@ -594,9 +597,9 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
         switch (m) {
         case D12V_M_IDXGISwapChain3_Present: return swap_present(s);
         case D12V_M_IDXGISwapChain3_GetBuffer: {
-            uint32_t i = (uint32_t)a[2];
+            uint32_t i = (uint32_t)a[1];
             if (i >= s->n || !s->bb[i]) return DXGI_ERROR_INVALID_CALL;
-            if (a[4]) { res_ref(s->bb[i]); *(void **)(uintptr_t)a[4] = s->bb[i]; }
+            if (a[3]) { res_ref(s->bb[i]); *(void **)(uintptr_t)a[3] = s->bb[i]; }
             else return DXGI_ERROR_INVALID_CALL;
             return 0;
         }
@@ -609,13 +612,13 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
         case D12V_M_IDXGIFactory4_CreateSwapChainForHwnd: {
             d12_dev *d = 0;
             for (int i = 0; i < 1; i++) {
-                d12_obj *q = (d12_obj *)(uintptr_t)a[2];
+                d12_obj *q = (d12_obj *)(uintptr_t)a[1];
                 if (q && q->hdr.kind == D12_QUEUE) d = ((d12_queue *)q)->dev;
             }
             if (!d) { say("CreateSwapChainForHwnd: the first argument is not a command queue"); return 0x80070057u; }
-            d12_swap *s = swap_new(d, (void *)(uintptr_t)a[3], (const void *)(uintptr_t)a[4]);
+            d12_swap *s = swap_new(d, (void *)(uintptr_t)a[2], (const void *)(uintptr_t)a[3]);
             if (!s) return E_OUTOFMEMORY_;
-            if (a[7]) *(void **)(uintptr_t)a[7] = s;
+            if (a[6]) *(void **)(uintptr_t)a[6] = s;
             return 0;
         }
         default: miss(iface, m); return E_NOTIMPL;
