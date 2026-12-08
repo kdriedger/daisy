@@ -8,7 +8,19 @@
  *
  * This file is ours; the upstream imgui sources next to it are not modified. */
 extern "C" {
-int  __cxa_guard_acquire(long long *g) { (void)g; return 1; }
+void *malloc(unsigned long long n);
+void  free(void *p);
+int   __cxa_guard_acquire(long long *g) { (void)g; return 1; }
 void __cxa_guard_release(long long *g) { (void)g; }
 void __cxa_guard_abort(long long *g)   { (void)g; }
 }
+
+/* The DX12 back end is the first Dear ImGui file that allocates with array new - it copies each
+ * frame's draw data into a typed buffer of its own - so the allocation operators are here too, on
+ * the C heap the program already imports. */
+void *operator new(__SIZE_TYPE__ n) { return malloc(n ? n : 1); }
+void *operator new[](__SIZE_TYPE__ n) { return malloc(n ? n : 1); }
+void  operator delete(void *p) { free(p); }
+void  operator delete[](void *p) { free(p); }
+void  operator delete(void *p, __SIZE_TYPE__) { free(p); }
+void  operator delete[](void *p, __SIZE_TYPE__) { free(p); }

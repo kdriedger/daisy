@@ -1,6 +1,6 @@
 #!/bin/bash
-# imgui_build.sh [--dx9|--dx11] [out.exe]: build Dear ImGui's own Win32 example as a Windows x64
-# PE, unmodified. Default is the DX9 example.
+# imgui_build.sh [--dx9|--dx11|--dx12] [out.exe]: build Dear ImGui's own Win32 example as a Windows
+# x64 PE, unmodified. Default is the DX9 example.
 #
 # The target is upstream Dear ImGui at a released tag, checked out OUTSIDE this repo (the source is
 # not vendored: it is a third party's tree, and the point of the rung is that the bytes the runtime
@@ -23,7 +23,7 @@ cd "$(dirname "$0")/.." || exit 1
 I=${DAISY_IMGUI_DIR:-$HOME/src/daisy-targets/imgui}
 api=dx9
 case ${1:-} in
-    --dx9|--dx11) api=${1#--}; shift ;;
+    --dx9|--dx11|--dx12) api=${1#--}; shift ;;
 esac
 out=${1:-build/win/imgui-$api.exe}
 [ -f "$I/imgui.cpp" ] || { echo "no Dear ImGui checkout at $I (set DAISY_IMGUI_DIR)"; exit 2; }
@@ -33,7 +33,13 @@ mkdir -p "$(dirname "$out")" build/win/lib
 common=("$I/imgui.cpp" "$I/imgui_draw.cpp" "$I/imgui_tables.cpp" "$I/imgui_widgets.cpp"
         "$I/imgui_demo.cpp" "$I/backends/imgui_impl_win32.cpp")
 
-if [ "$api" = dx11 ]; then
+if [ "$api" = dx12 ]; then
+    # The DX12 example compiles no shader at run time - its vertex and pixel programs are byte
+    # arrays inside imgui_impl_dx12.cpp - so d3dcompiler_47 is not linked at all. What it does need
+    # is d3d12 itself, and every one of those imports has to be answered by the daisy runtime.
+    backend="$I/backends/imgui_impl_dx12.cpp"; example="$I/examples/example_win32_directx12"
+    libs=(-ld3d12 -ldxgi -luser32 -lgdi32 -ldwmapi -limm32)
+elif [ "$api" = dx11 ]; then
     def=build/win/lib/d3dcompiler_47.def
     printf 'LIBRARY d3dcompiler_47.dll\nEXPORTS\n  D3DCompile\n  D3DCreateBlob\n' > "$def"
     [ -f build/win/lib/d3dcompiler_47.lib ] ||
