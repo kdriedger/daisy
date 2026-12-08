@@ -53,7 +53,7 @@ static void wr64(void *p, size_t off, uint64_t v) { memcpy((char *)p + off, &v, 
 #define VP_MAXZ 20
 
 /* ---- formats ---- */
-static VkFormat vkfmt(uint32_t f) {
+VkFormat d11v_vkfmt(uint32_t f) {
     switch (f) {
     case 28: case 29: return VK_FORMAT_R8G8B8A8_UNORM;   /* the program's byte order, byte for byte */
     case 87: return VK_FORMAT_B8G8R8A8_UNORM;
@@ -78,10 +78,22 @@ static VkImageAspectFlags aspect_of(VkFormat f) {
 }
 
 /* ---- object lifetimes ---- */
-static void *obj_new(size_t n, uint32_t kind, void *const *vt) {
+void *d11v_obj_new(size_t n, uint32_t kind, void *const *vt) {
     d9v_obj *o = calloc(1, n);
     o->vtbl = (void **)vt; o->ref = 1; o->kind = kind;
     return o;
+}
+
+/* The pipeline file makes its own objects too, and the generated vtable table belongs to this file
+ * alone, so it asks for a kind rather than naming a vtable. */
+void *d11v_obj_of(size_t n, uint32_t kind) {
+    switch (kind) {
+    case K_D11_BUF: return d11v_obj_new(n, kind, d11v_vt_ID3D11Buffer);
+    case K_D11_VS:  return d11v_obj_new(n, kind, d11v_vt_ID3D11VertexShader);
+    case K_D11_PS:  return d11v_obj_new(n, kind, d11v_vt_ID3D11PixelShader);
+    case K_D11_IL:  return d11v_obj_new(n, kind, d11v_vt_ID3D11InputLayout);
+    default: return 0;
+    }
 }
 
 static uint32_t obj_addref(d9v_obj *o) { return ++o->ref; }
@@ -95,6 +107,13 @@ static uint32_t obj_release(d9v_obj *o) {
         d11v_view *v = (d11v_view *)o;
         if (v->vkview) vkDestroyImageView(g_vk.dev, v->vkview, 0);
     }
+    if (o->kind == K_D11_VS || o->kind == K_D11_PS) {
+        d11v_shader *sh = (d11v_shader *)o;
+        if (sh->mod) vkDestroyShaderModule(g_vk.dev, sh->mod, 0);
+    }
+    if (o->kind == K_D11_BUF) free(((d11v_buf *)o)->data);
+    /* a pipeline outlives neither the device nor its shaders, so it goes with the device */
+    if (o->kind == K_D11_DEV && g_vk.ok) d11v_pipe_free((d11v_dev *)o);
     if (o->kind == K_D11_TEX) {
         d11v_tex *t = (d11v_tex *)o;
         if (t->own && t->img) d9v_free_image(&t->img, &t->view, &t->mem);
@@ -118,6 +137,10 @@ static const char *const *names_of(uint32_t kind) {
     static const char *const rtv[] = {"ID3D11RenderTargetView", "ID3D11View", "ID3D11DeviceChild", "IUnknown", 0};
     static const char *const dsv[] = {"ID3D11DepthStencilView", "ID3D11View", "ID3D11DeviceChild", "IUnknown", 0};
     static const char *const swap[] = {"IDXGISwapChain", "IDXGIDeviceSubObject", "IDXGIObject", "IUnknown", 0};
+    static const char *const buf[] = {"ID3D11Buffer", "ID3D11Resource", "ID3D11DeviceChild", "IUnknown", 0};
+    static const char *const vs[] = {"ID3D11VertexShader", "ID3D11DeviceChild", "IUnknown", 0};
+    static const char *const ps[] = {"ID3D11PixelShader", "ID3D11DeviceChild", "IUnknown", 0};
+    static const char *const il[] = {"ID3D11InputLayout", "ID3D11DeviceChild", "IUnknown", 0};
     switch (kind) {
     case K_D11_DEV: return dev;
     case K_D11_CTX: return ctx;
@@ -125,6 +148,10 @@ static const char *const *names_of(uint32_t kind) {
     case K_D11_RTV: return rtv;
     case K_D11_DSV: return dsv;
     case K_D11_SWAP: return swap;
+    case K_D11_BUF: return buf;
+    case K_D11_VS: return vs;
+    case K_D11_PS: return ps;
+    case K_D11_IL: return il;
     default: return 0;
     }
 }
@@ -177,9 +204,11 @@ static void frame_submit(d11v_dev *d) {
     vkQueueWaitIdle(g_vk.q);
     vkFreeCommandBuffers(g_vk.dev, g_vk.pool, 1, &d->cmd);
     d->cmd = 0; d->open = 0;
+    /* the frame's vertices have been read by the GPU by now, so next frame may reuse the memory */
+    d11v_frame_reset(d);
 }
 
-static void scope_open(d11v_dev *d) {
+void d11v_scope_open(d11v_dev *d) {
     if (d->scope || !d->ctx || !d->ctx->nrt) return;
     frame_open(d);
     if (!d->open) return;
@@ -211,7 +240,11 @@ static void scope_open(d11v_dev *d) {
         b->oldLayout = t->layout; b->newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         b->srcQueueFamilyIndex = b->dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         b->image = t->img; b->subresourceRange = (VkImageSubresourceRange){VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        b->srcAccessMask = 0; b->dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        /* anything the image already holds was written by whatever last had it: a transfer clear, a
+         * previous pass.  Naming MEMORY_WRITE rather than 0 is what makes those writes visible to the
+         * load that is about to read them; with 0 the driver is free to discard them and a cleared
+         * image arrives at the pass as the zeros it was allocated as. */
+        b->srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT; b->dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
         t->layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     }
     if (has_ds) {
@@ -229,6 +262,7 @@ static void scope_open(d11v_dev *d) {
     VkRenderingInfo ri = {VK_STRUCTURE_TYPE_RENDERING_INFO};
     ri.renderArea.extent.width = (uint32_t)d->ctx->rt[0]->tex->w;
     ri.renderArea.extent.height = (uint32_t)d->ctx->rt[0]->tex->h;
+    ri.layerCount = 1;                   /* a rendering pass with no layers is not a pass at all */
     ri.colorAttachmentCount = n; ri.pColorAttachments = ca;
     if (has_ds) { ri.pDepthAttachment = &da; ri.pStencilAttachment = &da; }
     vkCmdBeginRendering(d->cmd, &ri);
@@ -236,7 +270,7 @@ static void scope_open(d11v_dev *d) {
     d->scope_w = ri.renderArea.extent.width; d->scope_h = ri.renderArea.extent.height;
 }
 
-static void scope_close(d11v_dev *d) {
+void d11v_scope_close(d11v_dev *d) {
     if (!d->scope) return;
     vkCmdEndRendering(d->cmd);
     d->scope = 0;
@@ -245,9 +279,9 @@ static void scope_close(d11v_dev *d) {
 /* ---- textures and views ---- */
 static d11v_tex *tex_new(d11v_dev *d, uint32_t fmt, int w, int h, uint32_t bind, uint32_t usage,
                          uint32_t mips, uint32_t arr) {
-    VkFormat vf = vkfmt(fmt);
+    VkFormat vf = d11v_vkfmt(fmt);
     if (vf == VK_FORMAT_UNDEFINED) { say("format %u has no Vulkan image here", fmt); return 0; }
-    d11v_tex *t = obj_new(sizeof *t, K_D11_TEX, d11v_vt_ID3D11Texture2D);
+    d11v_tex *t = d11v_obj_new(sizeof *t, K_D11_TEX, d11v_vt_ID3D11Texture2D);
     t->dev = d; t->fmt = fmt; t->w = (uint32_t)w; t->h = (uint32_t)h; t->vfmt = vf;
     t->bind = bind; t->usage = usage; t->mips = mips; t->arr = arr;
     VkImageUsageFlags u = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
@@ -325,7 +359,7 @@ static int32_t view_new(void *s, uint32_t kind, void *res, const void *desc, voi
     d9v_obj *r = res;
     if (r->kind != K_D11_TEX) { say("a view of something that is not a texture 2D"); return E_INVALIDARG; }
     d11v_tex *t = (d11v_tex *)res;
-    d11v_view *v = obj_new(sizeof *v, kind, kind == K_D11_RTV ? d11v_vt_ID3D11RenderTargetView
+    d11v_view *v = d11v_obj_new(sizeof *v, kind, kind == K_D11_RTV ? d11v_vt_ID3D11RenderTargetView
                                                               : d11v_vt_ID3D11DepthStencilView);
     v->dev = (d11v_dev *)s; v->tex = t;
     if (desc) { v->fmt = rd32(desc, 0); v->dim = rd32(desc, 4); }
@@ -333,7 +367,7 @@ static int32_t view_new(void *s, uint32_t kind, void *res, const void *desc, voi
     /* a view in another format needs its own VkImageView; the texture's own one is the common case */
     uint32_t want = v->fmt ? v->fmt : t->fmt;
     if (want != t->fmt) {
-        VkFormat f = vkfmt(want);
+        VkFormat f = d11v_vkfmt(want);
         if (f == VK_FORMAT_UNDEFINED) { say("view format %u has no Vulkan image here", want); free(v); return E_INVALIDARG; }
         VkImageViewCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
         ci.image = t->img; ci.viewType = VK_IMAGE_VIEW_TYPE_2D; ci.format = f;
@@ -360,10 +394,10 @@ static d11v_swap *swap_new(d11v_dev *d, const void *sd) {
     /* the window's pixels are AARRGGBB dwords, which in memory is B8G8R8A8: the swap chain image is
      * declared that way whatever 32-bit format the program named, so Present hands the phase-4 layer
      * the dwords it already wants. Channel names still map, so an R8G8B8A8 program sees its red. */
-    VkFormat vf = vkfmt(fmt);
+    VkFormat vf = d11v_vkfmt(fmt);
     if (fmt == 28 || fmt == 29) vf = VK_FORMAT_B8G8R8A8_UNORM;
     if (vf == VK_FORMAT_UNDEFINED) { say("swap chain format %u has no Vulkan image here", fmt); return 0; }
-    d11v_swap *s = obj_new(sizeof *s, K_D11_SWAP, d11v_vt_IDXGISwapChain);
+    d11v_swap *s = d11v_obj_new(sizeof *s, K_D11_SWAP, d11v_vt_IDXGISwapChain);
     s->dev = d;
     s->w = w; s->h = h; s->fmt = fmt; s->vfmt = vf;
     s->win = hwnd ? lg_win(hwnd) : 0;
@@ -380,7 +414,7 @@ static d11v_swap *swap_new(d11v_dev *d, const void *sd) {
     d9v_barrier(cb, s->img, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
     d9v_submit(cb);
-    s->bb = obj_new(sizeof *s->bb, K_D11_TEX, d11v_vt_ID3D11Texture2D);
+    s->bb = d11v_obj_new(sizeof *s->bb, K_D11_TEX, d11v_vt_ID3D11Texture2D);
     s->bb->dev = d; s->bb->fmt = fmt; s->bb->w = (uint32_t)w; s->bb->h = (uint32_t)h; s->bb->vfmt = vf;
     s->bb->img = s->img; s->bb->view = s->view; s->bb->layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     s->bb->bind = 0x20; s->bb->own = 0;
@@ -394,7 +428,7 @@ int32_t d11v_create_device(const void *adapter, uint32_t drvtype, const void *so
     if (sdkver > 7) { say("D3D11CreateDevice: SDK version %u", sdkver); return E_INVALIDARG; }
     if (drvtype == 0 /* UNKNOWN */) { say("D3D11CreateDevice: driver type UNKNOWN needs an adapter"); return E_INVALIDARG; }
     if (!g_vk.ok && !d9v_open()) return 0x887A0004u;       /* DXGI_ERROR_UNSUPPORTED */
-    d11v_dev *d = obj_new(sizeof *d, K_D11_DEV, d11v_vt_ID3D11Device);
+    d11v_dev *d = d11v_obj_new(sizeof *d, K_D11_DEV, d11v_vt_ID3D11Device);
     d->fl = 0xb000;                                        /* 11_0: what this backend backs */
     for (uint32_t i = 0; levels && i < nlevels; i++) {
         if (levels[i] == 0xb000 || levels[i] == 0xb100 || levels[i] == 0xa100 || levels[i] == 0xa000) { d->fl = 0xa000; break; }
@@ -403,7 +437,7 @@ int32_t d11v_create_device(const void *adapter, uint32_t drvtype, const void *so
     /* the first level a program lists that this device can run is the one it gets, exactly as
      * Windows answers: 11_1 hardware is 11_0 here because nothing in this backend needs 11_1 */
     d->fl = 0xb000;
-    d11v_ctxobj *c = obj_new(sizeof *c, K_D11_CTX, d11v_vt_ID3D11DeviceContext);
+    d11v_ctxobj *c = d11v_obj_new(sizeof *c, K_D11_CTX, d11v_vt_ID3D11DeviceContext);
     c->dev = d; d->ctx = c;
     if (outdev) *outdev = d;
     if (outfl) *outfl = d->fl;
@@ -433,7 +467,7 @@ int32_t d11v_create_device_swap(const void *adapter, uint32_t drvtype, const voi
 /* ---- Present ---- */
 static int32_t swap_present(d11v_swap *s) {
     d11v_dev *d = s->dev;
-    scope_close(d);
+    d11v_scope_close(d);
     frame_open(d);
     if (!d->open) return 0x887A0001u;                      /* DXGI_ERROR_INVALID_CALL */
     d11v_tex *t = s->bb;
@@ -464,7 +498,7 @@ static void ctx_clear_rtv(d11v_ctxobj *c, d11v_view *v, const float *col) {
     d11v_dev *d = c->dev;
     /* A clear is a write to the whole image, so it does not need the render pass the draws need:
      * it is a transfer here, which also means a program may clear a view it never bound. */
-    scope_close(d);
+    d11v_scope_close(d);
     frame_open(d);
     if (!d->open) return;
     d11v_tex *t = v->tex;
@@ -484,8 +518,8 @@ static void ctx_clear_dsv(d11v_ctxobj *c, d11v_view *v, uint32_t flags, float de
     if (!c || !v) return;
     d11v_dev *d = c->dev;
     d11v_view *save = c->ds;
-    if (c->ds != v) { scope_close(d); c->ds = v; }
-    scope_open(d);
+    if (c->ds != v) { d11v_scope_close(d); c->ds = v; }
+    d11v_scope_open(d);
     if (!d->scope) { c->ds = save; return; }
     VkClearAttachment ca = {0};
     if (flags & 1) ca.aspectMask |= VK_IMAGE_ASPECT_DEPTH_BIT;
@@ -494,7 +528,7 @@ static void ctx_clear_dsv(d11v_ctxobj *c, d11v_view *v, uint32_t flags, float de
     ca.clearValue.depthStencil.stencil = stencil;
     VkClearRect r = {{{0, 0}, {d->scope_w, d->scope_h}}, 0, 1};
     vkCmdClearAttachments(d->cmd, 1, &ca, 1, &r);
-    if (c->ds != save) { scope_close(d); c->ds = save; }
+    if (c->ds != save) { d11v_scope_close(d); c->ds = save; }
 }
 
 /* ---- dispatch ---- */
@@ -524,6 +558,19 @@ uint64_t d11v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a) {
         }
         case D11V_M_ID3D11Device_GetFeatureLevel:
             return ((d11v_dev *)o)->fl;
+        case D11V_M_ID3D11Device_CreateVertexShader:
+            return (uint64_t)(uintptr_t)d11v_shader_new((d11v_dev *)o, 0, (const void *)(uintptr_t)a[1],
+                                                        (uint64_t)a[2], (void **)(uintptr_t)a[4]);
+        case D11V_M_ID3D11Device_CreatePixelShader:
+            return (uint64_t)(uintptr_t)d11v_shader_new((d11v_dev *)o, 1, (const void *)(uintptr_t)a[1],
+                                                        (uint64_t)a[2], (void **)(uintptr_t)a[4]);
+        case D11V_M_ID3D11Device_CreateInputLayout:
+            return (uint64_t)(uintptr_t)d11v_il_new((d11v_dev *)o, (const void *)(uintptr_t)a[1], (uint32_t)a[2],
+                                                    (const void *)(uintptr_t)a[3], (uint64_t)a[4],
+                                                    (void **)(uintptr_t)a[5]);
+        case D11V_M_ID3D11Device_CreateBuffer:
+            return (uint64_t)(uintptr_t)d11v_buf_new((d11v_dev *)o, (const void *)(uintptr_t)a[1],
+                                                     (const void *)(uintptr_t)a[2], (void **)(uintptr_t)a[3]);
         default: break;
         }
         break;
@@ -539,7 +586,7 @@ uint64_t d11v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a) {
         case D11V_M_ID3D11DeviceContext_OMSetRenderTargets: {
             uint32_t n = (uint32_t)a[1];
             void *const *rv = (void *const *)(uintptr_t)a[2];
-            scope_close(c->dev);
+            d11v_scope_close(c->dev);
             if (n > 8) { say("OMSetRenderTargets: %u views", n); n = 8; }
             for (uint32_t i = 0; i < n; i++) c->rt[i] = (d11v_view *)rv[i];
             for (uint32_t i = n; i < c->nrt && i < 8; i++) c->rt[i] = 0;
@@ -560,6 +607,70 @@ uint64_t d11v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a) {
             return 0;                       /* a frame is submitted at Present; nothing is deferred */
         case D11V_M_ID3D11DeviceContext_GetType:
             return 0;                       /* D3D11_DEVICE_CONTEXT_IMMEDIATE */
+        case D11V_M_ID3D11DeviceContext_VSSetShader:
+            /* a class linkage instance is not backed: h2's shaders declare none */
+            c->vs = (d11v_shader *)(uintptr_t)a[1];
+            return 0;
+        case D11V_M_ID3D11DeviceContext_PSSetShader:
+            c->ps = (d11v_shader *)(uintptr_t)a[1];
+            return 0;
+        case D11V_M_ID3D11DeviceContext_IASetInputLayout:
+            c->il = (d11v_il *)(uintptr_t)a[1];
+            return 0;
+        case D11V_M_ID3D11DeviceContext_IASetVertexBuffers: {
+            uint32_t start = (uint32_t)a[1], n = (uint32_t)a[2];
+            void *const *bufs = (void *const *)(uintptr_t)a[3];
+            const uint32_t *strides = (const uint32_t *)(uintptr_t)a[4];
+            const uint32_t *offsets = (const uint32_t *)(uintptr_t)a[5];
+            if (start + n > 16) { say("IASetVertexBuffers: %u from slot %u", n, start); return 0; }
+            for (uint32_t i = 0; i < n; i++) {
+                c->vb[start + i] = (d11v_buf *)bufs[i];
+                c->vb_stride[start + i] = strides ? strides[i] : 0;
+                c->vb_off[start + i] = offsets ? offsets[i] : 0;
+            }
+            if (start + n > c->nvb) c->nvb = start + n;
+            if (d9v_trace()) say("IASetVertexBuffers: %u from slot %u, stride %u", n, start,
+                                 strides ? strides[0] : 0);
+            return 0;
+        }
+        case D11V_M_ID3D11DeviceContext_IASetPrimitiveTopology:
+            c->topo = (uint32_t)a[1];
+            return 0;
+        case D11V_M_ID3D11DeviceContext_RSSetViewports: {
+            uint32_t n = (uint32_t)a[1];
+            const float *pv = (const float *)(uintptr_t)a[2];
+            if (n > 16) { say("RSSetViewports: %u", n); n = 16; }
+            for (uint32_t i = 0; i < n; i++) {
+                const float *v = pv + i * 6;          /* D3D11_VIEWPORT: x, y, w, h, minz, maxz */
+                c->vp[i].x = v[0]; c->vp[i].y = v[1];
+                c->vp[i].width = v[2]; c->vp[i].height = v[3];
+                c->vp[i].minDepth = v[4]; c->vp[i].maxDepth = v[5];
+            }
+            c->nvp = n;
+            if (d9v_trace() && n) say("RSSetViewports: %g %g %g %g, depth %g..%g", pv[0], pv[1], pv[2], pv[3],
+                                      pv[4], pv[5]);
+            return 0;
+        }
+        case D11V_M_ID3D11DeviceContext_Draw:
+            return d11v_draw(c, (uint32_t)a[1], (uint32_t)a[2]);
+        case D11V_M_ID3D11DeviceContext_Map: {
+            d11v_buf *b = (d11v_buf *)(uintptr_t)a[1];
+            void *p = (void *)(uintptr_t)a[5];
+            if (!b || b->hdr.kind != K_D11_BUF) return E_INVALIDARG;
+            if (a[2] != 0) { say("Map: subresource %u of a buffer", (uint32_t)a[2]); return E_INVALIDARG; }
+            if (!p) return E_POINTER_;
+            void *q = 0;
+            d11v_buf_map(b, &q);
+            memset(p, 0, 16);                         /* D3D11_MAPPED_SUBRESOURCE, 16 bytes */
+            wr64(p, 0, (uint64_t)(uintptr_t)q);
+            wr32(p, 8, b->bytes); wr32(p, 12, b->bytes);
+            return 0;
+        }
+        case D11V_M_ID3D11DeviceContext_Unmap: {
+            d11v_buf *b = (d11v_buf *)(uintptr_t)a[1];
+            if (b && b->hdr.kind == K_D11_BUF) d11v_buf_unmap(b);
+            return 0;
+        }
         default: break;
         }
         break;

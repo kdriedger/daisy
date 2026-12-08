@@ -13,7 +13,11 @@
 #define D11V_IF_ID3D11DepthStencilView 4
 #define D11V_IF_IDXGISwapChain 5
 #define D11V_IF_IDXGIObject 6
-#define D11V_IF_COUNT 7
+#define D11V_IF_ID3D11VertexShader 7
+#define D11V_IF_ID3D11PixelShader 8
+#define D11V_IF_ID3D11InputLayout 9
+#define D11V_IF_ID3D11Buffer 10
+#define D11V_IF_COUNT 11
 
 #define D11V_M_ID3D11Device_QueryInterface 0
 #define D11V_M_ID3D11Device_AddRef 1
@@ -227,6 +231,38 @@
 #define D11V_M_IDXGIObject_SetPrivateDataInterface 4
 #define D11V_M_IDXGIObject_GetPrivateData 5
 #define D11V_M_IDXGIObject_GetParent 6
+#define D11V_M_ID3D11VertexShader_QueryInterface 0
+#define D11V_M_ID3D11VertexShader_AddRef 1
+#define D11V_M_ID3D11VertexShader_Release 2
+#define D11V_M_ID3D11VertexShader_GetDevice 3
+#define D11V_M_ID3D11VertexShader_GetPrivateData 4
+#define D11V_M_ID3D11VertexShader_SetPrivateData 5
+#define D11V_M_ID3D11VertexShader_SetPrivateDataInterface 6
+#define D11V_M_ID3D11PixelShader_QueryInterface 0
+#define D11V_M_ID3D11PixelShader_AddRef 1
+#define D11V_M_ID3D11PixelShader_Release 2
+#define D11V_M_ID3D11PixelShader_GetDevice 3
+#define D11V_M_ID3D11PixelShader_GetPrivateData 4
+#define D11V_M_ID3D11PixelShader_SetPrivateData 5
+#define D11V_M_ID3D11PixelShader_SetPrivateDataInterface 6
+#define D11V_M_ID3D11InputLayout_QueryInterface 0
+#define D11V_M_ID3D11InputLayout_AddRef 1
+#define D11V_M_ID3D11InputLayout_Release 2
+#define D11V_M_ID3D11InputLayout_GetDevice 3
+#define D11V_M_ID3D11InputLayout_GetPrivateData 4
+#define D11V_M_ID3D11InputLayout_SetPrivateData 5
+#define D11V_M_ID3D11InputLayout_SetPrivateDataInterface 6
+#define D11V_M_ID3D11Buffer_QueryInterface 0
+#define D11V_M_ID3D11Buffer_AddRef 1
+#define D11V_M_ID3D11Buffer_Release 2
+#define D11V_M_ID3D11Buffer_GetDevice 3
+#define D11V_M_ID3D11Buffer_GetPrivateData 4
+#define D11V_M_ID3D11Buffer_SetPrivateData 5
+#define D11V_M_ID3D11Buffer_SetPrivateDataInterface 6
+#define D11V_M_ID3D11Buffer_GetType 7
+#define D11V_M_ID3D11Buffer_SetEvictionPriority 8
+#define D11V_M_ID3D11Buffer_GetEvictionPriority 9
+#define D11V_M_ID3D11Buffer_GetDesc 10
 
 static const char *const d11v_m_ID3D11Device[] = {"QueryInterface", "AddRef", "Release", "CreateBuffer", "CreateTexture1D", "CreateTexture2D", "CreateTexture3D", "CreateShaderResourceView", "CreateUnorderedAccessView", "CreateRenderTargetView", "CreateDepthStencilView", "CreateInputLayout", "CreateVertexShader", "CreateGeometryShader", "CreateGeometryShaderWithStreamOutput", "CreatePixelShader", "CreateHullShader", "CreateDomainShader", "CreateComputeShader", "CreateClassLinkage", "CreateBlendState", "CreateDepthStencilState", "CreateRasterizerState", "CreateSamplerState", "CreateQuery", "CreatePredicate", "CreateCounter", "CreateDeferredContext", "OpenSharedResource", "CheckFormatSupport", "CheckMultisampleQualityLevels", "CheckCounterInfo", "CheckCounter", "CheckFeatureSupport", "GetPrivateData", "SetPrivateData", "SetPrivateDataInterface", "GetFeatureLevel", "GetCreationFlags", "GetDeviceRemovedReason", "GetImmediateContext", "SetExceptionMode", "GetExceptionMode"};
 static uint64_t WINAPI64 d11v_th_ID3D11Device_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
@@ -1097,6 +1133,146 @@ static uint64_t WINAPI64 d11v_th_IDXGIObject_6(void *s, uint64_t a0, uint64_t a1
 }
 static void *const d11v_vt_IDXGIObject[] = {(void *)d11v_th_IDXGIObject_0, (void *)d11v_th_IDXGIObject_1, (void *)d11v_th_IDXGIObject_2, (void *)d11v_th_IDXGIObject_3, (void *)d11v_th_IDXGIObject_4, (void *)d11v_th_IDXGIObject_5, (void *)d11v_th_IDXGIObject_6};
 
+static const char *const d11v_m_ID3D11VertexShader[] = {"QueryInterface", "AddRef", "Release", "GetDevice", "GetPrivateData", "SetPrivateData", "SetPrivateDataInterface"};
+static uint64_t WINAPI64 d11v_th_ID3D11VertexShader_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11VertexShader, 0, a);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11VertexShader_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11VertexShader, 1, a);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11VertexShader_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11VertexShader, 2, a);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11VertexShader_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11VertexShader, 3, a);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11VertexShader_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11VertexShader, 4, a);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11VertexShader_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11VertexShader, 5, a);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11VertexShader_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11VertexShader, 6, a);
+}
+static void *const d11v_vt_ID3D11VertexShader[] = {(void *)d11v_th_ID3D11VertexShader_0, (void *)d11v_th_ID3D11VertexShader_1, (void *)d11v_th_ID3D11VertexShader_2, (void *)d11v_th_ID3D11VertexShader_3, (void *)d11v_th_ID3D11VertexShader_4, (void *)d11v_th_ID3D11VertexShader_5, (void *)d11v_th_ID3D11VertexShader_6};
+
+static const char *const d11v_m_ID3D11PixelShader[] = {"QueryInterface", "AddRef", "Release", "GetDevice", "GetPrivateData", "SetPrivateData", "SetPrivateDataInterface"};
+static uint64_t WINAPI64 d11v_th_ID3D11PixelShader_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11PixelShader, 0, a);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11PixelShader_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11PixelShader, 1, a);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11PixelShader_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11PixelShader, 2, a);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11PixelShader_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11PixelShader, 3, a);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11PixelShader_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11PixelShader, 4, a);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11PixelShader_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11PixelShader, 5, a);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11PixelShader_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11PixelShader, 6, a);
+}
+static void *const d11v_vt_ID3D11PixelShader[] = {(void *)d11v_th_ID3D11PixelShader_0, (void *)d11v_th_ID3D11PixelShader_1, (void *)d11v_th_ID3D11PixelShader_2, (void *)d11v_th_ID3D11PixelShader_3, (void *)d11v_th_ID3D11PixelShader_4, (void *)d11v_th_ID3D11PixelShader_5, (void *)d11v_th_ID3D11PixelShader_6};
+
+static const char *const d11v_m_ID3D11InputLayout[] = {"QueryInterface", "AddRef", "Release", "GetDevice", "GetPrivateData", "SetPrivateData", "SetPrivateDataInterface"};
+static uint64_t WINAPI64 d11v_th_ID3D11InputLayout_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11InputLayout, 0, a);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11InputLayout_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11InputLayout, 1, a);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11InputLayout_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11InputLayout, 2, a);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11InputLayout_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11InputLayout, 3, a);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11InputLayout_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11InputLayout, 4, a);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11InputLayout_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11InputLayout, 5, a);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11InputLayout_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11InputLayout, 6, a);
+}
+static void *const d11v_vt_ID3D11InputLayout[] = {(void *)d11v_th_ID3D11InputLayout_0, (void *)d11v_th_ID3D11InputLayout_1, (void *)d11v_th_ID3D11InputLayout_2, (void *)d11v_th_ID3D11InputLayout_3, (void *)d11v_th_ID3D11InputLayout_4, (void *)d11v_th_ID3D11InputLayout_5, (void *)d11v_th_ID3D11InputLayout_6};
+
+static const char *const d11v_m_ID3D11Buffer[] = {"QueryInterface", "AddRef", "Release", "GetDevice", "GetPrivateData", "SetPrivateData", "SetPrivateDataInterface", "GetType", "SetEvictionPriority", "GetEvictionPriority", "GetDesc"};
+static uint64_t WINAPI64 d11v_th_ID3D11Buffer_0(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11Buffer, 0, a);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11Buffer_1(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11Buffer, 1, a);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11Buffer_2(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11Buffer, 2, a);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11Buffer_3(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11Buffer, 3, a);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11Buffer_4(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11Buffer, 4, a);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11Buffer_5(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11Buffer, 5, a);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11Buffer_6(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11Buffer, 6, a);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11Buffer_7(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11Buffer, 7, a);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11Buffer_8(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11Buffer, 8, a);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11Buffer_9(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11Buffer, 9, a);
+}
+static uint64_t WINAPI64 d11v_th_ID3D11Buffer_10(void *s, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11) {
+    uint64_t a[] = {(uint64_t)(uintptr_t)s, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11};
+    return d11v_call(s, D11V_IF_ID3D11Buffer, 10, a);
+}
+static void *const d11v_vt_ID3D11Buffer[] = {(void *)d11v_th_ID3D11Buffer_0, (void *)d11v_th_ID3D11Buffer_1, (void *)d11v_th_ID3D11Buffer_2, (void *)d11v_th_ID3D11Buffer_3, (void *)d11v_th_ID3D11Buffer_4, (void *)d11v_th_ID3D11Buffer_5, (void *)d11v_th_ID3D11Buffer_6, (void *)d11v_th_ID3D11Buffer_7, (void *)d11v_th_ID3D11Buffer_8, (void *)d11v_th_ID3D11Buffer_9, (void *)d11v_th_ID3D11Buffer_10};
+
 static const struct { const char *iface; const char *const *m; void *const *vt; } d11v_ifaces[] = {
     {"ID3D11Device", d11v_m_ID3D11Device, d11v_vt_ID3D11Device},
     {"ID3D11DeviceContext", d11v_m_ID3D11DeviceContext, d11v_vt_ID3D11DeviceContext},
@@ -1105,6 +1281,10 @@ static const struct { const char *iface; const char *const *m; void *const *vt; 
     {"ID3D11DepthStencilView", d11v_m_ID3D11DepthStencilView, d11v_vt_ID3D11DepthStencilView},
     {"IDXGISwapChain", d11v_m_IDXGISwapChain, d11v_vt_IDXGISwapChain},
     {"IDXGIObject", d11v_m_IDXGIObject, d11v_vt_IDXGIObject},
+    {"ID3D11VertexShader", d11v_m_ID3D11VertexShader, d11v_vt_ID3D11VertexShader},
+    {"ID3D11PixelShader", d11v_m_ID3D11PixelShader, d11v_vt_ID3D11PixelShader},
+    {"ID3D11InputLayout", d11v_m_ID3D11InputLayout, d11v_vt_ID3D11InputLayout},
+    {"ID3D11Buffer", d11v_m_ID3D11Buffer, d11v_vt_ID3D11Buffer},
 };
 
 static const struct { const char *name; uint8_t g[16]; } d11v_iids[] = {

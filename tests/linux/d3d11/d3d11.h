@@ -21,12 +21,20 @@ typedef struct IDXGISwapChain IDXGISwapChain;
 typedef struct IDXGISwapChainVtbl IDXGISwapChainVtbl;
 typedef struct IDXGIObject IDXGIObject;
 typedef struct IDXGIObjectVtbl IDXGIObjectVtbl;
+typedef struct ID3D11VertexShader ID3D11VertexShader;
+typedef struct ID3D11VertexShaderVtbl ID3D11VertexShaderVtbl;
+typedef struct ID3D11PixelShader ID3D11PixelShader;
+typedef struct ID3D11PixelShaderVtbl ID3D11PixelShaderVtbl;
+typedef struct ID3D11InputLayout ID3D11InputLayout;
+typedef struct ID3D11InputLayoutVtbl ID3D11InputLayoutVtbl;
+typedef struct ID3D11Buffer ID3D11Buffer;
+typedef struct ID3D11BufferVtbl ID3D11BufferVtbl;
 
 struct ID3D11DeviceVtbl {
     HRESULT (STDMETHODCALLTYPE *QueryInterface)(ID3D11Device * This, const void * riid, void ** ppvObject);   /* 0 */
     ULONG (STDMETHODCALLTYPE *AddRef)(ID3D11Device * This);   /* 1 */
     ULONG (STDMETHODCALLTYPE *Release)(ID3D11Device * This);   /* 2 */
-    void *CreateBuffer;   /* 3, unused by a fixture */
+    HRESULT (STDMETHODCALLTYPE *CreateBuffer)(ID3D11Device * This, const D3D11_BUFFER_DESC * pDesc, const D3D11_SUBRESOURCE_DATA * pInitialData, ID3D11Buffer ** ppBuffer);   /* 3 */
     void *CreateTexture1D;   /* 4, unused by a fixture */
     HRESULT (STDMETHODCALLTYPE *CreateTexture2D)(ID3D11Device * This, const D3D11_TEXTURE2D_DESC * pDesc, const D3D11_SUBRESOURCE_DATA * pInitialData, ID3D11Texture2D ** ppTexture2D);   /* 5 */
     void *CreateTexture3D;   /* 6, unused by a fixture */
@@ -34,11 +42,11 @@ struct ID3D11DeviceVtbl {
     void *CreateUnorderedAccessView;   /* 8, unused by a fixture */
     HRESULT (STDMETHODCALLTYPE *CreateRenderTargetView)(ID3D11Device * This, ID3D11Resource * pResource, const D3D11_RENDER_TARGET_VIEW_DESC * pDesc, ID3D11RenderTargetView ** ppRTView);   /* 9 */
     HRESULT (STDMETHODCALLTYPE *CreateDepthStencilView)(ID3D11Device * This, ID3D11Resource * pResource, const D3D11_DEPTH_STENCIL_VIEW_DESC * pDesc, ID3D11DepthStencilView ** ppDepthStencilView);   /* 10 */
-    void *CreateInputLayout;   /* 11, unused by a fixture */
-    void *CreateVertexShader;   /* 12, unused by a fixture */
+    HRESULT (STDMETHODCALLTYPE *CreateInputLayout)(ID3D11Device * This, const D3D11_INPUT_ELEMENT_DESC * pInputElementDescs, UINT NumElements, const void * pShaderBytecodeWithInputSignature, u64 BytecodeLength, ID3D11InputLayout ** ppInputLayout);   /* 11 */
+    HRESULT (STDMETHODCALLTYPE *CreateVertexShader)(ID3D11Device * This, const void * pShaderBytecode, u64 BytecodeLength, void * pClassLinkage, ID3D11VertexShader ** ppVertexShader);   /* 12 */
     void *CreateGeometryShader;   /* 13, unused by a fixture */
     void *CreateGeometryShaderWithStreamOutput;   /* 14, unused by a fixture */
-    void *CreatePixelShader;   /* 15, unused by a fixture */
+    HRESULT (STDMETHODCALLTYPE *CreatePixelShader)(ID3D11Device * This, const void * pShaderBytecode, u64 BytecodeLength, void * pClassLinkage, ID3D11PixelShader ** ppPixelShader);   /* 15 */
     void *CreateHullShader;   /* 16, unused by a fixture */
     void *CreateDomainShader;   /* 17, unused by a fixture */
     void *CreateComputeShader;   /* 18, unused by a fixture */
@@ -79,22 +87,22 @@ struct ID3D11DeviceContextVtbl {
     void *SetPrivateDataInterface;   /* 6, unused by a fixture */
     void *VSSetConstantBuffers;   /* 7, unused by a fixture */
     void *PSSetShaderResources;   /* 8, unused by a fixture */
-    void *PSSetShader;   /* 9, unused by a fixture */
+    void (STDMETHODCALLTYPE *PSSetShader)(ID3D11DeviceContext * This, ID3D11PixelShader * pPixelShader, void *const * ppClassInstances, UINT NumClassInstances);   /* 9 */
     void *PSSetSamplers;   /* 10, unused by a fixture */
-    void *VSSetShader;   /* 11, unused by a fixture */
+    void (STDMETHODCALLTYPE *VSSetShader)(ID3D11DeviceContext * This, ID3D11VertexShader * pVertexShader, void *const * ppClassInstances, UINT NumClassInstances);   /* 11 */
     void *DrawIndexed;   /* 12, unused by a fixture */
-    void *Draw;   /* 13, unused by a fixture */
-    void *Map;   /* 14, unused by a fixture */
-    void *Unmap;   /* 15, unused by a fixture */
+    void (STDMETHODCALLTYPE *Draw)(ID3D11DeviceContext * This, UINT VertexCount, UINT StartVertexLocation);   /* 13 */
+    void (STDMETHODCALLTYPE *Map)(ID3D11DeviceContext * This, ID3D11Resource * pResource, UINT Subresource, UINT MapType, UINT MapFlags, D3D11_MAPPED_SUBRESOURCE * pMappedResource);   /* 14 */
+    void (STDMETHODCALLTYPE *Unmap)(ID3D11DeviceContext * This, ID3D11Resource * pResource, UINT Subresource);   /* 15 */
     void *PSSetConstantBuffers;   /* 16, unused by a fixture */
-    void *IASetInputLayout;   /* 17, unused by a fixture */
-    void *IASetVertexBuffers;   /* 18, unused by a fixture */
+    void (STDMETHODCALLTYPE *IASetInputLayout)(ID3D11DeviceContext * This, ID3D11InputLayout * pInputLayout);   /* 17 */
+    void (STDMETHODCALLTYPE *IASetVertexBuffers)(ID3D11DeviceContext * This, UINT StartSlot, UINT NumBuffers, ID3D11Buffer *const * ppVertexBuffers, const UINT * pStrides, const UINT * pOffsets);   /* 18 */
     void *IASetIndexBuffer;   /* 19, unused by a fixture */
     void *DrawIndexedInstanced;   /* 20, unused by a fixture */
     void *DrawInstanced;   /* 21, unused by a fixture */
     void *GSSetConstantBuffers;   /* 22, unused by a fixture */
     void *GSSetShader;   /* 23, unused by a fixture */
-    void *IASetPrimitiveTopology;   /* 24, unused by a fixture */
+    void (STDMETHODCALLTYPE *IASetPrimitiveTopology)(ID3D11DeviceContext * This, UINT Topology);   /* 24 */
     void *VSSetShaderResources;   /* 25, unused by a fixture */
     void *VSSetSamplers;   /* 26, unused by a fixture */
     void *Begin;   /* 27, unused by a fixture */
@@ -114,7 +122,7 @@ struct ID3D11DeviceContextVtbl {
     void *Dispatch;   /* 41, unused by a fixture */
     void *DispatchIndirect;   /* 42, unused by a fixture */
     void *RSSetState;   /* 43, unused by a fixture */
-    void *RSSetViewports;   /* 44, unused by a fixture */
+    void (STDMETHODCALLTYPE *RSSetViewports)(ID3D11DeviceContext * This, UINT NumViewports, const D3D11_VIEWPORT * pViewports);   /* 44 */
     void *RSSetScissorRects;   /* 45, unused by a fixture */
     void *CopySubresourceRegion;   /* 46, unused by a fixture */
     void *CopyResource;   /* 47, unused by a fixture */
@@ -262,6 +270,54 @@ struct IDXGIObjectVtbl {
 };
 struct IDXGIObject { const IDXGIObjectVtbl *lpVtbl; };
 
+struct ID3D11VertexShaderVtbl {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(ID3D11VertexShader * This, const void * riid, void ** ppvObject);   /* 0 */
+    ULONG (STDMETHODCALLTYPE *AddRef)(ID3D11VertexShader * This);   /* 1 */
+    ULONG (STDMETHODCALLTYPE *Release)(ID3D11VertexShader * This);   /* 2 */
+    void *GetDevice;   /* 3, unused by a fixture */
+    void *GetPrivateData;   /* 4, unused by a fixture */
+    void *SetPrivateData;   /* 5, unused by a fixture */
+    void *SetPrivateDataInterface;   /* 6, unused by a fixture */
+};
+struct ID3D11VertexShader { const ID3D11VertexShaderVtbl *lpVtbl; };
+
+struct ID3D11PixelShaderVtbl {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(ID3D11PixelShader * This, const void * riid, void ** ppvObject);   /* 0 */
+    ULONG (STDMETHODCALLTYPE *AddRef)(ID3D11PixelShader * This);   /* 1 */
+    ULONG (STDMETHODCALLTYPE *Release)(ID3D11PixelShader * This);   /* 2 */
+    void *GetDevice;   /* 3, unused by a fixture */
+    void *GetPrivateData;   /* 4, unused by a fixture */
+    void *SetPrivateData;   /* 5, unused by a fixture */
+    void *SetPrivateDataInterface;   /* 6, unused by a fixture */
+};
+struct ID3D11PixelShader { const ID3D11PixelShaderVtbl *lpVtbl; };
+
+struct ID3D11InputLayoutVtbl {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(ID3D11InputLayout * This, const void * riid, void ** ppvObject);   /* 0 */
+    ULONG (STDMETHODCALLTYPE *AddRef)(ID3D11InputLayout * This);   /* 1 */
+    ULONG (STDMETHODCALLTYPE *Release)(ID3D11InputLayout * This);   /* 2 */
+    void *GetDevice;   /* 3, unused by a fixture */
+    void *GetPrivateData;   /* 4, unused by a fixture */
+    void *SetPrivateData;   /* 5, unused by a fixture */
+    void *SetPrivateDataInterface;   /* 6, unused by a fixture */
+};
+struct ID3D11InputLayout { const ID3D11InputLayoutVtbl *lpVtbl; };
+
+struct ID3D11BufferVtbl {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(ID3D11Buffer * This, const void * riid, void ** ppvObject);   /* 0 */
+    ULONG (STDMETHODCALLTYPE *AddRef)(ID3D11Buffer * This);   /* 1 */
+    ULONG (STDMETHODCALLTYPE *Release)(ID3D11Buffer * This);   /* 2 */
+    void *GetDevice;   /* 3, unused by a fixture */
+    void *GetPrivateData;   /* 4, unused by a fixture */
+    void *SetPrivateData;   /* 5, unused by a fixture */
+    void *SetPrivateDataInterface;   /* 6, unused by a fixture */
+    void *GetType;   /* 7, unused by a fixture */
+    void *SetEvictionPriority;   /* 8, unused by a fixture */
+    void *GetEvictionPriority;   /* 9, unused by a fixture */
+    void (STDMETHODCALLTYPE *GetDesc)(ID3D11Buffer * This, D3D11_BUFFER_DESC * pDesc);   /* 10 */
+};
+struct ID3D11Buffer { const ID3D11BufferVtbl *lpVtbl; };
+
 /* The sixteen bytes a program passes to QueryInterface, as the Windows headers define
  * them. The runtime carries the same table (w64/linux/d11v_vtbl.inc), so a program's own
  * copy and the answer it gets agree by construction. */
@@ -272,3 +328,7 @@ static const GUID IID_ID3D11RenderTargetView = {0xdfdba067, 0x0b8d, 0x4865, {0x8
 static const GUID IID_ID3D11DepthStencilView = {0x9fdac92a, 0x1876, 0x48c3, {0xaf, 0xad, 0x25, 0xb9, 0x4f, 0x84, 0xa9, 0xb6}};
 static const GUID IID_IDXGISwapChain = {0x310d36a0, 0xd2e7, 0x4c0a, {0xaa, 0x04, 0x6a, 0x9d, 0x23, 0xb8, 0x88, 0x6a}};
 static const GUID IID_IDXGIObject = {0xaec22fb8, 0x76f3, 0x4639, {0x9b, 0xe0, 0x28, 0xeb, 0x43, 0xa6, 0x7a, 0x2e}};
+static const GUID IID_ID3D11VertexShader = {0x3b301d64, 0xd678, 0x4289, {0x88, 0x97, 0x22, 0xf8, 0x92, 0x8b, 0x72, 0xf3}};
+static const GUID IID_ID3D11PixelShader = {0xea82e40d, 0x51dc, 0x4f33, {0x93, 0xd4, 0xdb, 0x7c, 0x91, 0x25, 0xae, 0x8c}};
+static const GUID IID_ID3D11InputLayout = {0xe4819ddc, 0x4cf0, 0x4025, {0xbd, 0x26, 0x5d, 0xe8, 0x2a, 0x3e, 0x07, 0xb7}};
+static const GUID IID_ID3D11Buffer = {0x48570b85, 0xd1ee, 0x4fcd, {0xa2, 0x50, 0xeb, 0x35, 0x07, 0x22, 0xb0, 0x37}};

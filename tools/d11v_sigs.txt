@@ -18,6 +18,10 @@ ID3D11Device	HRESULT	CreateDepthStencilView	ID3D11Device *This, ID3D11Resource *
 ID3D11Device	UINT	GetFeatureLevel	ID3D11Device *This
 ID3D11Device	HRESULT	GetImmediateContext	ID3D11Device *This, ID3D11DeviceContext **ppImmediateContext
 ID3D11Device	HRESULT	CheckFormatSupport	ID3D11Device *This, DXGI_FORMAT Format, UINT *pFormatSupport
+ID3D11Device	HRESULT	CreateBuffer	ID3D11Device *This, const D3D11_BUFFER_DESC *pDesc, const D3D11_SUBRESOURCE_DATA *pInitialData, ID3D11Buffer **ppBuffer
+ID3D11Device	HRESULT	CreateInputLayout	ID3D11Device *This, const D3D11_INPUT_ELEMENT_DESC *pInputElementDescs, UINT NumElements, const void *pShaderBytecodeWithInputSignature, u64 BytecodeLength, ID3D11InputLayout **ppInputLayout
+ID3D11Device	HRESULT	CreateVertexShader	ID3D11Device *This, const void *pShaderBytecode, u64 BytecodeLength, void *pClassLinkage, ID3D11VertexShader **ppVertexShader
+ID3D11Device	HRESULT	CreatePixelShader	ID3D11Device *This, const void *pShaderBytecode, u64 BytecodeLength, void *pClassLinkage, ID3D11PixelShader **ppPixelShader
 ID3D11DeviceContext	HRESULT	QueryInterface	ID3D11DeviceContext *This, const void *riid, void **ppvObject
 ID3D11DeviceContext	ULONG	AddRef	ID3D11DeviceContext *This
 ID3D11DeviceContext	ULONG	Release	ID3D11DeviceContext *This
@@ -27,6 +31,15 @@ ID3D11DeviceContext	void	OMSetRenderTargets	ID3D11DeviceContext *This, UINT NumV
 ID3D11DeviceContext	void	OMGetRenderTargets	ID3D11DeviceContext *This, UINT NumViews, ID3D11RenderTargetView **ppRenderTargetViews, ID3D11DepthStencilView **ppDepthStencilView
 ID3D11DeviceContext	void	Flush	ID3D11DeviceContext *This
 ID3D11DeviceContext	UINT	GetType	ID3D11DeviceContext *This
+ID3D11DeviceContext	void	VSSetShader	ID3D11DeviceContext *This, ID3D11VertexShader *pVertexShader, void *const *ppClassInstances, UINT NumClassInstances
+ID3D11DeviceContext	void	PSSetShader	ID3D11DeviceContext *This, ID3D11PixelShader *pPixelShader, void *const *ppClassInstances, UINT NumClassInstances
+ID3D11DeviceContext	void	IASetInputLayout	ID3D11DeviceContext *This, ID3D11InputLayout *pInputLayout
+ID3D11DeviceContext	void	IASetVertexBuffers	ID3D11DeviceContext *This, UINT StartSlot, UINT NumBuffers, ID3D11Buffer *const *ppVertexBuffers, const UINT *pStrides, const UINT *pOffsets
+ID3D11DeviceContext	void	IASetPrimitiveTopology	ID3D11DeviceContext *This, UINT Topology
+ID3D11DeviceContext	void	RSSetViewports	ID3D11DeviceContext *This, UINT NumViewports, const D3D11_VIEWPORT *pViewports
+ID3D11DeviceContext	void	Draw	ID3D11DeviceContext *This, UINT VertexCount, UINT StartVertexLocation
+ID3D11DeviceContext	void	Map	ID3D11DeviceContext *This, ID3D11Resource *pResource, UINT Subresource, UINT MapType, UINT MapFlags, D3D11_MAPPED_SUBRESOURCE *pMappedResource
+ID3D11DeviceContext	void	Unmap	ID3D11DeviceContext *This, ID3D11Resource *pResource, UINT Subresource
 ID3D11Texture2D	HRESULT	QueryInterface	ID3D11Texture2D *This, const void *riid, void **ppvObject
 ID3D11Texture2D	ULONG	AddRef	ID3D11Texture2D *This
 ID3D11Texture2D	ULONG	Release	ID3D11Texture2D *This
@@ -53,3 +66,16 @@ IDXGIObject	HRESULT	QueryInterface	IDXGIObject *This, const void *riid, void **p
 IDXGIObject	ULONG	AddRef	IDXGIObject *This
 IDXGIObject	ULONG	Release	IDXGIObject *This
 IDXGIObject	HRESULT	GetParent	IDXGIObject *This, const void *riid, void **ppParent
+ID3D11VertexShader	HRESULT	QueryInterface	ID3D11VertexShader *This, const void *riid, void **ppvObject
+ID3D11VertexShader	ULONG	AddRef	ID3D11VertexShader *This
+ID3D11VertexShader	ULONG	Release	ID3D11VertexShader *This
+ID3D11PixelShader	HRESULT	QueryInterface	ID3D11PixelShader *This, const void *riid, void **ppvObject
+ID3D11PixelShader	ULONG	AddRef	ID3D11PixelShader *This
+ID3D11PixelShader	ULONG	Release	ID3D11PixelShader *This
+ID3D11InputLayout	HRESULT	QueryInterface	ID3D11InputLayout *This, const void *riid, void **ppvObject
+ID3D11InputLayout	ULONG	AddRef	ID3D11InputLayout *This
+ID3D11InputLayout	ULONG	Release	ID3D11InputLayout *This
+ID3D11Buffer	HRESULT	QueryInterface	ID3D11Buffer *This, const void *riid, void **ppvObject
+ID3D11Buffer	ULONG	AddRef	ID3D11Buffer *This
+ID3D11Buffer	ULONG	Release	ID3D11Buffer *This
+ID3D11Buffer	void	GetDesc	ID3D11Buffer *This, D3D11_BUFFER_DESC *pDesc

@@ -352,3 +352,71 @@ env -u DISPLAY -u WAYLAND_DISPLAY SDL_VIDEODRIVER=offscreen \
   DAISY_SHOT=/tmp/f1.png tools/gui_run.sh --windowed build/win/f1.exe
 python3 -I tests/linux/gui/pngcheck.py /tmp/f1.png 240x160 solid:0,0,240,160,2060c0
 ```
+
+
+## PHASE 5b, rung h2: DXBC in, a triangle out
+
+h1 proved the object model answers - a device, a context, a swap chain, a clear. h2 proves the part
+that makes the API worth having: two shaders a program compiled itself, an input layout that maps
+the program's struct onto the shader's registers, a vertex buffer, a viewport, and `Draw(3)`.
+
+The shaders are the hard constraint. Nothing here compiles a shader while a program runs, so the
+bytes the program hands `CreateVertexShader` have to have been seen before it was. `tools/d11v_dxbc.py`
+reads real DXBC containers (the `SHDR` program, its `ISGN`/`OSGN` signatures), translates the subset
+h2 needs - `dcl_input`, `dcl_output`, `dcl_constant_buffer`, `dcl_temps`, `mov`, `mul`, `add`, `dp4`,
+`ret` - into GLSL 450, and runs that through `glslangValidator` at build time. The result is
+`w64/linux/d11v_spv.inc`: SPIR-V keyed by FNV-1a64 of the blob's own bytes. The parser is not written
+from memory - its opcode and operand-layout constants come from Microsoft's
+`d3d11TokenizedProgramFormat.hpp`, and it has a corpus gate that walks the shader blobs out of a
+Windows `d2d1.dll` - the run this rung was judged on reads `326 containers, 323 shader programs
+(sm 4.0: 276, sm 5.0: 47), 13733 instructions, 0 errors` - so a change to the reader is measured
+against what Microsoft's own compiler emitted rather than against a fixture that agrees with it.
+
+At run time a shader object is a hash lookup. A blob the bake never saw still produces an object -
+that is what the program tracks and releases - but it carries no `VkShaderModule`, and every draw
+that would use it is traced and dropped. The API's contract here is the one phase 5's D3D9 side
+keeps: refuse to guess, and say so on stderr.
+
+Three things the D3D11 API hides and this layer cannot:
+
+* **Vertices are staged at draw time.** D3D11 lets a program rewrite a vertex buffer and draw again
+  in the same frame. The frame's command buffer is not executed until `Present`, so reading the
+  program's buffer in place would give every earlier draw the last upload. Each draw copies its slice
+  into one host-visible staging buffer; the arena rewinds only after the submission has been waited on.
+* **The pipeline is assembled from state that arrives in pieces.** Vulkan wants it all at once, so
+  the first draw that has enough of it builds a pipeline and the result is cached under the state
+  that can actually change it: the two shader blobs, the input layout, the topology and the target
+  formats.
+* **D3D's clip space is y-up and Vulkan's is y-down.** The flip lives in the baked vertex shader (one
+  negated `gl_Position.y`), which is why the fixture's apex-up triangle is a test of the bake and not
+  just of the rasteriser.
+
+The frame is the judge, and it is judged where the interpolation is. The three vertices are pure red,
+green and blue at the corners of a 240x160 frame, so an interior pixel is a statement about the
+vertex shader, the layout, the viewport and the rasteriser at once: at 120,20 the frame is `f60504`,
+at the centroid 120,101 it is `555655`. The triangle's apex is at y 17 and its base spans x 12..227, so
+the clear colour `101820` still fills the three bands outside it - that is what catches a viewport
+that ignored the frame or a triangle that was drawn upside down.
+
+### The defect h2 found: a rendering pass with no layers
+
+The first honest h2 frame was pure black - every pixel zero, including the bands the triangle could
+not reach, which is not what a wrong triangle looks like. The clear had run: `DAISY_D3D_TRACE=1`
+printed `clear rtv ... to 0.0627451 0.0941176 0.12549`. What had not run, in any previous rung, was
+`vkCmdBeginRendering`.
+
+h1 only ever cleared, and `ClearRenderTargetView` is a transfer clear - it never opens a render pass.
+So `d11v_scope_open` had been compiled, never executed, and its `VkRenderingInfo` never had
+`layerCount` set. Zero layers is not a small pass, it is an invalid one: the driver is free to do
+nothing with everything inside. Setting `ri.layerCount = 1` turned the frame from black to the
+triangle in one line. The same function's colour barrier also carried `srcAccessMask = 0`, which
+would have let the pass's load read memory the transfer clear had written without those writes being
+made available; that changed to `VK_ACCESS_MEMORY_WRITE_BIT` at the same time. It was not the cause,
+but it was the same class of bug - a state h1 never had to fill in.
+
+Both are what a rung is for: h1 could not have found either, and neither is visible from a header.
+
+```sh
+bash tests/linux/d3d11/run.sh h2          # build the PE, convert, run headless, judge the PNG
+DAISY_D3D_TRACE=1 bash tests/linux/d3d11/run.sh h2   # plus hashes and pipeline keys on stderr
+```

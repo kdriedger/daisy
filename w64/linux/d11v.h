@@ -25,13 +25,48 @@
 
 /* Objects the D3D11 side owns. The kinds are disjoint from d9v.h's so one dispatch can tell whose
  * object it was handed. */
-enum { K_D11_DEV = 100, K_D11_CTX, K_D11_TEX, K_D11_RTV, K_D11_DSV, K_D11_SWAP, K_D11_BUF };
+enum { K_D11_DEV = 100, K_D11_CTX, K_D11_TEX, K_D11_RTV, K_D11_DSV, K_D11_SWAP, K_D11_BUF,
+       K_D11_VS, K_D11_PS, K_D11_IL };
 
 typedef struct d11v_tex d11v_tex;
 typedef struct d11v_view d11v_view;
 typedef struct d11v_swap d11v_swap;
 typedef struct d11v_dev d11v_dev;
 typedef struct d11v_ctxobj d11v_ctxobj;
+typedef struct d11v_spvblob d11v_spvblob;
+
+/* A shader as the program gave it: DXBC bytes in, and the SPIR-V a build-time bake made of exactly
+ * those bytes.  No module here was compiled at run time, and a blob the bake never saw has blob ==
+ * 0: the object still exists, so a program's own bookkeeping works, but its draws are traced and
+ * dropped rather than guessed at. */
+typedef struct d11v_shader {
+    d9v_obj hdr;
+    d11v_dev *dev;
+    const d11v_spvblob *blob;
+    VkShaderModule mod;
+} d11v_shader;
+
+/* An input layout, as the program declared it, resolved against the shader's input signature: the
+ * program names semantics, the DXBC blob says which register each one arrived in, and Vulkan needs
+ * the location number that register became at bake time. */
+typedef struct d11v_il {
+    d9v_obj hdr;
+    d11v_dev *dev;
+    uint32_t n, stride;
+    uint32_t bytes[16];                                /* per element, for the stride when D3D says -1 */
+    VkVertexInputAttributeDescription at[16];
+} d11v_il;
+
+/* A buffer is its bytes.  A program may Map it and rewrite it between draws, and the frame's
+ * command buffer is not executed until Present, so the vertices are copied into the frame's staging
+ * memory at draw time - the same reason d3d9's DrawPrimitiveUP stages what it is handed. */
+typedef struct d11v_buf {
+    d9v_obj hdr;
+    d11v_dev *dev;
+    uint32_t bytes, usage, bind, cpu, misc, stride;
+    uint8_t *data;
+    int mapped;
+} d11v_buf;
 
 typedef struct d11v_tex {
     d9v_obj hdr;
@@ -59,6 +94,11 @@ struct d11v_dev {
     VkCommandBuffer cmd;          /* the frame being recorded, 0 when none is open */
     int open, scope;              /* scope: a dynamic rendering pass is recording */
     uint32_t scope_w, scope_h;
+    /* staging: every draw this frame appends its vertices here, because the command buffer is not
+     * executed until Present and a program may reuse or rewrite one vertex buffer between draws */
+    VkBuffer sbuf; VkDeviceMemory smem; void *smap; VkDeviceSize scap, sused;
+    VkPipelineLayout lplain;      /* no descriptors: the pipelines of rung h2 read no constants */
+    struct d11v_pipe1 *pipes; int npipes;
 };
 
 struct d11v_ctxobj {
@@ -66,6 +106,12 @@ struct d11v_ctxobj {
     d11v_dev *dev;
     d11v_view *rt[8]; uint32_t nrt;
     d11v_view *ds;
+    /* the input assembler and the program, as the program set them */
+    d11v_shader *vs, *ps;
+    d11v_il *il;
+    d11v_buf *vb[16]; uint32_t vb_off[16], vb_stride[16], nvb;
+    uint32_t topo;                                        /* D3D11_PRIMITIVE_TOPOLOGY, 0 until set */
+    VkViewport vp[16]; uint32_t nvp;
 };
 
 struct d11v_swap {
@@ -82,6 +128,24 @@ struct d11v_swap {
 };
 
 uint64_t d11v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a);
+
+/* d11v_api.c internals the pipeline file shares: the one allocator every object goes through, and
+ * the DXGI format map, so a texture and an input element agree about what a format means. */
+void    *d11v_obj_new(size_t n, uint32_t kind, void *const *vt);
+void    *d11v_obj_of(size_t n, uint32_t kind);
+VkFormat d11v_vkfmt(uint32_t f);
+
+/* d11v_pipe.c: the pipeline, and the objects a program builds one out of. */
+uint64_t d11v_shader_new(d11v_dev *d, int ps, const void *code, uint64_t len, void **out);
+uint64_t d11v_il_new(d11v_dev *d, const void *elems, uint32_t n, const void *code, uint64_t len, void **out);
+uint64_t d11v_buf_new(d11v_dev *d, const void *desc, const void *init, void **out);
+void     d11v_buf_map(d11v_buf *b, void **pout);
+void     d11v_buf_unmap(d11v_buf *b);
+uint64_t d11v_draw(d11v_ctxobj *c, uint32_t count, uint32_t start);
+void     d11v_pipe_free(d11v_dev *d);
+void     d11v_frame_reset(d11v_dev *d);         /* ends the frame's claim on the staging memory */
+void     d11v_scope_open(d11v_dev *d);          /* d11v_api.c: begin the render pass, if a target is bound */
+void     d11v_scope_close(d11v_dev *d);
 
 /* The exports of d3d11.dll and dxgi.dll, for the thunks file. */
 int32_t d11v_create_device(const void *adapter, uint32_t drvtype, const void *software, uint32_t flags,

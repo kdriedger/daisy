@@ -12,7 +12,7 @@ set -u
 cd "$(dirname "$0")/../../.." || exit 1
 B=build/linux/d3d11; X=build/win; PY="python3 -I"
 mkdir -p $B $X
-IMPL="h1"
+IMPL="h1 h2"
 want="${*:-$IMPL}"
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
@@ -25,6 +25,14 @@ for m in $want; do case " $IMPL " in *" $m "*) ;; *) bad "$m: no such milestone 
 # wrong slot and looks like anything but a table that drifted, so both are checked before anything runs.
 $PY tools/gen_d11v_tables.py --check > /dev/null \
     || { bad "tests/linux/d3d11/d3d11.h or w64/linux/d11v_vtbl.inc is stale: run python3 -I tools/gen_d11v_tables.py"; exit 1; }
+
+# The generated tables are the same kind of source of truth as the vtables: a shader blob whose
+# bytes moved without the bake being re-run would be a device that cannot find its SPIR-V, which
+# looks exactly like a program that never drew.
+$PY tools/d11v_blobh.py --check > /dev/null \
+    || { bad "tests/linux/d3d11/h2_shaders.h is stale: run python3 -I tools/d11v_blobh.py"; exit 1; }
+$PY tools/d11v_dxbc.py --bake w64/shaders/d3d11 -o w64/linux/d11v_spv.inc --check > /dev/null \
+    || { bad "w64/linux/d11v_spv.inc is stale: run python3 -I tools/d11v_dxbc.py --bake w64/shaders/d3d11 -o w64/linux/d11v_spv.inc"; exit 1; }
 
 # d11_exe <name> <sources> <seconds> [VAR=VALUE ...] -> prints the log, returns its exit code
 d11_exe() {
@@ -55,6 +63,30 @@ if sel h1; then
     elif ! $PY tests/linux/gui/pngcheck.py "$B/h1.png" 240x160 solid:0,0,240,160,2060c0 > "$B/h1.px" 2>&1; then
         bad "h1: the presented frame is not the colour the program cleared to"; sed -n '1,3p' "$B/h1.px"
     else ok "h1: a 240x160 R8G8B8A8 back buffer, cleared and presented"
+    fi
+fi
+
+# ---- h2: DXBC vertex and pixel shaders, an input layout, Draw -----------------------------------
+# Two frames, the second judged, for the same reason as h1. The triangle's vertices are red, green
+# and blue at the corners, so the interior samples are interpolations: a flat colour, a wrong
+# winding, a missing layout or an unflipped y all move them.
+if sel h2; then
+    echo "== h2 triangle from DXBC shaders"
+    out=$(d11_exe h2 tests/linux/d3d11/h2_triangle.c 180); rc=$?
+    printf '%s\n' "$out" | tail -6
+    if [ $rc -ne 0 ]; then bad "h2: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'h2 ok'; then bad "h2: the program did not report ok"
+    elif ! printf '%s\n' "$out" | grep -q 'h2 shaders vs 444 bytes ps 248 bytes'; then bad "h2: the shader blobs are not the recorded ones"
+    elif ! printf '%s\n' "$out" | grep -q 'h2 layout elements 2 stride 28'; then bad "h2: input layout"
+    elif ! printf '%s\n' "$out" | grep -q 'h2 buffer 84 bytes, 3 vertices'; then bad "h2: vertex buffer"
+    elif [ ! -f "$B/h2.png" ]; then bad "h2: no frame was written"
+    elif ! $PY tests/linux/gui/pngcheck.py "$B/h2.png" 240x160 \
+            solid:0,0,240,16,101820 solid:0,0,12,160,101820 solid:230,0,240,160,101820 \
+            sample:120,20,f60504,6 sample:120,30,e20f0e,6 \
+            sample:210,140,07e711,6 sample:30,140,0712e6,6 \
+            sample:120,101,555655,6 sample:120,80,7f4140,6 > "$B/h2.px" 2>&1; then
+        bad "h2: the triangle is not where its vertices put it"; sed -n '1,12p' "$B/h2.px"
+    else ok "h2: two DXBC shaders, an input layout and Draw(3) put an interpolated triangle on screen"
     fi
 fi
 
