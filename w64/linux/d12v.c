@@ -812,7 +812,8 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
         case D12V_M_ID3D12GraphicsCommandList_DrawInstanced:
             return d12v_draw(l, (uint32_t)a[1], (uint32_t)a[2], (uint32_t)a[3], (uint32_t)a[4]);
         case D12V_M_ID3D12GraphicsCommandList_DrawIndexedInstanced:
-            return d12v_draw_indexed(l, (uint32_t)a[1], (uint32_t)a[2]);
+            return d12v_draw_indexed(l, (uint32_t)a[1], (uint32_t)a[2], (uint32_t)a[3],
+                                     (int32_t)a[4], (uint32_t)a[5]);
         default: miss(iface, m); return E_NOTIMPL;
         }
     }

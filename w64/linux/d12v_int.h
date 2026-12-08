@@ -174,7 +174,8 @@ void d12v_bind_table(d12_list *l, uint32_t param, uint64_t gpu);
 void d12v_push_constants(d12_list *l, uint32_t param, uint32_t n, const void *src, uint32_t dest_words);
 int d12v_draw(d12_list *l, uint32_t nverts, uint32_t ninst, uint32_t first_vertex,
               uint32_t first_instance);
-int d12v_draw_indexed(d12_list *l, uint32_t nindices, uint32_t ninst);
+int d12v_draw_indexed(d12_list *l, uint32_t nindices, uint32_t ninst, uint32_t first_index,
+                      int32_t base_vertex, uint32_t first_instance);
 void d12v_scope_close(d12_list *l);
 void d12v_pso_free(d12_pso *p);
 void d12v_rs_free(d12_rs *r);

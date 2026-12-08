@@ -102,6 +102,7 @@ if sel i3; then
     elif ! printf '%s\n' "$out" | grep -Eq "^i3 vertex buffer 720 bytes, stride 20, at [1-9a-f][0-9a-f]*$"; then bad "i3: vertex buffer"
     elif ! printf '%s\n' "$out" | grep -qx "i3 textures 2x2 and 1x1, nearest"; then bad "i3: textures"
     elif ! printf '%s\n' "$out" | grep -qx "i3 drew 36 vertices twice on 2 buffers"; then bad "i3: draws"
+    elif ! printf '%s\n' "$out" | grep -qx "i3 indexed draw 36 x 16-bit indices"; then bad "i3: indexed draw"
     elif ! $PY tests/linux/gui/pngcheck.py "$B/i3.png" 240x160 \
             solid:0,0,240,40,101820 solid:0,0,80,160,101820 \
             solid:82,42,158,56,ffffff solid:82,56,96,104,ffffff \

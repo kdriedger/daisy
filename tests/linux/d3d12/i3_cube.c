@@ -338,6 +338,35 @@ int main(void) {
     printf("i3 vertex buffer %u bytes, stride %u, at %llx\n", vbv.SizeInBytes, vbv.StrideInBytes,
            (unsigned long long)vbv.BufferLocation);
 
+    /* An identity index buffer, 36 16-bit indices: the far cube is drawn through it with
+     * DrawIndexedInstanced, so the rung exercises indexed geometry as well as the same 36 vertices -
+     * and the frame it produces has to be the frame the non-indexed draw made. */
+    static const u16 IDX[36] = {0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,
+                                18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35};
+    D3D12_RESOURCE_DESC ibd;
+    zero(&ibd, sizeof ibd);
+    ibd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    ibd.Width = sizeof IDX;
+    ibd.Height = 1;
+    ibd.DepthOrArraySize = 1;
+    ibd.MipLevels = 1;
+    ibd.Format = DXGI_FORMAT_UNKNOWN;
+    ibd.SampleDesc.Count = 1;
+    ibd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    ID3D12Resource *ibuf = 0;
+    hr = dev->lpVtbl->CreateCommittedResource(dev, &hp, D3D12_HEAP_FLAG_NONE, &ibd,
+                                              D3D12_RESOURCE_STATE_GENERIC_READ, 0,
+                                              &IID_ID3D12Resource, (void **)&ibuf);
+    if (hr || !ibuf) { printf("i3 FAIL CreateCommittedResource indices %08x\n", (unsigned)hr); return 1; }
+    hr = ibuf->lpVtbl->Map(ibuf, 0, 0, &p);
+    if (hr || !p) { printf("i3 FAIL Map indices %08x\n", (unsigned)hr); return 1; }
+    for (unsigned i = 0; i < sizeof IDX; i++) ((u8 *)p)[i] = ((const u8 *)IDX)[i];
+    ibuf->lpVtbl->Unmap(ibuf, 0, 0);
+    D3D12_INDEX_BUFFER_VIEW ibv;
+    ibv.BufferLocation = ibuf->lpVtbl->GetGPUVirtualAddress(ibuf);
+    ibv.SizeInBytes = (u32)sizeof IDX;
+    ibv.Format = DXGI_FORMAT_R16_UINT;
+
     /* The upload buffer the two textures are copied out of: 256-byte rows, the pitch a placed
      * footprint names, at 0 (the 2x2 face, two rows) and 512 (the 1x1 white texel). */
     D3D12_RESOURCE_DESC ub;
@@ -433,6 +462,7 @@ int main(void) {
         list->lpVtbl->SetDescriptorHeaps(list, 1, (void *const *)&srvheap);
         list->lpVtbl->IASetPrimitiveTopology(list, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         list->lpVtbl->IASetVertexBuffers(list, 0, 1, &vbv);
+        list->lpVtbl->IASetIndexBuffer(list, &ibv);
 
         /* the near cube, then the far one - the order that makes the depth test the only thing
          * keeping the far one out of the near one's face */
@@ -441,7 +471,9 @@ int main(void) {
             matrix(m, pass ? 0.95f : 0.60f, pass ? 0.20f : -0.20f);
             list->lpVtbl->SetGraphicsRoot32BitConstants(list, 0, 16, m, 0);
             list->lpVtbl->SetGraphicsRootDescriptorTable(list, 1, srgpu[pass]);
-            list->lpVtbl->DrawInstanced(list, 36, 1, 0, 0);
+            /* the near cube from the vertex buffer, the far one through its indices */
+            if (pass == 0) list->lpVtbl->DrawInstanced(list, 36, 1, 0, 0);
+            else list->lpVtbl->DrawIndexedInstanced(list, 36, 1, 0, 0, 0);
         }
         barrier(list, bb[i], D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
         hr = list->lpVtbl->Close(list);
@@ -460,6 +492,7 @@ int main(void) {
         if (hr) { printf("i3 FAIL Present %u %08x\n", (unsigned)f, (unsigned)hr); return 1; }
     }
     printf("i3 drew 36 vertices twice on 2 buffers\n");
+    printf("i3 indexed draw 36 x 16-bit indices\n");
     printf("i3 ok\n");
     DestroyWindow(h);
     return 0;

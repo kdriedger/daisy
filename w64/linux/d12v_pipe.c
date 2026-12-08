@@ -737,8 +737,25 @@ int d12v_draw(d12_list *l, uint32_t nverts, uint32_t ninst, uint32_t first_verte
     return 0;
 }
 
-int d12v_draw_indexed(d12_list *l, uint32_t nindices, uint32_t ninst) {
-    (void)l; (void)nindices; (void)ninst;
-    say("DrawIndexedInstanced is not backed yet");
+/* DrawIndexedInstanced(IndexCountPerInstance, InstanceCount, StartIndexLocation, BaseVertexLocation,
+ * StartInstanceLocation): the same renderer as d12v_draw, with the list's index buffer bound first.
+ * Direct3D's index width is the buffer view's format, which IASetIndexBuffer already turned into a
+ * stride of 2 or 4 bytes, and that is the whole difference between the two index types in Vulkan. */
+int d12v_draw_indexed(d12_list *l, uint32_t nindices, uint32_t ninst, uint32_t first_index,
+                      int32_t base_vertex, uint32_t first_instance) {
+    if (!l->recording) { say("DrawIndexedInstanced outside a recording list"); return 0; }
+    if (!l->has_ib || !l->ib.res) {
+        say("DrawIndexedInstanced with no index buffer bound: dropped");
+        return 0;
+    }
+    VkPipeline p = pipe_get(l);
+    if (!p) return 0;
+    if (!scope_open(l)) return 0;
+    bind_state(l, p);
+    vkCmdBindIndexBuffer(l->cmd, l->ib.res->buf, l->ib.off,
+                         l->ib.stride == 2 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
+    vkCmdDrawIndexed(l->cmd, nindices, ninst ? ninst : 1, first_index, base_vertex, first_instance);
+    if (d9v_trace()) say("draw indexed %u index(es), %u instance(s), start %u, base %d",
+                         nindices, ninst ? ninst : 1, first_index, base_vertex);
     return 0;
 }
