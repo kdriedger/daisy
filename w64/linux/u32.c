@@ -340,6 +340,28 @@ U(BeginPaint, void *, void *h, uint8_t *ps) {
 }
 U(EndPaint, int, void *h, uint8_t *ps) { gdc *d = 0; if (ps) memcpy(&d, ps, 8); if (d) { lg_flush_dc(d); lg_dc_free(d); } return 1; }
 U(GetClientRect, int, void *h, int32_t *r) { lgwin *w = lg_win(h); memset(r, 0, 16); if (w) { r[2] = w->cw; r[3] = w->ch; } return 1; }
+
+/* ---- DPI: what the program declared, and what the window actually is ---- */
+U(SetProcessDPIAware, int, void) { lp_dpi_set(1); return 1; }
+U(GetDpiForWindow, uint32_t, void *h) { lgwin *w = lg_win(h); return (uint32_t)(w ? lp_dpi_of(w) : lp_dpi()); }
+U(GetDpiForSystem, uint32_t, void) { return (uint32_t)lp_dpi(); }
+
+/* One monitor: the whole desktop, which is all an emulated desktop has. The rects are in pixels for
+ * a DPI-aware process (the ruler it asked for), which is what a DPI-aware program multiplies its
+ * layout against; an unaware one keeps logical units, as before. ImGui's example asks
+ * MonitorFromPoint for the primary monitor and then GetDpiForMonitor for its scale, so this is the
+ * handle that makes a program's own DPI scaling work. */
+U(MonitorFromPoint, void *, int32_t x, int32_t y, uint32_t f) { (void)x; (void)y; (void)f; return (void *)1; }
+U(MonitorFromRect, void *, int32_t *r, uint32_t f) { (void)r; (void)f; return (void *)1; }
+U(MonitorFromWindow, void *, void *h, uint32_t f) { (void)h; (void)f; return (void *)1; }
+U(GetMonitorInfoW, int, void *m, int32_t *mi) {
+    if (!mi) return 0;
+    int dw = 0, dh = 0; lp_desktop(&dw, &dh);
+    mi[2] = 0; mi[3] = 0; mi[4] = dw; mi[5] = dh;      /* rcMonitor */
+    mi[6] = 0; mi[7] = 0; mi[8] = dw; mi[9] = dh;      /* rcWork: no taskbar to subtract */
+    mi[10] = 1;                                        /* MONITORINFOF_PRIMARY */
+    return 1;
+}
 U(GetWindowRect, int, void *h, int32_t *r) { lgwin *w = lg_win(h); memset(r, 0, 16); if (w) { r[0] = w->x; r[1] = w->y; r[2] = w->x + w->ww; r[3] = w->y + w->wh; } return 1; }
 U(ClientToScreen, int, void *h, int32_t *p) { lgwin *w = lg_win(h); if (w) { p[0] += w->x; p[1] += w->y; } return 1; }
 U(ScreenToClient, int, void *h, int32_t *p) { lgwin *w = lg_win(h); if (w) { p[0] -= w->x; p[1] -= w->y; } return 1; }

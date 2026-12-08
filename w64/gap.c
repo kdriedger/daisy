@@ -205,7 +205,24 @@ K(Process32First, int, void *s, uint8_t *e) { if (!e || *(uint32_t *)e < 304) { 
 FAIL(KERNEL32, Process32NextW, 18) FAIL(KERNEL32, Process32Next, 18) FAIL(KERNEL32, Thread32First, 18) FAIL(KERNEL32, Thread32Next, 18)
 
 /* ---- called by the Final Fantasy XIV benchmark (DirectX 11). Each answers as Windows does when the thing is absent. */
+#ifdef __linux__
+/* Not absent here: a program that declares itself DPI-aware gets a client area in real pixels, and
+ * an unaware one keeps the old logical units (the DPI comment in w64/linux/plat.c has the detail).
+ * The macOS runtime keeps the old answers - Cocoa hands it pixels already. */
+extern void lp_dpi_set(int level);
+extern int lp_dpi(void);
+extern int lp_dpi_aware(void);
+static int gap_dpi_aware(void) { return lp_dpi_aware(); }
+W64(USER32, SetProcessDpiAwarenessContext, uint64_t, void *c) {
+    intptr_t v = (intptr_t)c;
+    if (v < -5 || v > -1) return 0;                     /* ERROR_INVALID_PARAMETER, as Windows */
+    lp_dpi_set((int)(-v) - 1);                          /* -1 unaware .. -4 per-monitor V2, -5 GDISCALED */
+    return 1;
+}
+#else
+static int gap_dpi_aware(void) { return 1; }
 RET(USER32, SetProcessDpiAwarenessContext, 1)
+#endif
 W64(HID, HidD_GetFeature, int, void *h, void *b, uint32_t n) { err(1); return 0; }
 W64(HID, HidD_SetFeature, int, void *h, void *b, uint32_t n) { err(1); return 0; }
 W64(WMVCore, WMCreateReader, uint32_t, void *a, uint32_t r, void **o) { if (o) *o = 0; return 0x80004005u; }
@@ -300,9 +317,15 @@ K(WaitForThreadpoolWaitCallbacks, void, tpwait *w, int cancel) { if (!w) return;
 K(CloseThreadpoolWait, void, tpwait *w) { if (w) w->gen++; }   /* a waiter still parked keeps reading it: not freed */
 W64(msvcrt, _setmaxstdio, int, int n) { return n; }
 W64(msvcrt, _getmaxstdio, int, void) { return 8192; }
+#ifdef __linux__
+W64(SHCORE, SetProcessDpiAwareness, uint32_t, int v) { if (v < 0 || v > 2) return 0x80070057u; lp_dpi_set(v); return 0; }
+W64(SHCORE, GetDpiForMonitor, uint32_t, void *m, int t, uint32_t *x, uint32_t *y) { if (x) *x = (uint32_t)lp_dpi(); if (y) *y = (uint32_t)lp_dpi(); return 0; }
+W64(SHCORE, GetProcessDpiAwareness, uint32_t, void *p, int *v) { if (v) *v = lp_dpi_aware() > 2 ? 2 : lp_dpi_aware(); return 0; }
+#else
 W64(SHCORE, SetProcessDpiAwareness, uint32_t, int v) { return 0; }
 W64(SHCORE, GetDpiForMonitor, uint32_t, void *m, int t, uint32_t *x, uint32_t *y) { if (x) *x = 96; if (y) *y = 96; return 0; }
 W64(SHCORE, GetProcessDpiAwareness, uint32_t, void *p, int *v) { if (v) *v = 1; return 0; }
+#endif
 W64(SHELL32, SetCurrentProcessExplicitAppUserModelID, uint32_t, const uint16_t *id) { return 0; }
 W64(SHELL32, SHGetPropertyStoreForWindow, uint32_t, void *w, const void *iid, void **o) { if (o) *o = 0; return 0x80004001u; }
 W64(SHLWAPI, SHStrDupW, uint32_t, const uint16_t *s, uint16_t **o) {
@@ -315,12 +338,15 @@ W64(SHLWAPI, PathAppendA, int, char *p, const char *m) {
 }
 W64(uiautomationcore, UiaLookupId, int, int type, const void *guid) { return 0; }
 W64(user32, SetWindowsHookExA, void *, int i, void *f, void *m, uint32_t t) { return (void *)1; }
-W64(user32, GetThreadDpiAwarenessContext, void *, void) { return (void *)(intptr_t)-4; }   /* PER_MONITOR_AWARE_V2 */
+W64(user32, GetThreadDpiAwarenessContext, void *, void) { return (void *)(intptr_t)(gap_dpi_aware() ? -4 : -1); }   /* PER_MONITOR_AWARE_V2, or unaware */
 W64(user32, IsValidDpiAwarenessContext, int, void *c) { return 1; }
 W64(gdi32, GetTextCharsetInfo, int, void *dc, void *sig, uint32_t f) { if (sig) memset(sig, 0, 24); return 0; }   /* ANSI_CHARSET */
 W64(user32, AreDpiAwarenessContextsEqual, int, void *a, void *b) { return a == b; }
 W64(kernel32, SetThreadLocale, int, uint32_t l) { return 1; }   /* one locale (English, US): GetThreadLocale stays 0x409 */
-W64(user32, GetAwarenessFromDpiAwarenessContext, int, void *c) { return 2; }
+W64(user32, GetAwarenessFromDpiAwarenessContext, int, void *c) {
+    intptr_t v = (intptr_t)c;
+    return v == -1 ? 0 : (v == -2 || v == -5) ? 1 : 2;     /* UNAWARE / SYSTEM / PER_MONITOR */
+}
 /* OLE automation error objects (#200 GetErrorInfo, #201 SetErrorInfo): none is ever pending */
 W64(oleaut32, GetErrorInfo, uint32_t, uint32_t r, void **o) { if (o) *o = 0; return 1; }
 W64(oleaut32, SetErrorInfo, uint32_t, uint32_t r, void *e) { return 0; }

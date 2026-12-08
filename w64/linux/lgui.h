@@ -95,6 +95,19 @@ int  lg_fill_rect(void *dc, int x, int y, int w, int h, uint32_t color);
 void *lg_font(int height, int weight, int italic, const uint16_t *face);
 int32_t *lg_rect(int32_t *r, int l, int t, int rr, int b);
 
+/* ---- DPI (plat.c) ----
+ * Windows measures a process in one of two rulers and lets the process say which. 0 is unaware,
+ * which is what a program that asks for nothing gets - the client area is the compositor's logical
+ * units and its frames are upscaled, exactly as a DPI-unaware Windows program is stretched. Anything
+ * else (1 system, 2 per-monitor, 3 per-monitor V2) means the client area is real pixels; see the
+ * comment in plat.c for what that changes. */
+void lp_dpi_set(int level);
+int  lp_dpi_aware(void);
+int  lp_dpi_of(lgwin *w);                 /* 96, or the window's real DPI: what GetDpiForWindow answers */
+int  lp_dpi(void);                        /* the same for the process: GetDpiForSystem */
+void lp_desktop(int *w, int *h);          /* the primary display, in the process's ruler */
+void lp_dpi_manifest(void);               /* the program's own RT_MANIFEST, read before its first window */
+
 /* shared helpers (u32.c) */
 int16_t lg_i16(int64_t v);
 int lg_trace(void);
