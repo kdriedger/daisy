@@ -11,7 +11,7 @@ set -u
 cd "$(dirname "$0")/../../.." || exit 1
 B=build/linux/d3d9; X=build/win; PY="python3 -I"
 mkdir -p $B $X
-IMPL="f1 f2 f3 f4 g1"
+IMPL="f1 f2 f3 f4 g1 g2"
 want="${*:-$IMPL}"
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
@@ -199,6 +199,78 @@ fi
 # second clicks the demo window's checkbox and the demo window must be gone afterwards while the
 # window that stays is still drawing - input reached Dear ImGui and the frame after it is the new
 # frame. Client (76,113) is desktop (176,213) because the example creates its window at 100,100.
+# ---- g2: pointer input reaches the widget under the pointer, not one window-origin away ----------
+# The bug a hand on the machine reported: a window the compositor placed somewhere other than where
+# its program asked had its clicks mapped as if the client area started at the desktop origin, so
+# every click landed one origin up and to the left and the right and bottom of the window went dead.
+# Offscreen cannot be in that state by itself - the driver honours SetWindowPosition exactly - so
+# DAISY_WIN_ORIGIN states it. The same click coordinates must reach the same widget either way: that
+# is what the `same` against the (0,0) frame says, and the fps readout is the one row a program's own
+# arithmetic moves, so it is held out of both boxes.
+if sel g2; then
+    echo "== g2 input routing"
+    G2IMG=$(pwd)/build/linux/gui/gui-imgui-dx9/gui-imgui-dx9
+    G2ABS=$(pwd)/$B
+    bash tools/imgui_build.sh > "$B/g2.build" 2>&1
+    if ! grep -q 'upstream source, unmodified' "$B/g2.build"; then
+        bad "g2: the example did not build"; tail -12 "$B/g2.build"
+    elif ! DAISY_BUILD_ONLY=1 tools/gui_run.sh "$X/imgui-dx9.exe" > "$B/g2.link" 2>&1; then
+        bad "g2: the example did not link"; tail -12 "$B/g2.link"
+    else
+        rm -f "$B"/g2_*.png "$B/imgui.ini"      # the example saves its window layout beside itself
+        ( cd "$B" && env -u DISPLAY -u WAYLAND_DISPLAY SDL_VIDEODRIVER=offscreen \
+              DAISY_SHOT="$G2ABS/g2_click0.png" DAISY_EVENTS="400:move:176,213 450:down 520:up 700:close" \
+              timeout -s KILL 60 "$G2IMG" > g2_click0.log 2>&1 )
+        rc0=$?
+        rm -f "$B/imgui.ini"
+        ( cd "$B" && env -u DISPLAY -u WAYLAND_DISPLAY SDL_VIDEODRIVER=offscreen \
+              DAISY_WIN_ORIGIN=140,70 DAISY_SHOT="$G2ABS/g2_click140.png" \
+              DAISY_EVENTS="400:cmove:76,113 450:cdown 520:cup 700:close" \
+              timeout -s KILL 60 "$G2IMG" > g2_click140.log 2>&1 )
+        rc1=$?
+        rm -f "$B/imgui.ini"
+        ( cd "$B" && env -u DISPLAY -u WAYLAND_DISPLAY SDL_VIDEODRIVER=offscreen \
+              DAISY_WIN_ORIGIN=140,70 DAISY_SHOT="$G2ABS/g2_drag0.png" DAISY_EVENTS="700:close" \
+              timeout -s KILL 60 "$G2IMG" > g2_drag0.log 2>&1 )
+        rc2=$?
+        rm -f "$B/imgui.ini"
+        ( cd "$B" && env -u DISPLAY -u WAYLAND_DISPLAY SDL_VIDEODRIVER=offscreen \
+              DAISY_WIN_ORIGIN=140,70 DAISY_SHOT="$G2ABS/g2_drag1.png" \
+              DAISY_EVENTS="300:move:340,158 350:down 500:move:740,470 550:up 700:close" \
+              timeout -s KILL 60 "$G2IMG" > g2_drag1.log 2>&1 )
+        rc3=$?
+        rm -f "$B/imgui.ini"
+        if [ $rc0 -ne 0 ] || [ $rc1 -ne 0 ] || [ $rc2 -ne 0 ] || [ $rc3 -ne 0 ]; then
+            bad "g2: a run did not exit ($rc0/$rc1/$rc2/$rc3)"
+        # g2_click0 comes from the scripted *desktop* lane (a hand at a place on the desk); g2_click140
+        # uses the c-prefixed verbs, which carry the client-space point SDL's own events carry, with the
+        # compositor having put the window at (140,70) instead of where the program asked. Both have to
+        # toggle the same checkbox: 76,113 is the client point the desktop click at 176,213 reaches when
+        # the program's own window sits at (100,100).
+        elif ! $PY tests/linux/gui/pngcheck.py "$B/g2_click140.png" 1280x800 \
+                --against="$B/g2_click0.png" \
+                same:0,0,1280,215,200 \
+                same:0,235,1280,800,200 \
+                solid:700,60,1100,240,728c99,1 \
+                grey:68,64,386,230,150 \
+                > "$B/g2_click.check"; then
+            bad "g2 click: the click did not reach the same widget with the compositor having put the window at 140,70"
+            sed 's/^/    /' "$B/g2_click.check"
+        else
+            ok "g2 click: the same widget was hit where the program placed the window and at 140,70"
+        fi
+        if ! $PY tests/linux/gui/pngcheck.py "$B/g2_drag1.png" 1280x800 \
+                --against="$B/g2_drag0.png" \
+                changed:420,360,840,580,5000 \
+                > "$B/g2_drag.check"; then
+            bad "g2 drag: the hello window's title bar did not move it from 59,78 to 459,390"
+            sed 's/^/    /' "$B/g2_drag.check"
+        else
+            ok "g2 drag: dragging the title bar moved the window by the pointer's own delta"
+        fi
+    fi
+fi
+
 if sel g1; then
     echo "== g1 dear imgui dx9 example"
     G1IMG=$(pwd)/build/linux/gui/gui-imgui-dx9/gui-imgui-dx9

@@ -366,6 +366,19 @@ U(SetCapture, void *, void *h) { lgwin *o = lg_capture_get(); lg_capture_set(lg_
 U(ReleaseCapture, int, void) { lg_capture_set(0); return 1; }
 U(GetCapture, void *, void) { return lg_capture_get(); }
 
+/* A program asks to be told once when the pointer leaves its client area: TME_LEAVE arms it, and
+ * TME_CANCEL (which comes with TME_LEAVE set: 0x80000002) takes the request back. The platform layer
+ * posts the WM_MOUSELEAVE and clears the arm - one answer per request, as Windows does, because
+ * Dear ImGui re-arms on every WM_MOUSEMOVE and treats a stray answer as "the pointer left". */
+U(TrackMouseEvent, int, const uint8_t *p) {
+    if (!p) return 0;
+    uint32_t flags; void *h;
+    memcpy(&flags, p + 4, 4); memcpy(&h, p + 8, 8);
+    lgwin *w = lg_win(h);
+    if (w && (flags & 2)) w->trk = !(flags & 0x80000000);
+    return 1;
+}
+
 void lg_active(lgwin *w, int on) {
     if (!lg_win(w)) return;
     lg_send(w, 0x0006, on, 0);

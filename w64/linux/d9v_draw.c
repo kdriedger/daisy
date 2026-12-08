@@ -536,6 +536,14 @@ static uint64_t draw(d9v_dev *d, int kind, const void *verts, uint32_t stride, u
     if (d9v_trace()) {
         say("draw: %u verts, %u indices, fvf %#x, stride %u, pipeline %d", nverts ? nverts : count, icount,
             (unsigned)fvf, stride, p ? 1 : 0);
+        say("  state: vbuf %llu+%llu, ibuf %llu+%llu, set %llu, vp %g %g %g %g, scissor %d %d %d %d, blend %u %u/%u, z %u/%u/%u, mask %u",
+            (unsigned long long)(uintptr_t)vbuf, (unsigned long long)voff,
+            (unsigned long long)(uintptr_t)ibuf, (unsigned long long)ioff, (unsigned long long)(uintptr_t)set,
+            d->viewport[0], d->viewport[1], d->viewport[2], d->viewport[3],
+            d->scissor[0], d->scissor[1], d->scissor[2], d->scissor[3],
+            (unsigned)d->rs[27], (unsigned)d->rs[19], (unsigned)d->rs[20],
+            (unsigned)d->rs[7], (unsigned)d->rs[14], (unsigned)d->rs[23], (unsigned)(d->rs[168] & 0xf));
+        if (dst && memcmp(dst, verts, (size_t)vn)) say("  staged copy differs from the program's vertices");
         if (rhw)
             say("  pre-transformed: viewport %g %g %g %g, depth %g..%g", d->viewport[0], d->viewport[1],
                 d->viewport[2], d->viewport[3], d->viewport[4], d->viewport[5]);
@@ -548,6 +556,20 @@ static uint64_t draw(d9v_dev *d, int kind, const void *verts, uint32_t stride, u
         d9v_matmul(wvp0, w0, d->proj);
         uint32_t show = (nverts ? nverts : count);
         if (show > 4) show = 4;
+        /* A pre-transformed vertex is position, a dword colour and a texture coordinate - the whole
+         * of what a 2D renderer hands over - so the same four are printed here as raw bytes: a frame
+         * that lost a fill shows its colour's alpha going to zero in this list, and one that lost its
+         * texture shows the coordinate, not the colour, moving. */
+        if (rhw) {
+            const uint8_t *b0 = (const uint8_t *)verts;
+            for (uint32_t i = 0; i < show; i++) {
+                const float *v0 = (const float *)(b0 + (size_t)i * stride);
+                uint32_t col; memcpy(&col, b0 + (size_t)i * stride + 16, 4);
+                const float *uv = (const float *)(b0 + (size_t)i * stride + 20);
+                say("  v%u rhw %g %g %g %g | argb %08x | uv %g %g", i, v0[0], v0[1], v0[2], v0[3],
+                    col, uv[0], uv[1]);
+            }
+        }
         for (uint32_t i = 0; i < show && !rhw; i++) {
             const float *v0 = fv + (size_t)i * (stride / 4);
             float cl[4];

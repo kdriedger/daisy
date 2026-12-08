@@ -25,6 +25,30 @@ static lev g_ev[64]; static int g_nev, g_evi;
 static int g_closing;               /* DAISY_SHOT taken once */
 static uint32_t *g_snap; static int g_snapw, g_snaph;   /* the last frame presented: a program may destroy its window before exiting */
 
+/* ---- which frame a capture is ---------------------------------------------------------------
+ * DAISY_SHOT has always meant "whatever frame was presented last", and for a program that animates
+ * that is a different frame on every run: a scripted close at 300 ms lands on frame 19 or frame 20
+ * depending on how busy the machine was, and those two frames are not the same picture. A gate that
+ * compares pixels cannot be built on a moving target.
+ *
+ * DAISY_SHOT_FRAME=n keeps frame n instead, counted from the first frame presented. The program
+ * still runs to its own end; only the one frame the test reads is pinned, so two runs that both
+ * reach frame n have the same state in n - what is left is the program's own arithmetic, and a test
+ * that still differs there is reporting something real. */
+static long g_frame;                       /* frames presented, 1-based */
+static long g_pin = -2;
+static long pin_frame(void) {
+    if (g_pin != -2) return g_pin;
+    const char *s = getenv("DAISY_SHOT_FRAME");
+    g_pin = s && *s ? strtol(s, 0, 10) : -1;
+    return g_pin;
+}
+static int snap_keep(void) {
+    long n = ++g_frame, pin = pin_frame();
+    return pin < 0 || n == pin;
+}
+
+
 uint64_t lg_now(void) { return g_t0 ? SDL_GetTicks() - g_t0 : 0; }
 
 void lg_warn(const char *fmt, ...) {
@@ -69,6 +93,29 @@ void lp_resize(lgwin *w) {
     w->dirty = w->erase = 1;
 }
 
+/* The desktop position of a window is the compositor's, not the program's. A tiling window manager
+ * places windows itself, so a program that asked for (100,100) can be sitting at (0,26) - and
+ * GetWindowRect, ClientToScreen and GetCursorPos all have to say so, because that is the number a
+ * Windows program reasons from. The read-back happens once at attach and again on every move.
+ *
+ * DAISY_WIN_ORIGIN=x,y is how a test says "the compositor placed it there": the offscreen driver
+ * obeys SetWindowPosition exactly, so a headless lane could never be in the state the bug was
+ * reported from - a window that is not where its program asked - without being told to be. */
+static void compositor_place(int *x, int *y) {
+    const char *f = getenv("DAISY_WIN_ORIGIN");
+    if (f && *f) { int a, b; if (sscanf(f, "%d,%d", &a, &b) == 2) { *x = a; *y = b; } }
+}
+
+static void refresh_origin(lgwin *w) {
+    if (!w->sw) return;
+    int x, y;
+    if (SDL_GetWindowPosition(w->sw, &x, &y)) { w->x = x; w->y = y; }
+    /* and DAISY_WIN_ORIGIN, if it is set, has the last word: a test that says "the compositor put it
+     * there" is standing in for a driver that moves windows on its own, so a read-back that answers
+     * something else is the thing being overridden, not a correction to apply */
+    compositor_place(&w->x, &w->y);
+}
+
 static void utf8_title(const uint16_t *t, char *o, int n) {
     int k = 0;
     for (int i = 0; t && t[i] && k < n - 4; i++) {
@@ -91,6 +138,7 @@ void lp_attach(lgwin *w) {
     if (!w->ren) lg_warn("renderer: %s", SDL_GetError());
     w->cw = w->ww; w->ch = w->wh;
     lp_resize(w);
+    lp_sync(w);                  /* where the program asked, and where the compositor actually put it */
     w->next = g_tops; g_tops = w;
     SDL_StartTextInput(w->sw);
 }
@@ -109,8 +157,10 @@ void lp_show(lgwin *w, int show) {
 
 void lp_sync(lgwin *w) {
     if (!w->sw) return;
-    SDL_SetWindowPosition(w->sw, w->x, w->y);
+    int x = w->x, y = w->y; compositor_place(&x, &y);
+    SDL_SetWindowPosition(w->sw, x, y);
     if (w->ww != w->cw || w->wh != w->ch) SDL_SetWindowSize(w->sw, w->ww, w->wh);
+    refresh_origin(w);
 }
 
 void lp_present(lgwin *w) {
@@ -124,7 +174,7 @@ void lp_present(lgwin *w) {
         SDL_RenderPresent(w->ren);
     }
     w->dirty = 0;
-    if (getenv("DAISY_SHOT") && !w->client) {   /* keep the frame the desktop would have seen */
+    if (getenv("DAISY_SHOT") && !w->client && snap_keep()) {   /* keep the frame the desktop would have seen */
         if (g_snapw != w->cw || g_snaph != w->ch) {
             free(g_snap); g_snap = malloc((size_t)w->cw * w->ch * 4);
             g_snapw = g_snap ? w->cw : 0; g_snaph = g_snap ? w->ch : 0;
@@ -141,6 +191,7 @@ void lp_present_all(void) { for (lgwin *w = g_tops; w; w = w->next) lp_present(w
  * rather than waiting for the program's message loop to run lp_present_all. */
 void lp_frame_argb(lgwin *w, const uint32_t *src, int iw, int ih) {
     if (!w || !w->px || iw <= 0 || ih <= 0) return;
+    if (getenv("DAISY_D3D_TRACE")) fprintf(stderr, "d3d9: ---- frame %ld presented to a window\n", g_frame + 1);
     for (int y = 0; y < w->ch; y++) {
         int sy = (int)((int64_t)y * ih / w->ch); if (sy >= ih) sy = ih - 1;
         const uint32_t *s = src + (size_t)sy * iw;
@@ -161,6 +212,8 @@ void lp_frame_snap(const uint32_t *argb, int iw, int ih) {
     if (!lp_init()) return;       /* a windowless device may be the first thing that needs the platform:
                                    * this is what registers the shot writer the headless run depends on */
     if (!argb || iw <= 0 || ih <= 0) return;
+    if (getenv("DAISY_D3D_TRACE")) fprintf(stderr, "d3d9: ---- frame %ld presented without a window\n", g_frame + 1);
+    if (getenv("DAISY_SHOT") && !snap_keep()) return;
     if (g_snapw != iw || g_snaph != ih) {
         free(g_snap); g_snap = malloc((size_t)iw * ih * 4);
         g_snapw = g_snap ? iw : 0; g_snaph = g_snap ? ih : 0;
@@ -222,28 +275,191 @@ static uint32_t vk_of(SDL_Scancode sc) {
     }
 }
 
-/* the window a pointer event belongs to: the top window under the pointer */
+/* ---- pointer geometry ------------------------------------------------------------------------
+ * SDL hands every pointer event a position inside its own window, and that window IS the client
+ * area a Win32 program is given: the same space as GetClientRect, the surface in w->px, and every
+ * lParam. It is not the desktop. No window origin may enter that path - the bug this replaces
+ * subtracted w->x/w->y from coordinates that had never had them added, so every click landed one
+ * window-origin up and to the left of the pixel under the pointer, and anything past
+ * (client - origin) was unreachable: the right and bottom of the window went dead, which is
+ * exactly what a hand on the machine reported. A window's position belongs to the desktop-facing
+ * calls only (GetCursorPos, ScreenToClient, ClientToScreen, GetWindowRect), and it has to be the
+ * position the compositor gave the window, not the one the program asked for: a tiling window
+ * manager places windows itself. */
+static void win_origin(lgwin *w, int *ox, int *oy) {
+    int x = 0, y = 0;
+    for (lgwin *k = w; k; k = k->parent) { x += k->x; y += k->y; }
+    *ox = x; *oy = y;
+}
+
+/* w's offset inside t's client area: a child's x/y is relative to its parent's client */
+static void rel_origin(lgwin *w, lgwin *t, int *ox, int *oy) {
+    int x = 0, y = 0;
+    for (lgwin *k = w; k && k != t; k = k->parent) { x += k->x; y += k->y; }
+    *ox = x; *oy = y;
+}
+
+static lgwin *top_of(lgwin *w) { while (w && w->parent) w = w->parent; return w; }
+
+/* the top window under a desktop point, by the position the compositor reports */
 static lgwin *top_at(int x, int y) {
-    for (lgwin *w = g_tops; w; w = w->next)
-        if (!w->dead && w->shown && x >= w->x && y >= w->y && x < w->x + w->ww && y < w->y + w->wh) return w;
+    for (lgwin *w = g_tops; w; w = w->next) {
+        if (w->dead || !w->shown) continue;
+        int ox, oy; win_origin(w, &ox, &oy);
+        if (x >= ox && y >= oy && x < ox + w->ww && y < oy + w->wh) return w;
+    }
     return 0;
 }
+
 static lgwin *top_focus(void) {
     lgwin *f = lg_focus_get(); while (f && f->parent) f = f->parent;
     if (f && !f->dead) return f;
     for (lgwin *w = g_tops; w; w = w->next) if (!w->dead && w->shown) return w;
     return g_tops;
 }
-/* the client point in a window, which may be a child */
-static lgwin *hit(int x, int y, int *cx, int *cy) {
-    lgwin *t = top_at(x, y); if (!t) return 0;
-    for (lgwin *k = t->kids; k; k = k->next) {
-        if (!k->shown) continue;
-        int kx, ky; lgwin *q = k; kx = q->x; ky = q->y;
-        if (x >= kx + t->x && y >= ky + t->y && x < kx + t->x + k->ww && y < ky + t->y + k->wh) { t = k; break; }
-    }
-    *cx = x - t->x; *cy = y - t->y;
+
+/* The window that owns a point in t's client space, and the point in that window's client space.
+ * t is a top window; a shown child of it gets the point instead. */
+static lgwin *child_at(lgwin *t, int x, int y, int *cx, int *cy) {
+    for (lgwin *k = t->kids; k; k = k->next)
+        if (k->shown && x >= k->x && y >= k->y && x < k->x + k->ww && y < k->y + k->wh) {
+            *cx = x - k->x; *cy = y - k->y; return k;
+        }
+    *cx = x; *cy = y;
     return t;
+}
+
+static int64_t lp_xy(int x, int y) { return (int64_t)((uint32_t)(uint16_t)x | ((uint32_t)(uint16_t)y << 16)); }
+
+/* where a pointer event for exactly this client point goes: the captured window sees every
+ * pointer message wherever the pointer is (that is what SetCapture buys a program: a drag keeps
+ * tracking outside the window and the button up is never lost, which is what left a stuck button
+ * behind), otherwise the window - or child - that owns the point. */
+static lgwin *pointer_target(lgwin *t, int x, int y, int *cx, int *cy) {
+    lgwin *cap = lg_capture_get();
+    if (cap && !cap->dead && top_of(cap) == t) {
+        int rx, ry; rel_origin(cap, t, &rx, &ry);
+        *cx = x - rx; *cy = y - ry;
+        return cap;
+    }
+    return child_at(t, x, y, cx, cy);
+}
+
+/* a desktop point -> the top window it belongs to, and the point in that window's client space.
+ * With no window under the point a capture still owns it: that is a drag that has left the frame. */
+static lgwin *from_desktop(int x, int y, int *cx, int *cy) {
+    lgwin *t = top_at(x, y);
+    if (!t) {
+        lgwin *cap = lg_capture_get();
+        if (!cap || cap->dead) return 0;
+        t = top_of(cap);
+    }
+    int ox, oy; win_origin(t, &ox, &oy);
+    *cx = x - ox; *cy = y - oy;
+    return t;
+}
+
+static int in_client(lgwin *t, int x, int y) { return t && x >= 0 && y >= 0 && x < t->cw && y < t->ch; }
+
+/* the desktop point a client point of t is: the only place a window origin is added, and the only
+ * reason the origin has to be the compositor's - GetCursorPos answers with what comes out here */
+static void cursor_to(lgwin *t, int x, int y) {
+    int ox, oy; win_origin(t, &ox, &oy);
+    g_lp_mx = ox + x; g_lp_my = oy + y;
+}
+
+/* A program asks to be told when the pointer leaves its client area (TrackMouseEvent with TME_LEAVE;
+ * Dear ImGui asks on the first WM_MOUSEMOVE it sees) and the answer is WM_MOUSELEAVE, once. Windows
+ * requires the request again after each answer, which is why the flag is cleared on the way out. */
+static lgwin *g_hover;                  /* the window the pointer is inside, as of the last event */
+static void hover_set(lgwin *now) {
+    if (g_hover == now) return;
+    lgwin *old = g_hover; g_hover = now;
+    if (old && !old->dead && old->trk) { old->trk = 0; lg_post((uint64_t)old, 0x02a3, 0, 0); }
+}
+
+/* ---- buttons ---- */
+static int g_btn[8];                    /* buttons SDL says are down, by SDL index (1 = left) */
+static lgwin *g_implicit;                /* the capture the platform took, not the program */
+
+static uint64_t btn_mask(int btn) { return btn == SDL_BUTTON_LEFT ? 1 : btn == SDL_BUTTON_RIGHT ? 2 : 16; }
+static int any_button_down(void) { for (int i = 0; i < 8; i++) if (g_btn[i]) return 1; return 0; }
+
+/* one button message, in the client space of the top window it belongs to */
+static void btn_at(int btn, int down, lgwin *t, int x, int y) {
+    cursor_to(t, x, y);
+    int cx, cy;
+    lgwin *w = pointer_target(t, x, y, &cx, &cy);
+    if (!w) return;
+    uint32_t msg = btn == SDL_BUTTON_LEFT ? (down ? 0x201 : 0x202) :
+                   btn == SDL_BUTTON_RIGHT ? (down ? 0x204 : 0x205) : (down ? 0x207 : 0x208);
+    uint64_t wp = btn_mask(btn) | (g_lp_down[0x10] ? 8 : 0) | (g_lp_down[0x11] ? 4 : 0) | (g_lp_down[0x12] ? 0x20 : 0);
+    if (down) {
+        lg_focus_set(w);
+        /* Windows captures the pointer for the window a button goes down on, so the release is
+         * delivered even if the pointer has left the window by then. Without it a drag that ends
+         * outside drops its WM_LBUTTONUP and every toolkit shows the widget still held down. */
+        if (!lg_capture_get()) { lg_capture_set(w); g_implicit = w; }
+        if (btn >= 0 && btn < 8) g_btn[btn]++;
+    } else {
+        if (btn >= 0 && btn < 8 && g_btn[btn]) g_btn[btn]--;
+        /* posted first: the program sees the release, then learns who holds the pointer now */
+        lg_post((uint64_t)w, msg, wp, lp_xy(cx, cy));
+        if (!any_button_down() && g_implicit && g_implicit == lg_capture_get()) { g_implicit = 0; lg_capture_set(0); }
+        return;
+    }
+    lg_post((uint64_t)w, msg, wp, lp_xy(cx, cy));
+}
+
+/* one motion message, in the client space of the top window it belongs to */
+static void move_at(lgwin *t, int x, int y) {
+    cursor_to(t, x, y);
+    hover_set(in_client(t, x, y) ? t : 0);
+    int cx, cy;
+    lgwin *w = pointer_target(t, x, y, &cx, &cy);
+    if (!w) return;
+    lg_post((uint64_t)w, 0x200, 0, lp_xy(cx, cy));
+}
+
+/* A wheel notch is 120 in the high word, positive away from the user, and - unlike every other
+ * mouse message - its lParam is the *screen* point, so a program can scroll a window it is not in. */
+static void wheel_at(int notches, int sx, int sy) {
+    int cx, cy; lgwin *t = from_desktop(sx, sy, &cx, &cy); if (!t) return;
+    hover_set(in_client(t, cx, cy) ? t : 0);
+    int wx, wy; lgwin *w = pointer_target(t, cx, cy, &wx, &wy); if (!w) return;
+    lg_post((uint64_t)w, 0x020a, (uint64_t)((uint32_t)(uint16_t)(notches * 120) << 16), lp_xy(sx, sy));
+}
+
+/* ---- the same three, from SDL: the event names its window, and its x/y are that window's client
+ * space - which is the space Win32 calls the client area, so nothing here scales or subtracts ---- */
+static lgwin *win_of_id(SDL_WindowID id) {
+    for (lgwin *w = g_tops; w; w = w->next) if (w->sw && SDL_GetWindowID(w->sw) == id) return w;
+    return 0;
+}
+
+static void mouse_btn(int btn, int down, SDL_WindowID id, float fx, float fy) {
+    lgwin *t = win_of_id(id); if (!t) return;
+    btn_at(btn, down, t, (int)fx, (int)fy);
+}
+
+static void mouse_move(SDL_WindowID id, float fx, float fy) {
+    lgwin *t = win_of_id(id); if (!t) return;
+    move_at(t, (int)fx, (int)fy);
+}
+
+/* ---- and from the scripted timeline, which is a desktop ---- */
+static int g_cx, g_cy;                  /* the last scripted client-space point */
+
+static void script_move(int x, int y) {
+    g_lp_mx = x; g_lp_my = y;
+    int cx, cy; lgwin *t = from_desktop(x, y, &cx, &cy);
+    if (!t) { hover_set(0); return; }
+    move_at(t, cx, cy);
+}
+
+static void script_btn(int btn, int down) {
+    int cx, cy; lgwin *t = from_desktop(g_lp_mx, g_lp_my, &cx, &cy); if (!t) return;
+    btn_at(btn, down, t, cx, cy);
 }
 
 /* The character a keydown produces when no text input follows it. Real typing is translated by
@@ -278,23 +494,6 @@ static void key_ev(uint32_t vk, int down, int repeat) {
     lg_post((uint64_t)w, down ? 0x100 : 0x101, vk, lp);
 }
 
-static void mouse_btn(int btn, int down, float fx, float fy) {
-    int x = (int)fx, y = (int)fy, cx, cy;
-    g_lp_mx = x; g_lp_my = y;
-    lgwin *w = hit(x, y, &cx, &cy); if (!w) return;
-    lg_focus_set(w);
-    uint32_t msg = btn == SDL_BUTTON_LEFT ? (down ? 0x201 : 0x202) : btn == SDL_BUTTON_RIGHT ? (down ? 0x204 : 0x205) : (down ? 0x207 : 0x208);
-    uint64_t wp = (uint64_t)((btn == SDL_BUTTON_LEFT ? 1 : btn == SDL_BUTTON_RIGHT ? 2 : 16) | (g_lp_down[0x10] ? 8 : 0) | (g_lp_down[0x11] ? 4 : 0) | (g_lp_down[0x12] ? 0x20 : 0));
-    if (down) lg_focus_set(w);
-    lg_post((uint64_t)w, msg, wp, (int64_t)((uint32_t)(uint16_t)cy << 16 | (uint16_t)cx));
-}
-
-static void mouse_move(int x, int y) {
-    g_lp_mx = x; g_lp_my = y;
-    int cx, cy; lgwin *w = hit(x, y, &cx, &cy); if (!w) return;
-    lg_post((uint64_t)w, 0x200, 0, (int64_t)((uint32_t)(uint16_t)cy << 16 | (uint16_t)cx));
-}
-
 static void resized(lgwin *w, int nw, int nh) {
     if (nw == w->cw && nh == w->ch) return;
     w->ww = w->cw = nw > 0 ? nw : 1; w->wh = w->ch = nh > 0 ? nh : 1;
@@ -325,6 +524,14 @@ static void do_event(const SDL_Event *e) {
     case SDL_EVENT_WINDOW_FOCUS_LOST:
         for (lgwin *w = g_tops; w; w = w->next) if (w->sw && SDL_GetWindowID(w->sw) == e->window.windowID) lg_active(w, 0);
         break;
+    case SDL_EVENT_WINDOW_MOVED:
+        /* the compositor moved it, or obeyed a move: either way its origin is the answer, not the
+         * request - and every desktop-facing coordinate is measured from it */
+        { lgwin *w = win_of_id(e->window.windowID); if (w) refresh_origin(w); }
+        break;
+    case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+        { lgwin *t = win_of_id(e->window.windowID); if (t && g_hover == t) hover_set(0); }
+        break;
     case SDL_EVENT_KEY_DOWN: { uint32_t vk = vk_of(e->key.scancode); if (vk) key_ev(vk, 1, e->key.repeat); break; }
     case SDL_EVENT_KEY_UP:   { uint32_t vk = vk_of(e->key.scancode); if (vk) key_ev(vk, 0, 0); break; }
     case SDL_EVENT_TEXT_INPUT: {
@@ -339,13 +546,13 @@ static void do_event(const SDL_Event *e) {
         }
         break;
     }
-    case SDL_EVENT_MOUSE_MOTION: mouse_move((int)e->motion.x, (int)e->motion.y); break;
-    case SDL_EVENT_MOUSE_BUTTON_DOWN: mouse_btn(e->button.button, 1, e->button.x, e->button.y); break;
-    case SDL_EVENT_MOUSE_BUTTON_UP: mouse_btn(e->button.button, 0, e->button.x, e->button.y); break;
+    case SDL_EVENT_MOUSE_MOTION: mouse_move(e->motion.windowID, e->motion.x, e->motion.y); break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN: mouse_btn(e->button.button, 1, e->button.windowID, e->button.x, e->button.y); break;
+    case SDL_EVENT_MOUSE_BUTTON_UP: mouse_btn(e->button.button, 0, e->button.windowID, e->button.x, e->button.y); break;
     case SDL_EVENT_MOUSE_WHEEL: {
-        float fx, fy; int x, y, cx, cy; SDL_GetMouseState(&fx, &fy); x = (int)fx; y = (int)fy;
-        lgwin *w = hit((int)x, (int)y, &cx, &cy); if (!w) break;
-        lg_post((uint64_t)w, 0x020a, (uint64_t)(int64_t)((int16_t)(-e->wheel.y * 120) << 16), (int64_t)((uint32_t)(uint16_t)cy << 16 | (uint16_t)cx));
+        lgwin *t = win_of_id(e->wheel.windowID); if (!t) break;
+        int ox, oy; win_origin(t, &ox, &oy);
+        wheel_at((int)e->wheel.y, ox + (int)e->wheel.mouse_x, oy + (int)e->wheel.mouse_y);
         break;
     }
     default: break;
@@ -360,12 +567,13 @@ static void script_load(void) {
     for (char *tok = strtok(buf, " "); tok && g_nev < 64; tok = strtok(0, " ")) {
         int at, a = 0, b = 0; char kind[32], arg[256] = {0};
         if (sscanf(tok, "%d:%31[^:]:%255s", &at, kind, arg) < 2) continue;
-        if (!strcmp(kind, "move") || !strcmp(kind, "resize")) { if (arg[0]) sscanf(arg, "%d,%d", &a, &b); }
+        if (!strcmp(kind, "move") || !strcmp(kind, "resize") || !strcmp(kind, "cmove")) { if (arg[0]) sscanf(arg, "%d,%d", &a, &b); }
         else if (arg[0]) a = (int)strtol(arg, 0, 0);
         lev *e = &g_ev[g_nev++]; e->at = at; e->a = a; e->b = b;
         e->kind = !strcmp(kind, "keydown") ? 1 : !strcmp(kind, "keyup") ? 2 : !strcmp(kind, "char") ? 3 :
                   !strcmp(kind, "move") ? 4 : !strcmp(kind, "down") ? 5 : !strcmp(kind, "up") ? 6 :
-                  !strcmp(kind, "close") ? 7 : !strcmp(kind, "resize") ? 8 : 0;
+                  !strcmp(kind, "close") ? 7 : !strcmp(kind, "resize") ? 8 : !strcmp(kind, "wheel") ? 9 :
+                  !strcmp(kind, "cmove") ? 10 : !strcmp(kind, "cdown") ? 11 : !strcmp(kind, "cup") ? 12 : 0;
     }
 }
 
@@ -382,11 +590,18 @@ void lp_event_script(void) {
                   break; }
         case 2: key_ev((uint32_t)e->a, 0, 0); break;
         case 3: { lgwin *w = top_focus(); if (w) lg_post((uint64_t)w, 0x0102, (uint64_t)e->a, 1); break; }
-        case 4: mouse_move(e->a, e->b); break;
-        case 5: mouse_btn(e->a ? e->a : SDL_BUTTON_LEFT, 1, (float)g_lp_mx, (float)g_lp_my); break;
-        case 6: mouse_btn(e->a ? e->a : SDL_BUTTON_LEFT, 0, (float)g_lp_mx, (float)g_lp_my); break;
+        case 4: script_move(e->a, e->b); break;
+        case 5: script_btn(e->a ? e->a : SDL_BUTTON_LEFT, 1); break;
+        case 6: script_btn(e->a ? e->a : SDL_BUTTON_LEFT, 0); break;
         case 7: for (lgwin *w = g_tops; w; w = w->next) if (!w->dead) lg_post((uint64_t)w, 0x0010, 0, 0); break;
         case 8: { lgwin *w = top_focus(); if (w) resized(w, e->a, e->b); break; }
+        case 9: wheel_at(e->a, g_lp_mx, g_lp_my); break;
+        /* c-prefixed: the pointer is already in the client's space, which is the space SDL's own mouse
+         * events arrive in (see mouse_btn/mouse_move) - a test that wants to stand in for the driver
+         * rather than for a hand on the desk says it this way */
+        case 10: { lgwin *w = top_focus(); if (!w) w = g_tops; if (w) { g_cx = e->a; g_cy = e->b; move_at(w, e->a, e->b); } break; }
+        case 11: case 12: { lgwin *w = top_focus(); if (!w) w = g_tops;
+                            if (w) btn_at(e->a ? e->a : SDL_BUTTON_LEFT, e->kind == 11, w, g_cx, g_cy); break; }
         default: break;
         }
     }
@@ -445,6 +660,12 @@ void lp_dump(void) {
     g_closing = 1;
     lgwin *w = 0;
     for (lgwin *q = g_tops; q; q = q->next) if (!q->client && q->px) { w = q; break; }
+    /* A pinned frame wins over the window: the window holds the last frame the program presented,
+     * and "last" is not a frame a test can name. */
+    if (pin_frame() >= 0 && g_snap && write_png(p, g_snap, g_snapw, g_snaph)) {
+        printf("shot %s %dx%d (frame %ld)\n", p, g_snapw, g_snaph, pin_frame());
+        return;
+    }
     if (w && write_png(p, w->px, w->cw, w->ch)) { printf("shot %s %dx%d\n", p, w->cw, w->ch); return; }
     if (g_snap && write_png(p, g_snap, g_snapw, g_snaph)) { printf("shot %s %dx%d (last frame)\n", p, g_snapw, g_snaph); return; }
     lg_warn("DAISY_SHOT: no frame was ever presented");

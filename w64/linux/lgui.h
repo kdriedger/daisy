@@ -42,6 +42,7 @@ typedef struct lgwin {
     int client;                          /* 1: client of a parent (child window) - never has an SDL window */
     int hotx, hoty, minw, minh, maxw, maxh;
     int cur;                             /* cursor id */
+    int trk;                             /* TrackMouseEvent(TME_LEAVE) asked for a WM_MOUSELEAVE */
     int ownDC;
     int dying;                           /* WM_DESTROY is being delivered: no re-entry */
 } lgwin;

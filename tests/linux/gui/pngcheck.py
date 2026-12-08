@@ -20,6 +20,13 @@ Assertions, one per argument after the size:
     sample:X,Y,RRGGBB,TOL        the pixel at X,Y is within TOL of that colour in every channel -
                                  for a point a rasteriser interpolated, where the exact value is
                                  the driver's arithmetic rather than the program's intent
+    changed:X0,Y0,X1,Y1,MIN[,TOL] at least MIN pixels in the box differ from the same box of the
+                                 --against image by more than TOL (24) in some channel
+    same:X0,Y0,X1,Y1,MAX[,TOL]   at most MAX pixels in the box differ from that image
+                                 A widget's answer is a different picture, but the pixels of
+                                 "counter = 1" are a font raster, not a promise; the two frames
+                                 are compared instead, in one box, with every pixel outside it
+                                 held still by the `same` on the box that did not move.
 The image must be 8-bit RGBA - what plat.c writes - and every chunk CRC must verify, so a
 truncated or malformed capture fails here rather than being read as blank.
 """
@@ -73,11 +80,22 @@ def main(argv):
     path, size = argv[1], argv[2]
     ew, eh = (int(v) for v in size.lower().split('x'))
     W, H, px = read_png(path)
+    specs, against, bpx = [], None, None
+    for a in argv[3:]:
+        if a.startswith('--against='):
+            against = a.split('=', 1)[1]
+        else:
+            specs.append(a)
+    if against:
+        bW, bH, bpx = read_png(against)
+        if (bW, bH) != (W, H):
+            print('FAIL  %s is %dx%d, --against %s is %dx%d' % (path, W, H, against, bW, bH))
+            return 1
     bad = 0
     if (W, H) != (ew, eh):
         print('FAIL  %s is %dx%d, expected %dx%d' % (path, W, H, ew, eh))
         return 1
-    for spec in argv[3:]:
+    for spec in specs:
         kind, rest = spec.split(':', 1)
         f = rest.split(',')
         if kind == 'sample':
@@ -95,6 +113,18 @@ def main(argv):
         x0, y0, x1, y1 = (int(v) for v in f[:4])
         if x0 < 0 or y0 < 0 or x1 > W or y1 > H or x1 <= x0 or y1 <= y0:
             print('FAIL  bad box in %s' % spec); bad += 1; continue
+        if kind in ('changed', 'same'):
+            if not against:
+                print('FAIL  %s needs an --against image' % spec); bad += 1; continue
+            tol = int(f[5]) if len(f) > 5 else 24
+            moved = sum(1 for y in range(y0, y1) for x in range(x0, x1)
+                        if max(abs(px[y * W + x][i] - bpx[y * W + x][i]) for i in range(3)) > tol)
+            ok = moved >= int(f[4]) if kind == 'changed' else moved <= int(f[4])
+            print('%s  %-42s %d pixels moved (>%d from %s), allowed %s %s'
+                  % ('ok  ' if ok else 'FAIL', spec, moved, tol, against.rsplit('/', 1)[-1],
+                     'at least' if kind == 'changed' else 'at most', f[4]))
+            bad += 0 if ok else 1
+            continue
         c = arg_rgb(f[4])
         hits = sum(1 for y in range(y0, y1) for x in range(x0, x1) if px[y * W + x][:3] == c)
         total = (x1 - x0) * (y1 - y0)

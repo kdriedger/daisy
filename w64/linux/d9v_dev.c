@@ -6,6 +6,13 @@
  * the API allows, without a render pass object to hold it open.
  */
 #include "linux/d9v.h"
+#include <stdarg.h>
+
+static void say(const char *fmt, ...) {
+    va_list ap; va_start(ap, fmt);
+    fputs("d3d9: ", stderr); vfprintf(stderr, fmt, ap); fputc('\n', stderr);
+    va_end(ap);
+}
 
 typedef struct { d9v_obj hdr; d9v_dev *dev; } d9v_devh;
 
@@ -233,5 +240,14 @@ void d9v_present(d9v_dev *d) {
     /* B8G8R8A8 in memory is A,R,G,B by dword: exactly the 0xAARRGGBB this layer's surfaces use */
     if (d->win) lp_frame_argb(d->win, d->rhost, d->w, d->h);
     else lp_frame_snap(d->rhost, d->w, d->h);     /* no window: the frame still has to reach a shot */
+    if (d9v_trace()) {
+        /* A frame the GPU dropped shows up here and nowhere else: the command stream can be
+         * identical and the pixels still differ, so the readback itself has to be compared. */
+        const uint8_t *b = (const uint8_t *)d->rhost;
+        size_t nb = (size_t)d->w * d->h * 4;
+        uint32_t h1 = 2166136261u, h2 = 0;
+        for (size_t i = 0; i < nb; i++) { h1 = (h1 ^ b[i]) * 16777619u; h2 = (h2 + b[i]) * 16777619u; }
+        say("frame %ld readback fnv %08x/%08x", (long)d->frames + 1, h1, h2);
+    }
     d->frames++;
 }

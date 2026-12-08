@@ -242,13 +242,29 @@ void d9v_tex_upload(d9v_res *t) {
     (void)d;
 }
 
-/* D3DLOCKED_RECT is { INT Pitch; void *pBits; } with the pointer 8-aligned in the 64-bit ABI */
+/* D3DLOCKED_RECT is { INT Pitch; void *pBits; } with the pointer 8-aligned in the 64-bit ABI.
+ *
+ * pBits is the corner of the *locked rectangle*, not of the texture: the caller writes its first row
+ * there and walks on by Pitch, which is the texture's own row stride and not the rectangle's width.
+ * A sub-rectangle lock is how a program updates part of a texture - Dear ImGui 1.93 does exactly
+ * that, one rectangle per glyph batch on its font atlas - so a pBits that ignores the rectangle
+ * makes every one of those batches overwrite the atlas' top-left corner instead of the cell it was
+ * meant for. The atlas then depends on which glyphs the demo happened to touch, which is why the
+ * frame that came out of it differed from run to run while the command stream did not. */
 static uint64_t lock_rect(d9v_res *t, const uint64_t *a) {
     uint32_t level = (uint32_t)a[1];
     uint32_t *out = (uint32_t *)(uintptr_t)a[2];
+    const int32_t *rect = (const int32_t *)(uintptr_t)a[3];      /* RECT *pRect, or null for all of it */
     if (!out || level) return D3DERR_INVALIDCALL;
+    int32_t x = 0, y = 0;
+    if (rect) { x = rect[0]; y = rect[1]; }
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (x > t->w) x = t->w;
+    if (y > t->h) y = t->h;
     out[0] = (uint32_t)t->pitch;
-    *(uint64_t *)(out + 2) = (uint64_t)(uintptr_t)t->shadow;
+    *(uint64_t *)(out + 2) = (uint64_t)(uintptr_t)((uint8_t *)t->shadow + (size_t)y * (size_t)t->pitch
+                                                  + (size_t)x * 4);
     t->lockcount++;
     return D3D_OK;
 }
@@ -312,9 +328,17 @@ uint64_t d9v_surf_call(void *self, uint32_t idx, const uint64_t *a) {
     }
     case D9V_M_IDirect3DSurface9_LockRect: {
         uint32_t *out = (uint32_t *)(uintptr_t)a[1];
+        const int32_t *rect = (const int32_t *)(uintptr_t)a[2];  /* RECT *pRect, or null for all of it */
         if (!out || !s->shadow) return D3DERR_INVALIDCALL;
+        int32_t x = 0, y = 0;
+        if (rect) { x = rect[0]; y = rect[1]; }
+        if (x < 0) x = 0;
+        if (y < 0) y = 0;
+        if (x > s->w) x = s->w;
+        if (y > s->h) y = s->h;
         out[0] = (uint32_t)s->pitch;
-        *(uint64_t *)(out + 2) = (uint64_t)(uintptr_t)s->shadow;
+        *(uint64_t *)(out + 2) = (uint64_t)(uintptr_t)((uint8_t *)s->shadow + (size_t)y * (size_t)s->pitch
+                                                      + (size_t)x * 4);
         return D3D_OK;
     }
     case D9V_M_IDirect3DSurface9_UnlockRect:
