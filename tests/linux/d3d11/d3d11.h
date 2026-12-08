@@ -33,6 +33,12 @@ typedef struct ID3D11ShaderResourceView ID3D11ShaderResourceView;
 typedef struct ID3D11ShaderResourceViewVtbl ID3D11ShaderResourceViewVtbl;
 typedef struct ID3D11SamplerState ID3D11SamplerState;
 typedef struct ID3D11SamplerStateVtbl ID3D11SamplerStateVtbl;
+typedef struct IDXGIDevice IDXGIDevice;
+typedef struct IDXGIDeviceVtbl IDXGIDeviceVtbl;
+typedef struct IDXGIAdapter IDXGIAdapter;
+typedef struct IDXGIAdapterVtbl IDXGIAdapterVtbl;
+typedef struct IDXGIFactory IDXGIFactory;
+typedef struct IDXGIFactoryVtbl IDXGIFactoryVtbl;
 
 struct ID3D11DeviceVtbl {
     HRESULT (STDMETHODCALLTYPE *QueryInterface)(ID3D11Device * This, const void * riid, void ** ppvObject);   /* 0 */
@@ -347,6 +353,52 @@ struct ID3D11SamplerStateVtbl {
 };
 struct ID3D11SamplerState { const ID3D11SamplerStateVtbl *lpVtbl; };
 
+struct IDXGIDeviceVtbl {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(IDXGIDevice * This, const void * riid, void ** ppvObject);   /* 0 */
+    ULONG (STDMETHODCALLTYPE *AddRef)(IDXGIDevice * This);   /* 1 */
+    ULONG (STDMETHODCALLTYPE *Release)(IDXGIDevice * This);   /* 2 */
+    void *SetPrivateData;   /* 3, unused by a fixture */
+    void *SetPrivateDataInterface;   /* 4, unused by a fixture */
+    void *GetPrivateData;   /* 5, unused by a fixture */
+    HRESULT (STDMETHODCALLTYPE *GetParent)(IDXGIDevice * This, const void * riid, void ** ppParent);   /* 6 */
+    HRESULT (STDMETHODCALLTYPE *GetAdapter)(IDXGIDevice * This, IDXGIAdapter ** ppAdapter);   /* 7 */
+    void *CreateSurface;   /* 8, unused by a fixture */
+    void *QueryResourceResidency;   /* 9, unused by a fixture */
+    void *SetGPUThreadPriority;   /* 10, unused by a fixture */
+    void *GetGPUThreadPriority;   /* 11, unused by a fixture */
+};
+struct IDXGIDevice { const IDXGIDeviceVtbl *lpVtbl; };
+
+struct IDXGIAdapterVtbl {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(IDXGIAdapter * This, const void * riid, void ** ppvObject);   /* 0 */
+    ULONG (STDMETHODCALLTYPE *AddRef)(IDXGIAdapter * This);   /* 1 */
+    ULONG (STDMETHODCALLTYPE *Release)(IDXGIAdapter * This);   /* 2 */
+    void *SetPrivateData;   /* 3, unused by a fixture */
+    void *SetPrivateDataInterface;   /* 4, unused by a fixture */
+    void *GetPrivateData;   /* 5, unused by a fixture */
+    HRESULT (STDMETHODCALLTYPE *GetParent)(IDXGIAdapter * This, const void * riid, void ** ppParent);   /* 6 */
+    void *EnumOutputs;   /* 7, unused by a fixture */
+    HRESULT (STDMETHODCALLTYPE *GetDesc)(IDXGIAdapter * This, DXGI_ADAPTER_DESC * pDesc);   /* 8 */
+    void *CheckInterfaceSupport;   /* 9, unused by a fixture */
+};
+struct IDXGIAdapter { const IDXGIAdapterVtbl *lpVtbl; };
+
+struct IDXGIFactoryVtbl {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(IDXGIFactory * This, const void * riid, void ** ppvObject);   /* 0 */
+    ULONG (STDMETHODCALLTYPE *AddRef)(IDXGIFactory * This);   /* 1 */
+    ULONG (STDMETHODCALLTYPE *Release)(IDXGIFactory * This);   /* 2 */
+    void *SetPrivateData;   /* 3, unused by a fixture */
+    void *SetPrivateDataInterface;   /* 4, unused by a fixture */
+    void *GetPrivateData;   /* 5, unused by a fixture */
+    HRESULT (STDMETHODCALLTYPE *GetParent)(IDXGIFactory * This, const void * riid, void ** ppParent);   /* 6 */
+    void *EnumAdapters;   /* 7, unused by a fixture */
+    void *MakeWindowAssociation;   /* 8, unused by a fixture */
+    void *GetWindowAssociation;   /* 9, unused by a fixture */
+    void *CreateSwapChain;   /* 10, unused by a fixture */
+    void *CreateSoftwareAdapter;   /* 11, unused by a fixture */
+};
+struct IDXGIFactory { const IDXGIFactoryVtbl *lpVtbl; };
+
 /* The sixteen bytes a program passes to QueryInterface, as the Windows headers define
  * them. The runtime carries the same table (w64/linux/d11v_vtbl.inc), so a program's own
  * copy and the answer it gets agree by construction. */
@@ -363,3 +415,6 @@ static const GUID IID_ID3D11InputLayout = {0xe4819ddc, 0x4cf0, 0x4025, {0xbd, 0x
 static const GUID IID_ID3D11Buffer = {0x48570b85, 0xd1ee, 0x4fcd, {0xa2, 0x50, 0xeb, 0x35, 0x07, 0x22, 0xb0, 0x37}};
 static const GUID IID_ID3D11ShaderResourceView = {0xb0e06fe0, 0x8192, 0x4e1a, {0xb1, 0xca, 0x36, 0xd7, 0x41, 0x47, 0x10, 0xb2}};
 static const GUID IID_ID3D11SamplerState = {0xda6fea51, 0x564c, 0x4487, {0x98, 0x10, 0xf0, 0xd0, 0xf9, 0xb4, 0xe3, 0xa5}};
+static const GUID IID_IDXGIDevice = {0x54ec77fa, 0x1377, 0x44e6, {0x8c, 0x32, 0x88, 0xfd, 0x5f, 0x44, 0xc8, 0x4c}};
+static const GUID IID_IDXGIAdapter = {0x2411e7e1, 0x12ac, 0x4ccf, {0xbd, 0x14, 0x97, 0x98, 0xe8, 0x53, 0x4d, 0xc0}};
+static const GUID IID_IDXGIFactory = {0x7b7166ec, 0x21c7, 0x44ae, {0xb2, 0x1a, 0xc9, 0xae, 0x32, 0x1a, 0xe3, 0x69}};

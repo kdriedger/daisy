@@ -97,3 +97,22 @@ ID3D11SamplerState	HRESULT	QueryInterface	ID3D11SamplerState *This, const void *
 ID3D11SamplerState	ULONG	AddRef	ID3D11SamplerState *This
 ID3D11SamplerState	ULONG	Release	ID3D11SamplerState *This
 ID3D11SamplerState	void	GetDesc	ID3D11SamplerState *This, D3D11_SAMPLER_DESC *pDesc
+
+# ---- DXGI, as Dear ImGui's DX11 back end walks it --------------------------------------------
+# The back end logs its adapter by walking device -> IDXGIDevice -> IDXGIAdapter -> IDXGIFactory
+# with QueryInterface and GetParent, and keeps its own pd3dDevice assignment inside that walk:
+# without these three interfaces the walk never completes and the pointer stays null.
+IDXGIDevice	HRESULT	QueryInterface	IDXGIDevice *This, const void *riid, void **ppvObject
+IDXGIDevice	ULONG	AddRef	IDXGIDevice *This
+IDXGIDevice	ULONG	Release	IDXGIDevice *This
+IDXGIDevice	HRESULT	GetParent	IDXGIDevice *This, const void *riid, void **ppParent
+IDXGIDevice	HRESULT	GetAdapter	IDXGIDevice *This, IDXGIAdapter **ppAdapter
+IDXGIAdapter	HRESULT	QueryInterface	IDXGIAdapter *This, const void *riid, void **ppvObject
+IDXGIAdapter	ULONG	AddRef	IDXGIAdapter *This
+IDXGIAdapter	ULONG	Release	IDXGIAdapter *This
+IDXGIAdapter	HRESULT	GetParent	IDXGIAdapter *This, const void *riid, void **ppParent
+IDXGIAdapter	HRESULT	GetDesc	IDXGIAdapter *This, DXGI_ADAPTER_DESC *pDesc
+IDXGIFactory	HRESULT	QueryInterface	IDXGIFactory *This, const void *riid, void **ppvObject
+IDXGIFactory	ULONG	AddRef	IDXGIFactory *This
+IDXGIFactory	ULONG	Release	IDXGIFactory *This
+IDXGIFactory	HRESULT	GetParent	IDXGIFactory *This, const void *riid, void **ppParent

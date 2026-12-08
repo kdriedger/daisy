@@ -26,7 +26,8 @@
 /* Objects the D3D11 side owns. The kinds are disjoint from d9v.h's so one dispatch can tell whose
  * object it was handed. */
 enum { K_D11_DEV = 100, K_D11_CTX, K_D11_TEX, K_D11_RTV, K_D11_DSV, K_D11_SWAP, K_D11_BUF,
-       K_D11_VS, K_D11_PS, K_D11_IL, K_D11_SRV, K_D11_SAMP };
+       K_D11_VS, K_D11_PS, K_D11_IL, K_D11_SRV, K_D11_SAMP,
+       K_D11_DXGIDEV, K_D11_DXGIAD, K_D11_DXGIFACT };
 
 typedef struct d11v_tex d11v_tex;
 typedef struct d11v_view d11v_view;
@@ -34,6 +35,15 @@ typedef struct d11v_swap d11v_swap;
 typedef struct d11v_dev d11v_dev;
 typedef struct d11v_ctxobj d11v_ctxobj;
 typedef struct d11v_spvblob d11v_spvblob;
+
+/* DXGI's object chain, as far as a renderer walks it: a device answers QueryInterface for
+ * IDXGIDevice, whose parent is the IDXGIAdapter, whose parent is the IDXGIFactory.  One object
+ * shape and a level, because all three answer the same object methods plus one of their own. */
+typedef struct d11v_dxgi {
+    d9v_obj hdr;
+    struct d11v_dev *dev;
+    uint32_t level;               /* 0 IDXGIDevice, 1 IDXGIAdapter, 2 IDXGIFactory */
+} d11v_dxgi;
 
 /* A shader as the program gave it: DXBC bytes in, and the SPIR-V a build-time bake made of exactly
  * those bytes.  No module here was compiled at run time, and a blob the bake never saw has blob ==
@@ -122,6 +132,8 @@ struct d11v_dev {
     VkDescriptorPool dpool;
     VkPipelineLayout lplain;      /* every pipeline shares it: constants at 0..3, textures at 16..23 */
     struct d11v_pipe1 *pipes; int npipes;
+    /* the DXGI chain, made on first QueryInterface and kept for the device's lifetime */
+    d11v_dxgi *dg_dev, *dg_ad, *dg_fact;
 };
 
 struct d11v_ctxobj {

@@ -153,6 +153,9 @@ static const char *const *names_of(uint32_t kind) {
     static const char *const il[] = {"ID3D11InputLayout", "ID3D11DeviceChild", "IUnknown", 0};
     static const char *const srv[] = {"ID3D11ShaderResourceView", "ID3D11View", "ID3D11DeviceChild", "IUnknown", 0};
     static const char *const samp[] = {"ID3D11SamplerState", "ID3D11DeviceChild", "IUnknown", 0};
+    static const char *const dgd[] = {"IDXGIDevice", "IDXGIObject", "IUnknown", 0};
+    static const char *const dad[] = {"IDXGIAdapter", "IDXGIObject", "IUnknown", 0};
+    static const char *const dfc[] = {"IDXGIFactory", "IDXGIObject", "IUnknown", 0};
     switch (kind) {
     case K_D11_DEV: return dev;
     case K_D11_CTX: return ctx;
@@ -166,6 +169,9 @@ static const char *const *names_of(uint32_t kind) {
     case K_D11_IL: return il;
     case K_D11_SRV: return srv;
     case K_D11_SAMP: return samp;
+    case K_D11_DXGIDEV: return dgd;
+    case K_D11_DXGIAD: return dad;
+    case K_D11_DXGIFACT: return dfc;
     default: return 0;
     }
 }
@@ -184,10 +190,53 @@ static const char *iid_name(const void *iid) {
 #define E_POINTER_ ((int32_t)0x80004003u)
 #define FAILED_D11(hr) (((int32_t)(hr)) < 0)
 
+/* ---- the DXGI chain: a device, its adapter, that adapter's factory ---------------------------- */
+static int32_t obj_qi(d9v_obj *o, const void *iid, void **out, const char *what);
+
+static d11v_dxgi *dxgi_new(d11v_dev *d, uint32_t level) {
+    d11v_dxgi *g = d11v_obj_new(sizeof *g,
+                                level == 0 ? K_D11_DXGIDEV : level == 1 ? K_D11_DXGIAD : K_D11_DXGIFACT,
+                                level == 0 ? d11v_vt_IDXGIDevice : level == 1 ? d11v_vt_IDXGIAdapter
+                                                                              : d11v_vt_IDXGIFactory);
+    g->dev = d; g->level = level;
+    return g;
+}
+
+static d11v_dxgi *dxgi_child(d11v_dev *d, uint32_t level) {
+    d11v_dxgi **slot = level == 0 ? &d->dg_dev : level == 1 ? &d->dg_ad : &d->dg_fact;
+    if (!*slot) *slot = dxgi_new(d, level);
+    return *slot;
+}
+
+/* GetParent is the whole walk: device -> adapter, adapter -> factory, and nothing above the
+ * factory.  The program names the interface it wants, so the answer is that interface. */
+static int32_t dxgi_parent(d11v_dxgi *g, const void *iid, void **out, const char *what) {
+    if (!out) return E_POINTER_;
+    *out = 0;
+    if (g->level >= 2) {
+        if (d9v_trace()) say("%s.GetParent: the factory has no parent", what);
+        return 0x80004002u;                                /* E_NOINTERFACE, as DXGI answers */
+    }
+    d11v_dxgi *p = dxgi_child(g->dev, g->level + 1);
+    int32_t hr = obj_qi(&p->hdr, iid, out, what);
+    if (d9v_trace()) say("%s.GetParent -> %s %p", what, iid_name(iid) ? iid_name(iid) : "?", *out);
+    return hr;
+}
+
 static int32_t obj_qi(d9v_obj *o, const void *iid, void **out, const char *what) {
     const char *want = iid_name(iid);
     const char *const *n = names_of(o->kind);
     if (!out) return E_POINTER_;
+    /* A device does not carry the whole DXGI chain: the three objects are made the first time a
+     * renderer asks, because that is the only moment anything knows it will walk them. */
+    if (o->kind == K_D11_DEV && want && !strcmp(want, "IDXGIDevice")) {
+        d11v_dev *d = (d11v_dev *)o;
+        if (!d->dg_dev) d->dg_dev = dxgi_new(d, 0);
+        *out = d->dg_dev; obj_addref(o) /* the chain keeps the device alive */;
+        obj_addref(&d->dg_dev->hdr);
+        if (d9v_trace()) say("device.QueryInterface: IDXGIDevice -> %p", (void *)d->dg_dev);
+        return 0;
+    }
     if (want && n)
         for (int i = 0; n[i]; i++)
             if (!strcmp(n[i], want)) { *out = o; obj_addref(o); return 0; }
@@ -926,6 +975,51 @@ uint64_t d11v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
             memcpy((char *)p + SM_MINLOD, &s->minlod, 4);
             memcpy((char *)p + SM_MAXLOD, &s->maxlod, 4);
             return 0;
+        }
+        break;
+    }
+    case D11V_IF_IDXGIDevice: {
+        d11v_dxgi *g = (d11v_dxgi *)o;
+        switch (m) {
+        case D11V_M_IDXGIDevice_GetParent:
+            return (uint64_t)(uintptr_t)dxgi_parent(g, (const void *)(uintptr_t)a[1], (void **)(uintptr_t)a[2],
+                                                    "IDXGIDevice");
+        case D11V_M_IDXGIDevice_GetAdapter: {
+            d11v_dxgi *ad = dxgi_child(g->dev, 1);
+            if (a[1]) { *(void **)(uintptr_t)a[1] = ad; obj_addref(&ad->hdr); }
+            if (d9v_trace()) say("IDXGIDevice.GetAdapter -> %p", (void *)ad);
+            return 0;
+        }
+        default: break;
+        }
+        break;
+    }
+    case D11V_IF_IDXGIAdapter: {
+        d11v_dxgi *g = (d11v_dxgi *)o;
+        switch (m) {
+        case D11V_M_IDXGIAdapter_GetParent:
+            return (uint64_t)(uintptr_t)dxgi_parent(g, (const void *)(uintptr_t)a[1], (void **)(uintptr_t)a[2],
+                                                    "IDXGIAdapter");
+        case D11V_M_IDXGIAdapter_GetDesc: {
+            void *p = (void *)(uintptr_t)a[1];
+            if (!p) return E_POINTER_;
+            memset(p, 0, 304);                             /* DXGI_ADAPTER_DESC */
+            wr32(p, 256, 0x10de); wr32(p, 260, 0x2482);    /* a name a program can print, nothing more */
+            wr64(p, 272, 6442450944ull);
+            wr64(p, 288, 8589934592ull);
+            return 0;
+        }
+        default: break;
+        }
+        break;
+    }
+    case D11V_IF_IDXGIFactory: {
+        d11v_dxgi *g = (d11v_dxgi *)o;
+        switch (m) {
+        case D11V_M_IDXGIFactory_GetParent:
+            return (uint64_t)(uintptr_t)dxgi_parent(g, (const void *)(uintptr_t)a[1], (void **)(uintptr_t)a[2],
+                                                    "IDXGIFactory");
+        default: break;
         }
         break;
     }

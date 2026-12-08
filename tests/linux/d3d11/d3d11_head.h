@@ -58,6 +58,19 @@ typedef struct {
     UINT Flags;                     /* 64 */
 } DXGI_SWAP_CHAIN_DESC;             /* 72 bytes */
 
+typedef struct { u32 LowPart; i32 HighPart; } DXGI_LUID;   /* LUID, 8 bytes */
+typedef struct {
+    u16 Description[128];           /* 256, WCHAR[128] */
+    UINT VendorId;                  /* 256 */
+    UINT DeviceId;                  /* 260 */
+    UINT SubSysId;                  /* 264 */
+    UINT Revision;                  /* 268 */
+    u64 DedicatedVideoMemory;       /* 272, SIZE_T */
+    u64 DedicatedSystemMemory;      /* 280 */
+    u64 SharedSystemMemory;         /* 288 */
+    DXGI_LUID AdapterLuid;          /* 296 */
+} DXGI_ADAPTER_DESC;                /* 304 bytes */
+
 typedef struct {
     UINT Width, Height, MipLevels, ArraySize;
     DXGI_FORMAT Format;             /* 16 */
