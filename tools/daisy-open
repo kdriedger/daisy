@@ -1,0 +1,321 @@
+#!/usr/bin/env python3
+"""daisy-open <prog.exe> [args...]: open a Windows program with DAISY.
+
+This is the double-click shim. A file manager (Nautilus, Dolphin, ...) hands it a .exe path; it
+converts that program once with the repo's own tools/gui_run.sh (GUI subsystem) or
+tools/linux_run.sh (console subsystem), caches the native ELF under ~/.cache/daisy/<key>/, and then
+runs the ELF - never the .exe, never under Wine, never through an emulator or JIT.
+
+The cache key is the SHA-256 of the .exe plus the DAISY commit, so a rebuilt runtime or a changed
+program both miss the cache and a hit is always the ELF this exact pair produced. A tree with
+uncommitted changes adds "-dirty": a dirty runtime must not be served an ELF a clean one built.
+
+Env:
+  DAISY_ROOT              checkout to build with (default: ~/.config/daisy/open.conf, else
+                          ~/src/daisy-linux)
+  DAISY_CACHE             cache root (default ~/.cache/daisy)
+  DAISY_BUILD_TIMEOUT     seconds a conversion may take (default 900)
+  DAISY_OPEN_NO_TERMINAL  1: run a console program in the inherited tty instead of a terminal
+  DAISY_OPEN_DRYRUN       1: print the command that would run, convert nothing
+  SDL_VIDEODRIVER / DAISY_SHOT / DAISY_EVENTS   passed through untouched (offscreen testing)
+
+Exit code: the program's when it runs in this process, 0 when it was handed to a terminal,
+2 for a bad invocation, 1 when the conversion failed.
+"""
+import fcntl
+import hashlib
+import json
+import os
+import shlex
+import shutil
+import signal
+import struct
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+TIMEOUT = int(os.environ.get("DAISY_BUILD_TIMEOUT") or 900)
+HOME = Path.home()
+
+
+def conf() -> dict:
+    d = {}
+    p = HOME / ".config/daisy/open.conf"
+    try:
+        for line in p.read_text().splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                d[k.strip()] = v.strip().strip('"')
+    except OSError:
+        pass
+    return d
+
+
+def notify(title: str, body: str, urgency: str = "normal", ms: int = 6000) -> None:
+    exe = shutil.which("notify-send")
+    if not exe:
+        return
+    try:
+        subprocess.run([exe, "-a", "DAISY", "-u", urgency, "-t", str(ms), title, body],
+                       timeout=10, check=False,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        pass
+
+
+def pe_info(path: Path):
+    """(subsystem, is_pe32plus) from the optional header; (3, False) when it is not a PE."""
+    try:
+        d = path.read_bytes()[:0x400]
+        pe = struct.unpack_from("<I", d, 0x3C)[0]
+        if d[pe:pe + 4] != b"PE\0\0":
+            return 3, False
+        magic = struct.unpack_from("<H", d, pe + 24)[0]
+        sub = struct.unpack_from("<H", d, pe + 24 + 0x44)[0]
+        return sub, magic == 0x20B
+    except Exception:
+        return 3, False
+
+
+def runtime_ids(root: Path):
+    """(commit, dirty) for the checkout the ELF will be built from."""
+    def git(*a):
+        try:
+            r = subprocess.run(["git", "-C", str(root), *a], capture_output=True, text=True, timeout=60)
+            return r.stdout.strip() if r.returncode == 0 else ""
+        except Exception:
+            return ""
+    return git("rev-parse", "--short=12", "HEAD") or "nogit", bool(git("status", "--porcelain", "--untracked-files=no"))
+
+
+TERMINAL_E = {"alacritty", "kitty", "foot", "wezterm", "xterm", "urxvt", "st", "terminator",
+              "konsole", "xfce4-terminal", "tilix", "ghostty", "rio", "contour"}
+
+
+def terminal_argv(inner):
+    """Wrap argv in the user's terminal: $TERMINAL, else xdg-terminal-exec, else alacritty."""
+    t = shlex.split(os.environ.get("TERMINAL") or "")
+    if not t:
+        t = ["xdg-terminal-exec"]
+    base = os.path.basename(t[0])
+    if base.startswith("xdg-terminal-exec"):
+        return t + inner
+    if base == "gnome-terminal":
+        return t + ["--"] + inner
+    if base in TERMINAL_E:
+        return t + ["-e"] + inner
+    return t + ["-e"] + inner
+
+
+def fail_first_line(log: bytes) -> str:
+    import re
+    txt = log.decode("utf-8", "replace")
+    for pat in (r"undefined symbol:\s*(\S+)",
+                r"undefined reference to\s*[`'\"]?([^'\"\n]+)",
+                r"error:\s*([^\n]+)",
+                r"FAIL\s+([^\n]+)"):
+        m = re.search(pat, txt)
+        if m:
+            return m.group(0).strip()[:200]
+    lines = [l for l in txt.splitlines() if l.strip()]
+    return (lines[-1] if lines else "no output")[:200]
+
+
+def trim_log(path: Path) -> None:
+    """Drop trailing lines a started program wrote before the console build was stopped.
+
+    linux_run.sh runs the program as its last step, so a console conversion can capture a few
+    bytes of program output. The log is a build record: keep the build, drop the debris.
+    """
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return
+    keep = []
+    for line in raw.split(b"\n"):
+        try:
+            s = line.decode("utf-8")
+        except UnicodeDecodeError:
+            s = None
+        printable = s is not None and all(c == "\t" or 0x20 <= ord(c) < 0x7F or ord(c) > 0xA0 for c in s)
+        if printable or not line:
+            keep.append(line)
+        else:
+            break
+    out = b"\n".join(keep)
+    if out != raw:
+        path.write_bytes(out)
+
+
+def build(root: Path, exe: Path, sub: int, stem: str, logf):
+    """Convert exe; return (built_elf_path, seconds) or raise RuntimeError(first log line)."""
+    t0 = time.time()
+    env = dict(os.environ)
+    if sub == 2:
+        # gui_run.sh honours DAISY_BUILD_ONLY=1: link, then stop - the run is ours to do.
+        out = root / "build/linux/gui" / f"gui-{stem}" / f"gui-{stem}"
+        cmd = ["bash", str(root / "tools/gui_run.sh"), str(exe)]
+        r = subprocess.run(cmd, cwd=str(root), env={**env, "DAISY_BUILD_ONLY": "1"},
+                           stdin=subprocess.DEVNULL, stdout=logf, stderr=subprocess.STDOUT,
+                           timeout=TIMEOUT, check=False)
+        if r.returncode != 0 or not (out.exists() and os.access(out, os.X_OK)):
+            raise RuntimeError("link failed" if r.returncode else "no ELF")
+        return out, time.time() - t0
+
+    # Console: linux_run.sh has no build-only switch, so watch for its ELF and stop the process
+    # group the moment the program appears - the conversion is done, the run is not ours yet.
+    out = root / "build/linux/run" / stem / stem
+    try:
+        out.unlink()
+    except FileNotFoundError:
+        pass
+    p = subprocess.Popen(["bash", str(root / "tools/linux_run.sh"), str(exe)], cwd=str(root),
+                         env=env, stdin=subprocess.DEVNULL, stdout=logf,
+                         stderr=subprocess.STDOUT, start_new_session=True)
+    deadline = time.time() + TIMEOUT
+    while True:
+        if p.poll() is not None:
+            break
+        if out.exists() and out.stat().st_size > 0 and os.access(out, os.X_OK):
+            time.sleep(0.2)
+            try:
+                os.killpg(p.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                p.wait(5)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                p.wait()
+            break
+        if time.time() > deadline:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            p.wait()
+            raise RuntimeError(f"timed out after {TIMEOUT}s")
+        time.sleep(0.1)
+    if not (out.exists() and out.stat().st_size > 0 and os.access(out, os.X_OK)):
+        raise RuntimeError("link failed")
+    return out, time.time() - t0
+
+
+def main(argv):
+    if len(argv) < 2 or argv[1] in ("-h", "--help"):
+        sys.stderr.write(__doc__)
+        return 2 if len(argv) < 2 else 0
+    raw = argv[1]
+    args = argv[2:]
+    if raw.startswith("file://"):               # a launcher that hands over a URI, not a path
+        from urllib.parse import unquote
+        raw = unquote(raw[7:])
+    exe = Path(raw)
+    if not exe.is_file():
+        msg = f"no such program: {exe}"
+        print(f"daisy-open: {msg}", file=sys.stderr)
+        notify("DAISY: cannot open", msg, "critical")
+        return 2
+    exe = exe.resolve()
+    stem = exe.stem
+    sub, pe64 = pe_info(exe)
+    if not pe64:
+        msg = f"{exe.name} is not a 64-bit Windows program"
+        print(f"daisy-open: {msg}", file=sys.stderr)
+        notify("DAISY: cannot open", msg, "critical")
+        return 2
+
+    c = conf()
+    root = Path(os.environ.get("DAISY_ROOT") or c.get("DAISY_ROOT") or HOME / "src/daisy-linux").resolve()
+    cache = Path(os.environ.get("DAISY_CACHE") or c.get("DAISY_CACHE") or HOME / ".cache/daisy")
+    if not (root / "tools/gui_run.sh").is_file():
+        msg = f"DAISY checkout not found at {root}"
+        print(f"daisy-open: {msg}", file=sys.stderr)
+        notify("DAISY: cannot open", msg, "critical")
+        return 2
+
+    if os.environ.get("DAISY_OPEN_DRYRUN") == "1":
+        print(f"exe={exe} subsystem={'gui' if sub == 2 else 'console'} root={root} cache={cache}")
+        print(f"elf={cache}/<key>/{stem}")
+        return 0
+
+    commit, dirty = runtime_ids(root)
+    sha = hashlib.sha256(exe.read_bytes()).hexdigest()
+    key = sha[:16] + "-" + commit + ("-dirty" if dirty else "")
+    d = cache / key
+    elf = d / stem
+    meta = d / "meta.json"
+
+    if not (elf.is_file() and os.access(elf, os.X_OK)):
+        cache.mkdir(parents=True, exist_ok=True)
+        # One conversion at a time: the build scripts share build/linux/<kind>/ inside the checkout.
+        with open(cache / ".build.lock", "w") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                notify("DAISY: waiting", f"Another conversion is running; {exe.name} is next.")
+                fcntl.flock(lock, fcntl.LOCK_EX)
+            if not (elf.is_file() and os.access(elf, os.X_OK)):   # someone else may have built it
+                notify("DAISY: converting", f"Converting {exe.name} with DAISY, this takes a few minutes.",
+                       ms=12000)
+                t0 = time.time()
+                d.mkdir(parents=True, exist_ok=True)
+                with open(d / "build.log", "wb") as logf:
+                    try:
+                        out, secs = build(root, exe, sub, stem, logf)
+                    except (RuntimeError, subprocess.TimeoutExpired) as e:
+                        try:
+                            log = (d / "build.log").read_bytes()
+                        except OSError:
+                            log = str(e).encode()
+                        line = fail_first_line(log)
+                        print(f"daisy-open: {exe.name}: {line}", file=sys.stderr)
+                        print(f"daisy-open: full log: {d / 'build.log'}", file=sys.stderr)
+                        notify("DAISY: conversion failed",
+                               f"{exe.name} - {line}\nFull log: {d / 'build.log'}", "critical", 30000)
+                        return 1
+                tmp = d / (stem + ".tmp")
+                trim_log(d / "build.log")
+                shutil.copy2(out, tmp)
+                os.chmod(tmp, 0o755)
+                os.replace(tmp, elf)
+                meta.write_text(json.dumps({
+                    "exe": str(exe), "exe_sha256": sha, "daisy_commit": commit,
+                    "daisy_dirty": dirty, "root": str(root), "subsystem": sub,
+                    "kind": "gui" if sub == 2 else "console", "elf": str(elf),
+                    "built_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                }, indent=1) + "\n")
+                notify("DAISY: ready", f"{exe.name} converted in {secs:.0f}s; starting.")
+
+    cwd = str(exe.parent)
+    if sub == 2:
+        # GUI: this process becomes the program, cwd = the folder the .exe lives in, so it finds
+        # its own data files exactly as it would on Windows.
+        os.chdir(cwd)
+        os.execv(str(elf), [str(elf)] + args)
+
+    # Console: open it in the user's terminal, holding it open with the exit status.
+    if os.environ.get("DAISY_OPEN_NO_TERMINAL") == "1" or not (
+            os.environ.get("TERMINAL") or shutil.which("xdg-terminal-exec") or shutil.which("alacritty")):
+        os.chdir(cwd)
+        os.execv(str(elf), [str(elf)] + args)
+    script = 'cd "$1" || exit 1; shift; "$@"; rc=$?; echo; ' \
+             'echo "[daisy] exited $rc - press Enter to close"; read -r _'
+    inner = ["bash", "-c", script, "daisy", cwd, str(elf)] + args
+    try:
+        subprocess.Popen(terminal_argv(inner), cwd=cwd, start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as e:
+        print(f"daisy-open: no terminal ({e}); running in place", file=sys.stderr)
+        os.chdir(cwd)
+        os.execv(str(elf), [str(elf)] + args)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

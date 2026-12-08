@@ -347,3 +347,68 @@ bash tests/linux/d3d9/run.sh g1                # the same program, judged
 That lane runs it twice, offscreen: once closing at 300 ms and once clicking the demo window's
 checkbox first, then checks the two PNGs - the demo window is there in the first and gone in the
 second, and the text is neutral rather than one channel of the atlas.
+
+## Double-click: an `.exe` opens with DAISY
+
+`tools/daisy-open` is the same conversion, triggered from a file manager instead of a shell. It
+builds the program once, caches the native ELF, and from then on runs the ELF - never the `.exe`,
+never Wine, never an emulator or a JIT.
+
+```sh
+bash tools/daisy-install-handler.sh          # user-level: no root, no binfmt_misc
+bash tools/daisy-install-handler.sh --uninstall
+```
+
+That writes `~/.local/share/applications/daisy-open.desktop`, makes it the default handler for
+`application/x-ms-dos-executable`, `application/x-msdownload`,
+`application/vnd.microsoft.portable-executable` and `application/x-dosexec` (`update-desktop-database`
++ `xdg-mime default`), and records the checkout in `~/.config/daisy/open.conf` - a file manager
+inherits no environment, so `DAISY_ROOT` has to be written down. `--root DIR` points it at a
+different checkout; `--uninstall` removes the desktop entry, drops its lines from
+`~/.config/mimeapps.list` and leaves `~/.cache/daisy` alone.
+
+The cache key is the SHA-256 of the `.exe` plus the DAISY commit, so a rebuilt runtime or an edited
+program both miss and a hit is exactly the ELF that pair produced. A checkout with uncommitted
+changes to tracked files adds `-dirty`, so a dirty runtime is never served an ELF a clean one made.
+
+```
+~/.cache/daisy/<sha16>-<commit>/
+    <name>        the native ELF the shim runs
+    meta.json     exe path, sha256, commit, subsystem, build time
+    build.log     what the conversion said - the first place to look when one fails
+```
+
+A GUI program (PE subsystem 2) is built with `tools/gui_run.sh` under `DAISY_BUILD_ONLY=1` and then
+executed with the working directory set to the folder the `.exe` lives in, so it finds its own data
+files. A console program (subsystem 3) is built with `tools/linux_run.sh` and opened in `$TERMINAL`
+(then `xdg-terminal-exec`, then `alacritty`), which holds the window open with the exit status.
+
+Two notifications bracket every first run - *Converting `<name>` with DAISY, this takes a few
+minutes* and *`<name>` converted in Ns* - so a slow conversion never looks like a dead double-click.
+A failure is a notification with the first error line and the path of the full log, and exit code 1.
+
+Judged on this laptop, headless, nothing on the desktop:
+
+```sh
+# console: the msys2 zstd, converted and run, 6.6 s then 0.06 s
+S=/tmp/shim && mkdir -p $S && cp build/msys2/mingw64/bin/{zstd.exe,libzstd.dll,libz-1.dll} $S/
+echo "hello daisy" > $S/file.txt
+DAISY_OPEN_NO_TERMINAL=1 tools/daisy-open $S/zstd.exe --version
+# *** Zstandard CLI (64-bit) v1.6.0, by Yann Collet ***
+DAISY_OPEN_NO_TERMINAL=1 tools/daisy-open $S/zstd.exe file.txt   # $S/file.txt.zst: cwd is the exe's folder
+DAISY_OPEN_NO_TERMINAL=1 tools/daisy-open $S/zstd.exe --version  # second run: cache hit, 0.06 s
+
+# GUI: e1 through the shim, offscreen, 10.7 s then 0.8 s
+export SDL_VIDEODRIVER=offscreen DAISY_EVENTS="400:close" DAISY_SHOT=/tmp/e1-shim.png
+tools/daisy-open build/win/e1.exe            # prints "e1 ok", writes /tmp/e1-shim.png
+python3 -I tests/linux/gui/pngcheck.py /tmp/e1-shim.png 200x120 count:0,0,200,40,cc0000,7000
+```
+
+`DAISY_OPEN_NO_TERMINAL=1` keeps a console program in the calling shell; `DAISY_OPEN_DRYRUN=1` prints
+the paths and the subsystem and converts nothing. Both exist for tests - a real double-click uses
+neither. `SDL_VIDEODRIVER`, `DAISY_SHOT` and `DAISY_EVENTS` pass through untouched, which is how the
+GUI line above stays off the desktop.
+
+Invalidating: delete `~/.cache/daisy` (all programs) or one `<key>` directory. Nothing else holds
+state, and the checkout is never written to - builds land in its own gitignored `build/linux/`.
+
