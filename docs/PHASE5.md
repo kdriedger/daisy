@@ -644,3 +644,55 @@ by name when a program does reach one.
 
 `tests/linux/d3d11/run.sh h4` re-runs all four lanes; the other three rungs and the d3d9/gui gates
 are unchanged.
+
+## PHASE 5c, rung i4: Dear ImGui's DX12 example
+
+i1-i3 are fixtures written here. i4 is the specimen: Dear ImGui v1.93.1's own
+`examples/example_win32_directx12`, built straight from the tag by
+`tools/imgui_build.sh --dx12` and run headless, with nothing in that tree edited. Its DX12 back end
+is a program that assumes a real device: it records a root signature whose parameter 0 is sixteen
+32-bit constants (the projection matrix, pushed with `SetGraphicsRoot32BitConstants`), a descriptor
+table for the font atlas, and a static sampler; it takes CPU descriptor handles as pointers into a
+heap and adds increments to them; it waits on a fence event after the texture upload; and it
+releases its vertex, index and upload buffers when it shuts down. The example compiles its two
+shaders from HLSL text at run time, and `D3DCompile` is answered from the bake, so nothing is
+compiled while the program runs.
+
+The gate is `tests/linux/d3d12/run.sh i4_imgui`. The judged frame is the one the window closes on,
+after two seconds of frames:
+
+```
+d3d12: D3DCompile hash a87bcf2e70e114d6 from the bake (im_vs.dxil, 2584 bytes)
+d3d12: D3DCompile hash b99b32ae77ee2729 from the bake (im_ps.dxil, 2484 bytes)
+d3d12: pipeline state: 3 element(s), 1 target(s), topology type 3
+d3d12: present 1280x800 buffer 1 frame 2 readback ff738c99
+d3d12: draw indexed 177 index(es), 1 instance(s), start 0, base 0
+d3d12: draw indexed 102 index(es), 1 instance(s), start 177, base 0
+d3d12: draw indexed 1416 index(es), 1 instance(s), start 279, base 0
+```
+
+Exit 0 is the message loop ending by itself *and* the shutdown finishing; the PNG must be 1280x800,
+more than 100000 pixels must differ from the clear colour `738c99`, the glyphs at 68,64-386,230
+must be neutral grey (all three channels of the atlas, not one channel read as red), and the bottom
+strip must still be clear. The strongest check is not in the script: the content's bounding box of
+the DX12 frame is (60,20)-(1198,698), exactly the DX9 frame's in g1, because it is the same Dear
+ImGui version drawing the same two windows - a projection matrix that never reached the vertex
+shader could not land there.
+
+### The defect i4 found: a resource freed twice
+
+`obj_destroy` called `res_free()` for a `D12_RES`, and `res_free()` already frees the object (the
+swap chain's back buffers call it directly), but the switch then fell through to `free(o)` at the
+bottom of `obj_destroy` - the same chunk freed twice. Nothing on i1-i3 released a resource before
+`ExitProcess`, so the second free was never reached. Dear ImGui releases its buffers at shutdown,
+and glibc said so:
+
+```
+d3d12: destroy res 0x172d5f110 ref 0 buf 0x1734de960 bsize 262144 va 100000000 host 0x7fc625bc0000
+double free or corruption (!prev)
+```
+
+That abort also blocked the `DAISY_SHOT` capture, which is why the frame looked like nothing but
+the clear colour for a while: the interesting pixels were being thrown away by the crash on the way
+out, not never drawn. The `D12_RES` case now returns after `res_free()`, and the example exits 0
+with its frame captured.

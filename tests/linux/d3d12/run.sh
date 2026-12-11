@@ -12,7 +12,7 @@ set -u
 cd "$(dirname "$0")/../../.." || exit 1
 B=build/linux/d3d12; X=build/win; PY="python3 -I"
 mkdir -p $B $X
-IMPL="i1 i2 i3"
+IMPL="i1 i2 i3 i4_imgui"
 want="${*:-$IMPL}"
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
@@ -112,6 +112,53 @@ if sel i3; then
         bad "i3: the cubes, the texels or the depth test are not where the program put them"
         sed -n '1,12p' "$B/i3.px"
     else ok "i3 textured cube from root constants, an SRV table, a static sampler and a depth buffer"
+    fi
+fi
+
+# ---- i4: Dear ImGui's DX12 example, upstream source unmodified, headless ----------------------
+# Every rung above is a fixture written here, by someone who knew what this runtime does. This one
+# was not: it is Dear ImGui v1.93.1's examples/example_win32_directx12, built straight from the tag
+# by tools/imgui_build.sh --dx12, and its own back end records the frame through a root signature
+# whose parameter 0 is sixteen 32-bit constants (the projection matrix), a descriptor table for the
+# font atlas, and a static sampler.  The example compiles its two shaders from HLSL text at run
+# time, and D3DCompile is answered from the bake, so nothing is compiled while the program runs.
+#
+# The judged frame is the one the window closes on: exit 0 means the message loop ended by itself
+# and the shutdown released every buffer it made (a resource freed twice aborts there), and the
+# pixels are the demo window over the example's clear colour - the same two windows the DX9 rung
+# (g1) draws, because it is the same Dear ImGui version, not merely some non-clear pixels.
+if sel i4_imgui; then
+    echo "== i4 dear imgui dx12 example"
+    I4IMG=$(pwd)/build/linux/gui/gui-imgui-dx12/gui-imgui-dx12
+    I4ABS=$(pwd)/$B
+    bash tools/imgui_build.sh --dx12 "$X/imgui-dx12.exe" > "$B/i4.build" 2>&1
+    if ! grep -q 'upstream source, unmodified' "$B/i4.build"; then
+        bad "i4: the example did not build"; tail -12 "$B/i4.build"
+    elif ! DAISY_BUILD_ONLY=1 tools/gui_run.sh "$X/imgui-dx12.exe" > "$B/i4.link" 2>&1; then
+        bad "i4: the example did not link"; tail -12 "$B/i4.link"
+    else
+        rm -f "$B/i4.png" "$B/imgui.ini"     # the example saves its window layout beside itself
+        ( cd "$B" && env -u DISPLAY -u WAYLAND_DISPLAY SDL_VIDEODRIVER=offscreen \
+              DAISY_D3D_TRACE=1 DAISY_SHOT="$I4ABS/i4.png" DAISY_EVENTS="2000:close" \
+              timeout -s KILL 90 "$I4IMG" > i4.log 2>&1 )
+        rc=$?
+        rm -f "$B/imgui.ini"
+        if [ $rc -ne 0 ]; then
+            bad "i4: exit $rc - the message loop or the shutdown did not finish"
+        elif ! grep -q 'D3DCompile hash .* from the bake (im_vs.dxil' "$B/i4.log"; then
+            bad "i4: the example's vertex shader never reached the bake"
+        elif ! grep -q 'D3DCompile hash .* from the bake (im_ps.dxil' "$B/i4.log"; then
+            bad "i4: the example's pixel shader never reached the bake"
+        elif ! grep -q 'draw indexed' "$B/i4.log"; then
+            bad "i4: the example never issued an indexed draw"
+        elif ! $PY tests/linux/gui/pngcheck.py "$B/i4.png" 1280x800 \
+                diff:0,0,1280,800,738c99,100000 \
+                grey:68,64,386,230,200 \
+                solid:0,760,1280,800,738c99,1 > "$B/i4.px" 2>&1; then
+            bad "i4: the demo window is not drawn over the example's clear colour"
+            sed -n '1,6p' "$B/i4.px"
+        else ok "i4 Dear ImGui's DX12 example: root constants, a font SRV table and a static sampler drew the demo window, and the program exited on its own"
+        fi
     fi
 fi
 
