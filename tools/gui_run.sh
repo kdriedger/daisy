@@ -13,7 +13,10 @@ W64SRC="w64/crt.c w64/gap.c w64/ini.c w64/k32.c w64/loader.c w64/natives.c w64/n
 W64FLAGS="-O1 -g -Wno-unused -Wno-format -Wno-empty-body -Iw64 -I. -Ithird_party/vulkan/include -fuse-ld=lld -Wl,-z,now -lpthread -lz -lcrypto -lm -ldl -lvulkan $(pkg-config --cflags --libs sdl3 freetype2)"
 mkdir -p "$B" || exit 1
 
-$PY pe2mac/pe64.py build "$exe" prog "$B/prog" --elf || exit 1
+# A program whose preferred base is low (0x400000 is the ordinary Windows default) would land on
+# the native runtime's own text, which is linked non-PIE at 0x400000. DAISY_PE_BASE rebases it;
+# the PE's relocations are applied at build time, so nothing moves while it runs.
+$PY pe2mac/pe64.py build "$exe" prog "$B/prog" --elf ${DAISY_PE_BASE:+--base "$DAISY_PE_BASE"} || exit 1
 
 mods=(); k=0; base=0x200000000
 imps=$($PY tools/pe_imports.py "$exe" | awk '{for(i=3;i<=NF;i++) print $i}' | sed 's/:.*//')
