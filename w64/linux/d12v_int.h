@@ -62,7 +62,8 @@ struct d12_dev {
 
 typedef struct { d12_obj o; d12_dev *dev; } d12_queue;
 typedef struct { d12_obj o; d12_dev *dev; } d12_alloc;
-typedef struct { d12_obj o; d12_dev *dev; uint64_t value; uint64_t hint; } d12_fence;
+typedef struct { d12_obj o; d12_dev *dev; uint64_t value; uint64_t hint;
+                 uint64_t wait_value; uint64_t wait_handle; } d12_fence;
 typedef struct { d12_obj o; const void *p; uint64_t n; } d12_blob;
 typedef struct { d12_obj o; d12_dev *dev; } d12_fac;
 

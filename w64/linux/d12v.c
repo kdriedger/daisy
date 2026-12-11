@@ -52,6 +52,12 @@ static uint32_t obj_addref(d9v_obj *o) { return ++o->ref; }
 
 static void res_free(d12_res *r);
 static void obj_destroy(d9v_obj *o) {
+    if (d9v_trace() && o->kind == D12_RES) {
+        d12_res *r = (d12_res *)o;
+        d12v_say("destroy res %p ref %u buf %p bsize %llu va %llx host %p",
+                 (void *)r, o->ref, (void *)r->buf, (unsigned long long)r->bsize,
+                 (unsigned long long)r->va, r->host);
+    }
     switch (o->kind) {
     case D12_RES:
         res_free((d12_res *)o);
@@ -429,6 +435,10 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
         d12_dev *d = (d12_dev *)o;
         switch (m) {
         case D12V_M_ID3D12Device_GetNodeCount: return 1;
+        /* This backend never removes the device: every call it does not understand is answered with a
+         * value or E_NOTIMPL, never by losing the GPU.  S_OK says so, and it is what a program's
+         * recovery path (and ImGui's upload retry) reads to decide the device is still usable. */
+        case D12V_M_ID3D12Device_GetDeviceRemovedReason: return 0;
         case D12V_M_ID3D12Device_CreateCommandQueue: {
             const void *desc = (const void *)(uintptr_t)a[1];
             d12_queue *q = obj_new(D12_QUEUE, D12V_IF_ID3D12CommandQueue, d12v_vt_ID3D12CommandQueue, sizeof *q);
@@ -609,7 +619,16 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
             return 0;
         case D12V_M_ID3D12CommandQueue_Signal: {
             d12_fence *f = (d12_fence *)(uintptr_t)a[1];
-            if (f) { f->value = f->value > a[2] ? f->value : a[2]; }
+            if (f) {
+                f->value = f->value > a[2] ? f->value : a[2];
+                /* Execution here is synchronous (queue_run waits idle before returning), so a waiter
+                 * registered by SetEventOnCompletion is due the moment the fence reaches its value. */
+                if (f->wait_handle && f->value >= f->wait_value) {
+                    WINAPI64 int (*set)(uint64_t) = w64_native_fn("KERNEL32.dll", "SetEvent");
+                    if (set) set(f->wait_handle);
+                    f->wait_handle = 0;
+                }
+            }
             return 0;
         }
         case D12V_M_ID3D12CommandQueue_GetTimestampFrequency:
@@ -632,6 +651,11 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
             d12v_scope_close(l);                 /* a scope cannot outlive the recording it began in */
             if (l->recording) vkEndCommandBuffer(l->cmd);
             vkResetCommandBuffer(l->cmd, 0);
+            /* The descriptor sets this list allocated are recorded into the command buffer that is
+             * being thrown away, and execution is synchronous, so the whole pool is recyclable here:
+             * without this a program that binds one table per frame (Dear ImGui does) exhausts a
+             * fixed-size pool after that many frames and every later bind fails. */
+            if (l->dev && l->dev->dpool) vkResetDescriptorPool(g_vk.dev, l->dev->dpool, 0);
             VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
             bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
             if (vkBeginCommandBuffer(l->cmd, &bi) != VK_SUCCESS) {
@@ -846,7 +870,22 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
         d12_fence *f = (d12_fence *)o;
         switch (m) {
         case D12V_M_ID3D12Fence_GetCompletedValue: return f->value;
-        case D12V_M_ID3D12Fence_SetEventOnCompletion: return 0;
+        /* SetEventOnCompletion(Value, hEvent): the caller waits on hEvent until the fence reaches
+         * Value.  If it already has, signal at once; otherwise remember the waiter and Signal
+         * delivers it (execution is synchronous, so that is the next thing to happen). */
+        case D12V_M_ID3D12Fence_SetEventOnCompletion: {
+            uint64_t v = a[1], h = a[2];
+            if (f->value >= v) {
+                WINAPI64 int (*set)(uint64_t) = w64_native_fn("KERNEL32.dll", "SetEvent");
+                if (set && h) set(h);
+            } else if (h) {
+                f->wait_value = v; f->wait_handle = h;
+            }
+            if (d9v_trace()) d12v_say("fence %p SetEventOnCompletion %llu (value %llu) event %llx",
+                                      (void *)f, (unsigned long long)v, (unsigned long long)f->value,
+                                      (unsigned long long)h);
+            return 0;
+        }
         default: miss(iface, m); return E_NOTIMPL;
         }
     }
@@ -876,9 +915,11 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
          * where ImGui walked its own local as a vtable. */
         case D12V_M_ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart:
             if (a[1]) *(uint64_t *)(uintptr_t)a[1] = (uint64_t)(uintptr_t)h->slots;
+            if (d9v_trace()) d12v_say("heap %p cpustart %llx", (void *)h, (unsigned long long)(uintptr_t)h->slots);
             return a[1];
         case D12V_M_ID3D12DescriptorHeap_GetGPUDescriptorHandleForHeapStart:
             if (a[1]) *(uint64_t *)(uintptr_t)a[1] = h->gpu;
+            if (d9v_trace()) d12v_say("heap %p gpustart %llx", (void *)h, (unsigned long long)h->gpu);
             return a[1];
         /* D3D12_DESCRIPTOR_HEAP_DESC { Type, NumDescriptors, Flags, NodeMask }: the heap is the
          * only node and has no other flags to report, so type, count and flags are what it was
@@ -888,6 +929,8 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
                 uint32_t *o2 = (uint32_t *)(uintptr_t)a[1];
                 o2[0] = h->type; o2[1] = h->n; o2[2] = h->flags; o2[3] = 0;
             }
+            if (d9v_trace()) d12v_say("heap %p getdesc -> type %u n %u flags %u at %p", (void *)h,
+                                      h->type, h->n, h->flags, (void *)(uintptr_t)a[1]);
             return a[1];
         }
         default: miss(iface, m); return E_NOTIMPL;
