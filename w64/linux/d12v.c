@@ -60,8 +60,10 @@ static void obj_destroy(d9v_obj *o) {
     }
     switch (o->kind) {
     case D12_RES:
+        /* res_free frees the object itself: the swap chain's buffers go through it directly.
+         * Falling through to free(o) below freed the same chunk twice. */
         res_free((d12_res *)o);
-        break;
+        return;
     case D12_DHEAP: {
         d12_heap *h = (d12_heap *)o;
         free(h->slots);
