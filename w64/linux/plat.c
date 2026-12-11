@@ -380,9 +380,28 @@ void lp_sync(lgwin *w) {
     refresh_origin(w);
 }
 
+/* Children paint into their own surfaces (each lgwin has a px buffer), and a desktop shows one
+ * window: the top's. So before the top is uploaded, its children - and theirs - are copied into it
+ * at their client-relative origins, clipped to it. Without this every child window was drawn and
+ * then never seen. */
+static void composite_kids(lgwin *w) {
+    if (!w->px) return;
+    for (lgwin *k = w->kids; k; k = k->next) {
+        if (k->dead || !k->shown || !k->px) continue;
+        composite_kids(k);
+        int ox = k->x, oy = k->y;
+        int y0 = oy < 0 ? -oy : 0, y1 = k->ch; if (oy + y1 > w->ch) y1 = w->ch - oy;
+        int x0 = ox < 0 ? -ox : 0, x1 = k->cw; if (ox + x1 > w->cw) x1 = w->cw - ox;
+        for (int y = y0; y < y1; y++)
+            if (x1 > x0) memcpy(w->px + (size_t)(oy + y) * w->cw + ox + x0,
+                                k->px + (size_t)y * k->cw + x0, (size_t)(x1 - x0) * 4);
+    }
+}
+
 void lp_present(lgwin *w) {
     if (!w->sw || !w->tx || !w->px || w->dead) return;
     if (!w->dirty) return;
+    if (!w->client) composite_kids(w);
     if (!SDL_UpdateTexture(w->tx, NULL, w->px, w->cw * 4)) { w->dirty = 0; return; }
     if (w->ren) {
         SDL_SetRenderDrawColor(w->ren, 0, 0, 0, 255);

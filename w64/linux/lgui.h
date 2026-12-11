@@ -38,7 +38,7 @@ typedef struct lgwin {
     wndproc proc; void *inst; void *menu;
     uint64_t userdata; uint64_t extra[8];
     void *bk;                            /* background brush (gobj*) */
-    struct lgwin *parent, *kids, *next, *lastf;
+    struct lgwin *parent, *kids, *next, *lastf, *allnext;  /* next: kids or tops; allnext: the registry */
     int client;                          /* 1: client of a parent (child window) - never has an SDL window */
     int hotx, hoty, minw, minh, maxw, maxh;
     int cur;                             /* cursor id */

@@ -30,9 +30,14 @@ lgwin *lg_win(void *h) {
     lgwin *w = h; if (!w || (uintptr_t)h < 0x10000) return 0;
     return w->magic == LGW_MAGIC && !w->dead ? w : 0;
 }
-static lgwin *reg(lgwin *w) { w->next = 0; w->magic = LGW_MAGIC; if (!g_all) { g_all = w; return w; }
-    lgwin *p = g_all; while (p->next) p = p->next; p->next = w; return w; }
-static void unreg(lgwin *w) { lgwin **p = &g_all; while (*p && *p != w) p = &(*p)->next; if (*p) *p = w->next; w->magic = 0; }
+/* The registry has its own link.  `next` is the parent's child list for a child window and the
+ * top-window list for a top one - one field, because a window is one or the other - but the
+ * registry holds every window, and sharing `next` with it used to graft each new child onto the
+ * global chain: walking the tops reached children, and destroying a parent followed a link into
+ * windows that were already freed. */
+static lgwin *reg(lgwin *w) { w->allnext = 0; w->magic = LGW_MAGIC; if (!g_all) { g_all = w; return w; }
+    lgwin *p = g_all; while (p->allnext) p = p->allnext; p->allnext = w; return w; }
+static void unreg(lgwin *w) { lgwin **p = &g_all; while (*p && *p != w) p = &(*p)->allnext; if (*p) *p = w->allnext; w->magic = 0; }
 
 /* ---- the message queue: one process-wide ring, as Windows has one queue per thread ---- */
 #define QN 4096
@@ -103,6 +108,10 @@ int lg_client_size(lgwin *w, int *cw, int *ch) { *cw = w->cw > 0 ? w->cw : 0; *c
 void lg_invalidate(lgwin *w, const int32_t *r, int erase) {
     if (!lg_win(w)) return;
     (void)r; w->dirty = 1; if (erase) w->erase = 1;
+    /* A child paints into its own surface, and the top window composites it: the top has to be
+     * presented again for that paint to be seen, so it is dirtied with the child. */
+    lgwin *t = w; while (t->parent) t = t->parent;
+    if (t != w) t->dirty = 1;
 }
 
 /* ---- class registry ---- */
@@ -210,8 +219,21 @@ static lgwin *mkwin(const uint16_t *cls, const uint16_t *title, uint32_t style, 
 
 static void cx_utf16(const void *s, uint16_t *o, int n, int ansi) { if (ansi) u16_from_a(o, (const char *)s, n); else u16copy(o, (const uint16_t *)s, n); }
 
+/* CW_USEDEFAULT is a value, not a number: a top-level window asked for with it is placed where the
+ * system likes and sized to three quarters of the display, and y (or the height) is then ignored.
+ * Without it a program that creates its main window as CW_USEDEFAULT,CW_USEDEFAULT,... got a 1x1
+ * client area and laid its whole interface out in it. */
+#define CW_USEDEFAULT_ ((uint32_t)0x80000000u)
+static void default_rect(void *parent, int *x, int *y, int *cw, int *ch) {
+    if (parent) return;
+    int dw, dh; lp_desktop(&dw, &dh);
+    if ((uint32_t)*x == CW_USEDEFAULT_) { *x = dw / 8; *y = dh / 8; }
+    if ((uint32_t)*cw == CW_USEDEFAULT_) { *cw = dw * 3 / 4; *ch = dh * 3 / 4; }
+}
+
 static lgwin *create_win(uint32_t ex, const void *cls, const void *title, uint32_t style, int x, int y, int cw, int ch,
                          void *parent, void *menu, void *inst, void *param, int ansi) {
+    default_rect(parent, &x, &y, &cw, &ch);
     uint16_t c[128], t[512];
     cx_utf16(cls, c, 128, ansi); cx_utf16(title && (uintptr_t)title > 0x10000 ? title : (const uint16_t *)L"", t, 512, ansi);
     lgwin *p = lg_win(parent);
@@ -442,7 +464,7 @@ U(TranslateMessage, int, const msg64 *m) { (void)m; return 0; }
 /* the paint message Windows makes up when a window is invalid */
 static int paint_msg(msg64 *o, void *hwnd) {
     lgwin *list = g_all;
-    for (lgwin *w = list; w; w = w->next) {
+    for (lgwin *w = list; w; w = w->allnext) {
         if (w->magic != LGW_MAGIC || w->dead || !w->dirty) continue;
         if (hwnd && (void *)w != hwnd) continue;
         if (!w->shown) { w->dirty = 0; continue; }

@@ -193,6 +193,7 @@ void lg_dc_free(gdc *d) {
     if (!d || d->magic != DCM) return;
     if (d->w) {
         d->w->dirty = 1;
+        { lgwin *t = d->w; while (t->parent) t = t->parent; if (t != d->w) t->dirty = 1; }
         lp_present(d->w);
     }
     d->magic = 0; free(d);
