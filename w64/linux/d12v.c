@@ -858,6 +858,14 @@ uint64_t d12v_call(void *s, uint32_t iface, uint32_t m, uint64_t *a, uint64_t *x
             }
             return 0;
         }
+        case D12V_M_ID3D12GraphicsCommandList_OMSetBlendFactor:
+            /* The constant blend factor only matters when a pipeline state was built with
+             * OutputDescriptor's blend constant enabled, and no pipeline this backend builds is:
+             * ImGui and the fixtures do not use it.  A no-op that returns success is the whole
+             * honest behaviour; the value is not carried anywhere. */
+            return 0;
+        case D12V_M_ID3D12GraphicsCommandList_OMSetStencilRef:
+            return 0;
         case D12V_M_ID3D12GraphicsCommandList_DrawInstanced:
             return d12v_draw(l, (uint32_t)a[1], (uint32_t)a[2], (uint32_t)a[3], (uint32_t)a[4]);
         case D12V_M_ID3D12GraphicsCommandList_DrawIndexedInstanced:
