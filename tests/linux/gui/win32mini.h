@@ -31,6 +31,23 @@ DECL(user32, BOOL, TranslateMessage, const MSG *);
 DECL(user32, LRESULT, DispatchMessageW, const MSG *);
 DECL(user32, void, PostQuitMessage, int);
 DECL(user32, BOOL, DestroyWindow, HWND);
+DECL(user32, LRESULT, SendMessageW, HWND, u32, WPARAM, LPARAM);
+/* ---- the list view (e7): a control whose text can live in the program ---- */
+typedef struct { u32 mask; int fmt, cx, pad; wchar16 *pszText; int cchTextMax, iSubItem, iImage, iOrder; } LVCOLUMNW;
+typedef struct { u32 mask; int iItem, iSubItem; u32 state, stateMask; int pad; wchar16 *pszText; int cchTextMax, iImage; i64 lParam; } LVITEMW;
+#define WM_NOTIFY 0x4e
+#define WS_CHILD 0x40000000
+#define LVS_REPORT 0x1
+#define LVM_FIRST 0x1000
+#define LVM_GETITEMCOUNT (LVM_FIRST + 4)
+#define LVM_SETITEMCOUNT (LVM_FIRST + 47)
+#define LVM_INSERTITEMW (LVM_FIRST + 77)
+#define LVM_INSERTCOLUMNW (LVM_FIRST + 97)
+#define LVIF_TEXT 0x1
+#define LVIF_PARAM 0x4
+#define LVCF_WIDTH 0x2
+#define LVCF_TEXT 0x4
+#define LVN_GETDISPINFOW ((u32)((0 - 100) - 77))
 /* Direct3D 9: the one export, and the type it hands back (tests/linux/d3d9/d3d9.h declares the rest) */
 #define DAISY_WIN32_DECL_D3D9
 struct IDirect3D9;
