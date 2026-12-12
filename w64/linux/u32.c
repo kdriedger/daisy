@@ -158,6 +158,7 @@ static void destroy_win(lgwin *w) {
     if (w->parent) { lgwin **p = &w->parent->kids; while (*p && *p != w) p = &(*p)->next; if (*p) *p = w->next; }
     lgwin *t = w; while (t->parent) t = t->parent;
     lp_close(t);
+    lg_send(w, 0x0082, 0, 0);                    /* WM_NCDESTROY: the last message, where a C++ class frees its object */
     unreg(w); free(w);
 }
 
@@ -241,7 +242,16 @@ static lgwin *create_win(uint32_t ex, const void *cls, const void *title, uint32
     if (!w) return 0;
     if (!p) lp_attach(w);
     if (lg_trace()) fprintf(stderr, "u32: create %p %ls %dx%d style %x\n", (void *)w, w->title, w->cw, w->ch, style);
-    lg_send(w, 0x0001, 0, 0);                                   /* WM_CREATE */
+    /* WM_NCCREATE comes first, with the CREATESTRUCT: a C++ window class (MFC, WTL) makes its
+     * object there and answers 0 to refuse the window. Sent only WM_CREATE, 7-Zip's panel never
+     * made its list view - the object the later messages are meant for did not exist. */
+    uint8_t cs[80] = {0};
+    *(void **)(cs + 0) = param; *(void **)(cs + 8) = inst; *(void **)(cs + 16) = menu; *(void **)(cs + 24) = parent;
+    *(int *)(cs + 32) = ch; *(int *)(cs + 36) = cw; *(int *)(cs + 40) = y; *(int *)(cs + 44) = x;
+    *(uint32_t *)(cs + 48) = style; *(const uint16_t **)(cs + 56) = t; *(const uint16_t **)(cs + 64) = c;
+    *(uint32_t *)(cs + 72) = ex;
+    if (!lg_send(w, 0x0081, 0, (int64_t)(uintptr_t)cs)) { destroy_win(w); return 0; }   /* WM_NCCREATE */
+    if (lg_send(w, 0x0001, 0, (int64_t)(uintptr_t)cs) == -1) { destroy_win(w); return 0; }   /* WM_CREATE */
     if (style & 0x10000000) { w->shown = 1; lp_show(w, 1); }
     return w;
 }
@@ -437,6 +447,15 @@ U(GetWindowTextW, int, void *h, uint16_t *o, int n) { return (int)w_user32_SendM
 U(GetWindowTextA, int, void *h, char *o, int n) { uint16_t b[512]; int k = w_user32_GetWindowTextW(h, b, n > 0 && n < 512 ? n : 512);
     for (int i = 0; i < k; i++) o[i] = (char)(b[i] < 128 ? b[i] : '?'); if (n > 0) o[k < n ? k : n - 1] = 0; return k; }
 U(GetWindowTextLengthW, int, void *h) { return (int)w_user32_SendMessageW(h, 0x000e, 0, 0); }
+/* Walking a string one character at a time. These are single-byte/UTF-16 steps: a DBCS lead byte
+ * would be two, and no program on this ladder asks for a DBCS code page. CharPrev at the start of
+ * the string is the start, never one before it - 7-Zip's DLL dereferences what CharPrevExA returns. */
+U(CharNextA, char *, const char *s) { return (char *)(s && *s ? s + 1 : s); }
+U(CharPrevA, char *, const char *start, const char *cur) { return (char *)(cur > start ? cur - 1 : start); }
+U(CharNextExA, char *, uint16_t cp, const char *s, uint32_t f) { (void)cp; (void)f; return w_user32_CharNextA(s); }
+U(CharPrevExA, char *, uint16_t cp, const char *start, const char *cur, uint32_t f) { (void)cp; (void)f; return w_user32_CharPrevA(start, cur); }
+U(CharNextW, uint16_t *, const uint16_t *s) { return (uint16_t *)(s && *s ? s + 1 : s); }
+U(CharPrevW, uint16_t *, const uint16_t *start, const uint16_t *cur) { return (uint16_t *)(cur > start ? cur - 1 : start); }
 U(GetWindowTextLengthA, int, void *h) { return w_user32_GetWindowTextLengthW(h); }
 U(SetClassNameW, int, void *h, const uint16_t *n) { return 0; }
 U(GetClassNameW, int, void *h, uint16_t *o, int n) { lgwin *w = lg_win(h); if (!w) return 0; int k = u16_len(w->cls); if (k > n - 1) k = n - 1; memcpy(o, w->cls, (size_t)k * 2); o[k] = 0; return k; }
