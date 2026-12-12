@@ -634,11 +634,24 @@ U(GetClassInfoA, int, void *inst, const char *n, uint8_t *wc) { uint16_t b[128];
 U(GetWindowPlacement, int, void *h, uint8_t *pl) {
     lgwin *w = lg_win(h);
     if (!w || !pl) return 0;
-    uint32_t len = *(uint32_t *)pl; memset(pl, 0, len >= 44 ? len : 44);
+    /* As on Windows, the caller sets length to sizeof(WINDOWPLACEMENT) first; anything else is a
+       failure, never a reason to write as many bytes as the field happens to hold. */
+    if (*(uint32_t *)pl < 44) return 0;
+    memset(pl, 0, 44);
     *(uint32_t *)pl = 44;                    /* sizeof(WINDOWPLACEMENT) on x64 */
     *(int *)(pl + 8) = w->shown ? 1 : 0;     /* SW_SHOWNORMAL / SW_HIDE */
     *(int *)(pl + 28) = w->x; *(int *)(pl + 32) = w->y;
     *(int *)(pl + 36) = w->x + w->ww; *(int *)(pl + 40) = w->y + w->wh;
+    return 1;
+}
+U(SetWindowPlacement, int, void *h, const uint8_t *pl) {
+    lgwin *w = lg_win(h);
+    if (!w || !pl) return 0;
+    int show = *(const int *)(pl + 8);
+    const int32_t *r = (const int32_t *)(pl + 28);       /* rcNormalPosition */
+    if (r[2] > r[0] && r[3] > r[1]) w_user32_SetWindowPos(h, 0, r[0], r[1], r[2] - r[0], r[3] - r[1], 0x14);
+    if (show == 0) w_user32_ShowWindow(h, 0);
+    else if (show == 1 || show == 3 || show == 9) w_user32_ShowWindow(h, show == 3 ? 3 : 9);
     return 1;
 }
 
