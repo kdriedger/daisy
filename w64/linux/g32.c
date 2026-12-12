@@ -128,6 +128,9 @@ static uint16_t g_cp_of(const uint16_t *s, int i, int *len) {
     *len = 1; return c;
 }
 static long glyph_advance(FT_Face ft, uint32_t cp) { if (!ft) return 0; if (FT_Load_Char(ft, cp, FT_LOAD_BITMAP_METRICS_ONLY)) return 0; return ft->glyph->advance.x >> 6; }
+static int text_out(gdc *d, int x, int y, const uint16_t *s, int n, const int32_t *clip);
+int lg_text(void *dc, int x, int y, const uint16_t *s, int n) { return text_out((gdc *)dc, x, y, s, n, 0); }
+void lg_text_colors(void *dc, uint32_t fg, uint32_t bk) { gdc *d = dc; if (d) { d->text = fg; d->bk = bk; d->bkmode = 1; } }
 static int text_out(gdc *d, int x, int y, const uint16_t *s, int n, const int32_t *clip) {
     if (!d || d->magic != DCM || !d->px || !s) return 0;
     FT_Face ft = font_face(d);

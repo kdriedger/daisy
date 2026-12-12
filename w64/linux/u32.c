@@ -232,8 +232,10 @@ static void default_rect(void *parent, int *x, int *y, int *cw, int *ch) {
     if ((uint32_t)*cw == CW_USEDEFAULT_) { *cw = dw * 3 / 4; *ch = dh * 3 / 4; }
 }
 
+static void sys_classes(void);
 static lgwin *create_win(uint32_t ex, const void *cls, const void *title, uint32_t style, int x, int y, int cw, int ch,
                          void *parent, void *menu, void *inst, void *param, int ansi) {
+    sys_classes();
     default_rect(parent, &x, &y, &cw, &ch);
     uint16_t c[128], t[512];
     cx_utf16(cls, c, 128, ansi); cx_utf16(title && (uintptr_t)title > 0x10000 ? title : (const uint16_t *)L"", t, 512, ansi);
@@ -863,4 +865,244 @@ W64(shell32, ShellExecuteW, int64_t, void *w, const uint16_t *op, const uint16_t
                             o[0] ? o : "open", f);
     (void)w; (void)params; (void)dir; (void)show;
     return (int64_t)(int32_t)0x80004005;                /* E_FAIL, as an INT_PTR: <= 32, so a failure */
+}
+
+/* ---- standard controls --------------------------------------------------------------------------
+ * The Linux window layer registered no control classes, so a program's SysListView32 was a plain
+ * window that ignored every LVM_ message. This is the list view 7-Zip's panel drives, ported from
+ * the macOS implementation in w64/ctl.h: the item and column arrays, the messages it sends, and
+ * the GDI drawing. Image lists, scrollbars and drag are not here yet. */
+typedef struct { uint16_t **s; int *cb; int img, st; int64_t lp; } lvi;
+typedef struct { uint16_t *s; int w, fmt; } lvc;
+typedef struct { lvi *i; int n, cap, top, ih, focus, mark; lvc c[64]; int nc; uint32_t bk, fg, exs; } lview;
+static uint32_t l32(const void *p, int o) { uint32_t v = 0; if (p) memcpy(&v, (const char *)p + o, 4); return v; }
+static uint64_t l64(const void *p, int o) { uint64_t v = 0; if (p) memcpy(&v, (const char *)p + o, 8); return v; }
+static int imax_(int a, int b) { return a > b ? a : b; }
+static int imin_(int a, int b) { return a < b ? a : b; }
+static uint16_t *u16dup(const uint16_t *s) { if (!s) return 0; int n = u16_len(s); uint16_t *o = malloc((size_t)(n + 1) * 2); if (o) memcpy(o, s, (size_t)(n + 1) * 2); return o; }
+static uint64_t lvid(lgwin *w) { return (uint64_t)(uintptr_t)w->menu; }
+static int64_t lvntf(lgwin *w, int code, uint8_t *b) {
+    if (!w->parent) return 0;
+    if (b) { *(void **)b = w; *(uint64_t *)(b + 8) = lvid(w); *(uint32_t *)(b + 16) = (uint32_t)code; }
+    return lg_send(w->parent, 0x4e, lvid(w), (int64_t)(uintptr_t)b);      /* WM_NOTIFY */
+}
+static void lvneed(lview *t, int n) {
+    if (n > t->cap) { int o = t->cap; t->cap = n * 2 + 16; t->i = realloc(t->i, sizeof(lvi) * t->cap); memset(t->i + o, 0, sizeof(lvi) * (size_t)(t->cap - o)); }
+}
+static void lvset(lvi *x, const uint8_t *p, int wide) {
+    int mk = (int)l32(p, 0), sub = (int)l32(p, 8);
+    if ((mk & 1) && sub >= 0 && sub < 64) {
+        if (!x->s) { x->s = calloc(64, sizeof(void *)); x->cb = calloc(64, sizeof(int)); }
+        void *s = (void *)(uintptr_t)l64(p, 24);
+        free(x->s[sub]); x->s[sub] = 0; x->cb[sub] = 0;
+        if ((int64_t)(uintptr_t)s == -1) x->cb[sub] = 1;          /* LPSTR_TEXTCALLBACK */
+        else if (s) { if (wide) x->s[sub] = u16dup(s); else { uint16_t b[2048]; u16_from_a(b, s, 2048); x->s[sub] = u16dup(b); } }
+    }
+    if (!sub) { if (mk & 2) x->img = (int)l32(p, 36); if (mk & 4) x->lp = (int64_t)l64(p, 40); }
+}
+static void lvitem_free(lvi *x) {
+    if (x->s) { for (int k = 0; k < 64; k++) free(x->s[k]); free(x->s); }
+    free(x->cb); memset(x, 0, sizeof *x);
+}
+static int lvrep(lgwin *w) { return (w->style & 3) == 1; }         /* LVS_REPORT */
+static int lvhead(lview *t) { return t->nc ? t->ih : 0; }
+static void lvchg(lgwin *w, lview *t, int i, int st, int mask) {
+    if (i < 0 || i >= t->n) return;
+    int o = t->i[i].st, n = (o & ~mask) | (st & mask);
+    if (o == n) return;
+    uint8_t b[72] = {0}; *(int *)(b + 24) = i; *(int *)(b + 32) = n; *(int *)(b + 36) = o; *(int *)(b + 40) = 8;
+    memcpy(b + 56, &t->i[i].lp, 8);
+    if (lvntf(w, -100, b)) return;                             /* LVN_ITEMCHANGING */
+    t->i[i].st = n; if (n & 1) t->focus = i;
+    lvntf(w, -101, b);                                         /* LVN_ITEMCHANGED */
+    lg_invalidate(w, 0, 0);
+}
+static void lvone(lgwin *w, lview *t, int i) {
+    for (int k = 0; k < t->n; k++) if (k != i && (t->i[k].st & 3)) lvchg(w, t, k, 0, 3);
+    lvchg(w, t, i, 3, 3); t->mark = i;
+}
+static int lvhit(lgwin *w, lview *t, int x, int y, int *sub) {
+    int h = lvhead(t); if (sub) *sub = 0;
+    if (y < h) return -1;
+    int i = t->top + (y - h) / t->ih;
+    if (i >= t->n) return -1;
+    if (lvrep(w)) { int X = 0, k = 0; for (; k < t->nc; k++) { if (x < X + t->c[k].w) break; X += t->c[k].w; } if (sub) *sub = imin_(k, t->nc - 1); }
+    return i;
+}
+static int64_t WINAPI64 lv_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
+    lgwin *w = hw;
+    lview *t = w->ctl; int i;
+    if (!t) { if (m == 0x81) { t = w->ctl = calloc(1, sizeof *t); t->ih = 18; t->focus = t->mark = -1; t->bk = 0xffffff; } else return lg_defp(w, m, wp, lp); }
+    int hd = lvhead(t);
+    switch (m) {
+    case 0x82:                                                          /* WM_NCDESTROY */
+        for (i = 0; i < t->n; i++) lvitem_free(&t->i[i]);
+        for (i = 0; i < t->nc; i++) free(t->c[i].s);
+        free(t->i); free(t); break;
+    case 0x14: return 1;                                                /* WM_ERASEBKGND */
+    case 0x5: lg_invalidate(w, 0, 1); return 0;                          /* WM_SIZE */
+    case 0x30: return 0;                                                 /* WM_SETFONT */
+    case 0x2005: return 1;                                               /* CCM_SETUNICODEFORMAT */
+    case 0x1000: return t->bk;                                           /* LVM_GETBKCOLOR */
+    case 0x1001: t->bk = (uint32_t)lp; lg_invalidate(w, 0, 1); return 1;
+    case 0x1024: t->fg = (uint32_t)lp; lg_invalidate(w, 0, 1); return 1;  /* LVM_SETTEXTCOLOR */
+    case 0x1023: return t->fg;
+    case 0x1002: return 0;                                              /* LVM_GETIMAGELIST */
+    case 0x1003: return 0;                                              /* LVM_SETIMAGELIST */
+    case 0x1036: { uint32_t o = t->exs; t->exs = wp ? (o & ~(uint32_t)wp) | ((uint32_t)lp & (uint32_t)wp) : (uint32_t)lp;
+                   lg_invalidate(w, 0, 1); return o; }                    /* LVM_SETEXTENDEDLISTVIEWSTYLE */
+    case 0x1037: return t->exs;
+    case 0x1004: return t->n;                                           /* LVM_GETITEMCOUNT */
+    case 0x102f: lvneed(t, (int)wp); t->n = (int)wp; if (t->focus >= t->n) t->focus = -1;
+                 lg_invalidate(w, 0, 1); return 1;                        /* LVM_SETITEMCOUNT */
+    case 0x1007: case 0x104d: {                                         /* LVM_INSERTITEMW */
+        const uint8_t *p = (const uint8_t *)(uintptr_t)lp;
+        int at = imax_(0, imin_((int)l32(p, 4), t->n));
+        lvneed(t, t->n + 1);
+        memmove(t->i + at + 1, t->i + at, sizeof(lvi) * (size_t)(t->n - at));
+        memset(&t->i[at], 0, sizeof(lvi)); t->n++;
+        if (t->focus >= at) t->focus++;
+        lvset(&t->i[at], p, m == 0x104d);
+        if (l32(p, 0) & 8) lvchg(w, t, at, (int)l32(p, 12), (int)l32(p, 16));
+        lg_invalidate(w, 0, 1);
+        return at; }
+    case 0x1006: case 0x104c:                                           /* LVM_SETITEMW */
+        i = (int)l32((void *)(uintptr_t)lp, 4); if (i < 0 || i >= t->n) return 0;
+        lvset(&t->i[i], (const uint8_t *)(uintptr_t)lp, m == 0x104c);
+        if (l32((void *)(uintptr_t)lp, 0) & 8) lvchg(w, t, i, (int)l32((void *)(uintptr_t)lp, 12), (int)l32((void *)(uintptr_t)lp, 16));
+        lg_invalidate(w, 0, 0); return 1;
+    case 0x102e: case 0x1074:                                           /* LVM_SETITEMTEXTW */
+        if (wp < (uint64_t)t->n) { uint8_t q[72]; memcpy(q, (void *)(uintptr_t)lp, 48); *(int *)q = 1; lvset(&t->i[wp], q, m == 0x1074); lg_invalidate(w, 0, 0); }
+        return 1;
+    case 0x1005: case 0x104b: {                                         /* LVM_GETITEMW */
+        uint8_t *p = (uint8_t *)(uintptr_t)lp; i = (int)l32(p, 4); if (i < 0 || i >= t->n) return 0;
+        int mk = (int)l32(p, 0), sub = (int)l32(p, 8);
+        if ((mk & 1) && l64(p, 24)) {
+            uint16_t *s = t->i[i].s && sub < 64 ? t->i[i].s[sub] : 0;
+            uint16_t *dst = (uint16_t *)(uintptr_t)l64(p, 24); int n = (int)l32(p, 32);
+            int k = s ? imin_(u16_len(s), n - 1) : 0; if (k > 0) memcpy(dst, s, (size_t)k * 2); if (n > 0) dst[k] = 0;
+        }
+        if (mk & 2) *(int *)(p + 36) = t->i[i].img;
+        if (mk & 4) memcpy(p + 40, &t->i[i].lp, 8);
+        if (mk & 8) *(int *)(p + 12) = t->i[i].st & (int)l32(p, 16);
+        return 1; }
+    case 0x102d: case 0x1073: {                                         /* LVM_GETITEMTEXTW */
+        if (wp >= (uint64_t)t->n) return 0;
+        uint8_t *p = (uint8_t *)(uintptr_t)lp; int sub = (int)l32(p, 8);
+        uint16_t *s = t->i[wp].s && sub < 64 ? t->i[wp].s[sub] : 0;
+        uint16_t *dst = (uint16_t *)(uintptr_t)l64(p, 24); int n = (int)l32(p, 32);
+        int k = s ? imin_(u16_len(s), n - 1) : 0; if (k > 0) memcpy(dst, s, (size_t)k * 2); if (n > 0) dst[k] = 0;
+        return k; }
+    case 0x1008:                                                       /* LVM_DELETEITEM */
+        i = (int)wp; if (i < 0 || i >= t->n) return 0;
+        lvitem_free(&t->i[i]);
+        memmove(t->i + i, t->i + i + 1, sizeof(lvi) * (size_t)(t->n - i - 1)); t->n--;
+        if (t->focus == i) t->focus = -1; else if (t->focus > i) t->focus--;
+        lg_invalidate(w, 0, 1); return 1;
+    case 0x1009:                                                       /* LVM_DELETEALLITEMS */
+        for (i = 0; i < t->n; i++) lvitem_free(&t->i[i]);
+        t->n = t->top = 0; t->focus = -1; lg_invalidate(w, 0, 1); return 1;
+    case 0x100c: for (i = (int)wp + 1; i < t->n; i++) { if ((lp & 2) && !(t->i[i].st & 2)) continue; if ((lp & 1) && !(t->i[i].st & 1)) continue; return i; } return -1;
+    case 0x1032: { int k = 0; for (i = 0; i < t->n; i++) k += (t->i[i].st & 2) != 0; return k; }
+    case 0x1042: return t->mark; case 0x1043: { int o = t->mark; t->mark = (int)lp; return o; }
+    case 0x100e: case 0x1038: {                                         /* LVM_GETITEMRECT / SUBITEMRECT */
+        int32_t *q = (int32_t *)(uintptr_t)lp;
+        if (!q || wp >= (uint64_t)t->n) return 0;
+        int sub = m == 0x1038 ? q[1] : 0; int X = 0;
+        for (int k = 0; k < sub && k < t->nc; k++) X += t->c[k].w;
+        int y = hd + ((int)wp - t->top) * t->ih;
+        q[0] = X; q[1] = y;
+        q[2] = lvrep(w) ? (sub < t->nc ? X + t->c[sub].w : X) : w->cw;
+        q[3] = y + t->ih; return 1; }
+    case 0x1012: case 0x1039: {                                         /* LVM_HITTEST */
+        int32_t *q = (int32_t *)(uintptr_t)lp; int sub;
+        i = lvhit(w, t, q[0], q[1], &sub); q[2] = 0; q[3] = i; if (m == 0x1039) q[4] = sub; return i; }
+    case 0x1013: return 1; case 0x1014: lg_invalidate(w, 0, 0); return 1;
+    case 0x1027: return t->top; case 0x1028: return imax_(1, (w->ch - hd) / t->ih);
+    case 0x102b:                                                       /* LVM_SETITEMSTATE */
+        if ((int)wp == -1) for (i = 0; i < t->n; i++) lvchg(w, t, i, (int)l32((void *)(uintptr_t)lp, 12), (int)l32((void *)(uintptr_t)lp, 16));
+        else lvchg(w, t, (int)wp, (int)l32((void *)(uintptr_t)lp, 12), (int)l32((void *)(uintptr_t)lp, 16));
+        return 1;
+    case 0x102c: return wp < (uint64_t)t->n ? t->i[wp].st & (int)lp : 0;
+    case 0x101f: return 0;                                              /* LVM_GETHEADER */
+    case 0x1011: case 0x1057: {                                          /* LVM_GETSTRINGWIDTHW */
+        if (m == 0x1011) { uint16_t b[1024]; u16_from_a(b, (const char *)(uintptr_t)lp, 1024); i = u16_len(b); return (int64_t)i * 7; }
+        return (int64_t)u16_len((const uint16_t *)(uintptr_t)lp) * 7; }
+    case 0x101b: case 0x1061: {                                         /* LVM_INSERTCOLUMNW */
+        if (t->nc >= 64) return -1;
+        const uint8_t *p = (const uint8_t *)(uintptr_t)lp;
+        int at = imax_(0, imin_((int)wp, t->nc));
+        memmove(t->c + at + 1, t->c + at, sizeof(lvc) * (size_t)(t->nc - at));
+        lvc *c = &t->c[at]; memset(c, 0, sizeof *c);
+        int mk = (int)l32(p, 0);
+        c->w = (mk & 2) ? (int)l32(p, 8) : 100; if (mk & 1) c->fmt = (int)l32(p, 4);
+        if ((mk & 4) && l64(p, 16)) { if (m == 0x1061) c->s = u16dup((const uint16_t *)(uintptr_t)l64(p, 16)); else { uint16_t b[512]; u16_from_a(b, (const char *)(uintptr_t)l64(p, 16), 512); c->s = u16dup(b); } }
+        t->nc++; lg_invalidate(w, 0, 1); return at; }
+    case 0x101a: case 0x1060: {                                         /* LVM_SETCOLUMNW */
+        if (wp >= (uint64_t)t->nc) return 0;
+        const uint8_t *p = (const uint8_t *)(uintptr_t)lp; lvc *c = &t->c[wp]; int mk = (int)l32(p, 0);
+        if (mk & 2) c->w = (int)l32(p, 8); if (mk & 1) c->fmt = (int)l32(p, 4);
+        if ((mk & 4) && l64(p, 16)) { free(c->s); c->s = m == 0x1060 ? u16dup((const uint16_t *)(uintptr_t)l64(p, 16)) : 0; }
+        lg_invalidate(w, 0, 1); return 1; }
+    case 0x1019: case 0x105f: {                                         /* LVM_GETCOLUMNW */
+        if (wp >= (uint64_t)t->nc) return 0;
+        uint8_t *p = (uint8_t *)(uintptr_t)lp; lvc *c = &t->c[wp]; int mk = (int)l32(p, 0);
+        if (mk & 2) *(int *)(p + 8) = c->w; if (mk & 1) *(int *)(p + 4) = c->fmt; if (mk & 8) *(int *)(p + 28) = (int)wp;
+        if ((mk & 4) && l64(p, 16) && m == 0x105f && c->s) { uint16_t *dst = (uint16_t *)(uintptr_t)l64(p, 16); int k = imin_(u16_len(c->s), (int)l32(p, 24) - 1); if (k > 0) memcpy(dst, c->s, (size_t)k * 2); dst[k] = 0; }
+        return 1; }
+    case 0x101c: if (wp < (uint64_t)t->nc) { free(t->c[wp].s); memmove(t->c + wp, t->c + wp + 1, sizeof(lvc) * (size_t)(t->nc - wp - 1)); t->nc--; lg_invalidate(w, 0, 1); } return 1;
+    case 0x101d: return wp < (uint64_t)t->nc ? t->c[wp].w : 0;
+    case 0x101e: if (wp < (uint64_t)t->nc) { int v = (int)(int16_t)lp; t->c[wp].w = v < 0 ? 100 : v; lg_invalidate(w, 0, 1); } return 1;
+    case 0x100: {                                                      /* WM_KEYDOWN */
+        int vis = imax_(1, (w->ch - hd) / t->ih); i = t->focus;
+        if (wp == 0x26) i--; else if (wp == 0x28) i++; else if (wp == 0x21) i -= vis; else if (wp == 0x22) i += vis;
+        else if (wp == 0x24) i = 0; else if (wp == 0x23) i = t->n - 1; else return 0;
+        i = imax_(0, imin_(i, t->n - 1));
+        if (t->n) { lvone(w, t, i); if (i < t->top) t->top = i; if (i >= t->top + vis) t->top = i - vis + 1; lg_invalidate(w, 0, 0); }
+        return 0; }
+    case 0x201: case 0x203: case 0x204: {                               /* clicks */
+        int sub, x = (int16_t)lp, y = (int16_t)(lp >> 16);
+        i = lvhit(w, t, x, y, &sub);
+        if (i < 0) { for (int k = 0; k < t->n; k++) lvchg(w, t, k, 0, 2); }
+        else lvone(w, t, i);
+        uint8_t b[72] = {0}; *(int *)(b + 24) = i; *(int *)(b + 28) = sub; *(int *)(b + 44) = x; *(int *)(b + 48) = y;
+        lvntf(w, m == 0x201 ? -2 : m == 0x203 ? -3 : -5, b);
+        return 0; }
+    case 0xf: {                                                        /* WM_PAINT */
+        uint8_t ps[72]; gdc *d = w_user32_BeginPaint(w, ps);
+        if (!d) return 0;
+        int32_t cr[4]; w_user32_GetClientRect(w, cr); int W = cr[2], H = cr[3];
+        lg_fill_rect(d, 0, 0, W, H, t->bk);
+        if (hd) {
+            lg_fill_rect(d, 0, 0, W, hd, 0xf0f0f0);
+            lg_fill_rect(d, 0, hd - 1, W, 1, 0xc0c0c0);
+            lg_text_colors(d, 0x202020, 0xf0f0f0);
+            int X = 0;
+            for (int k = 0; k < t->nc; k++) {
+                if (t->c[k].s) lg_text(d, X + 4, 2, t->c[k].s, -1);
+                X += t->c[k].w; lg_fill_rect(d, X - 1, 0, 1, hd, 0xc0c0c0);
+            }
+        }
+        for (i = t->top; i < t->n; i++) {
+            int y = hd + (i - t->top) * t->ih; if (y >= H) break;
+            int on = t->i[i].st & 2;
+            if (on) { lg_fill_rect(d, 0, y, W, t->ih, 0x0078d7); lg_text_colors(d, 0xffffff, 0x0078d7); }
+            else lg_text_colors(d, t->fg, t->bk);
+            int X = 0;
+            for (int k = 0; k < t->nc; k++) {
+                uint16_t *s = t->i[i].s && k < 64 ? t->i[i].s[k] : 0;
+                if (s) lg_text(d, X + 4, y + 1, s, -1);
+                X += t->c[k].w;
+            }
+            lg_fill_rect(d, 0, y + t->ih - 1, W, 1, 0xe8e8e8);
+        }
+        w_user32_EndPaint(w, ps); return 0; }
+    }
+    return m >= 0x400 ? 0 : lg_defp(w, m, wp, lp);
+}
+static void sys_classes(void) {
+    static int once; if (once) return; once = 1;
+    uint16_t n[32];
+    u16_from_a(n, "SysListView32", 32); reg_cls(n, lv_proc, 8, 0, 0, 0, 0, 0, 0, 0, 1);
+    u16_from_a(n, "SysHeader32", 32); reg_cls(n, lv_proc, 8, 0, 0, 0, 0, 0, 0, 0, 1);
 }
