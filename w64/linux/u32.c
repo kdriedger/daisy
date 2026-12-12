@@ -615,6 +615,32 @@ U(SetClassLongPtrW, uint64_t, void *h, int idx, uint64_t v) { return 0; }
 U(GetClassLongPtrW, uint64_t, void *h, int idx) { return 0; }
 U(SetWindowLongPtrA, uint64_t, void *h, int i, uint64_t v) { return w_user32_SetWindowLongPtrW(h, i, v); }
 U(GetWindowLongPtrA, uint64_t, void *h, int i) { return w_user32_GetWindowLongPtrW(h, i); }
+U(GetDialogBaseUnits, uint32_t, void) { return ((uint32_t)16 << 16) | 8; }   /* the system font's average char box */
+U(GetClassInfoW, int, void *inst, const uint16_t *n, uint8_t *wc) {
+    int i = cls_find(n);
+    if (i < 0 || !g_cls[i].used) return 0;
+    lcls *c = &g_cls[i];
+    memset(wc, 0, 72);                       /* WNDCLASSEXW/WNDCLASSW share the leading fields */
+    *(uint32_t *)wc = c->style;
+    *(uint64_t *)(wc + 8) = (uint64_t)(uintptr_t)c->proc;
+    *(int *)(wc + 16) = c->cextra; *(int *)(wc + 20) = c->wextra;
+    *(void **)(wc + 24) = c->inst ? c->inst : inst;
+    *(void **)(wc + 32) = c->icon; *(void **)(wc + 40) = c->cur;
+    *(void **)(wc + 48) = c->bk; *(void **)(wc + 56) = c->menu;
+    *(const uint16_t **)(wc + 64) = c->name;
+    return 1;
+}
+U(GetClassInfoA, int, void *inst, const char *n, uint8_t *wc) { uint16_t b[128]; u16_from_a(b, n, 128); return w_user32_GetClassInfoW(inst, b, wc); }
+U(GetWindowPlacement, int, void *h, uint8_t *pl) {
+    lgwin *w = lg_win(h);
+    if (!w || !pl) return 0;
+    uint32_t len = *(uint32_t *)pl; memset(pl, 0, len >= 44 ? len : 44);
+    *(uint32_t *)pl = 44;                    /* sizeof(WINDOWPLACEMENT) on x64 */
+    *(int *)(pl + 8) = w->shown ? 1 : 0;     /* SW_SHOWNORMAL / SW_HIDE */
+    *(int *)(pl + 28) = w->x; *(int *)(pl + 32) = w->y;
+    *(int *)(pl + 36) = w->x + w->ww; *(int *)(pl + 40) = w->y + w->wh;
+    return 1;
+}
 
 /* ---- message boxes and common dialogs: the runtime reports them, it cannot draw Win32 ones ---- */
 U(MessageBoxW, int, void *h, const uint16_t *t, const uint16_t *c, uint32_t type) {
