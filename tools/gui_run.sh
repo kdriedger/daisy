@@ -34,6 +34,17 @@ for dll in $imps; do
   fi
 done
 
+# DAISY_DLLS="a.dll b.dll": libraries the program opens with LoadLibrary at run time instead of
+# importing.  They are converted and linked like an imported one, but the loader starts them
+# lazily, so LoadLibrary finds them by name when the program asks.
+for dll in ${DAISY_DLLS:-}; do
+  f=$(dirname "$exe")/$dll; [ -f "$f" ] || f=build/msys2/mingw64/bin/$dll
+  [ -f "$f" ] || { echo "note: $dll not found; it stays missing at run time"; continue; }
+  pfx=mod$k
+  $PY pe2mac/pe64.py build "$f" $pfx "$B/$pfx" --base $(printf '0x%x' $((base + k * 0x10000000))) --elf || exit 1
+  mods+=("$pfx"); k=$((k + 1))
+done
+
 {  echo '#include "w64/w64.h"'
   echo 'void w64_prepare(const w64_mod *, int, char **);'
   echo 'extern const w64_mod prog_mod;'
