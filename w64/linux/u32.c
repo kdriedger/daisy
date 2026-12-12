@@ -627,6 +627,62 @@ U(MessageBoxW, int, void *h, const uint16_t *t, const uint16_t *c, uint32_t type
 U(MessageBoxA, int, void *h, const char *t, const char *c, uint32_t type) { fprintf(stderr, "daisy: message box [%s] %s\n", t ? t : "", c ? c : ""); return 1; }
 U(MessageBeep, int, uint32_t t) { return 1; }
 
+/* ---- resources ---------------------------------------------------------------------------------
+ * A module's PE image is mapped at its base with its sections at their RVAs, so the resource
+ * directory is reachable by the RVAs in the headers: no separate file is read. RT_STRING is the
+ * only type used here for now; RT_MENU and the rest follow the same three levels (type, name,
+ * language). */
+static const uint8_t *rres(void *inst, uint32_t type, uint32_t id, uint32_t *len) {
+    const uint8_t *b = inst;
+    if (len) *len = 0;
+    if (!b || (uintptr_t)b < 0x10000 || *(const uint16_t *)b != 0x5a4d) return 0;   /* MZ */
+    uint32_t pe = *(const uint32_t *)(b + 0x3c);
+    if (*(const uint32_t *)(b + pe) != 0x4550) return 0;                          /* PE\0\0 */
+    uint32_t rr = *(const uint32_t *)(b + pe + 24 + 112 + 2 * 8);                  /* data dir 2 */
+    if (!rr) return 0;
+    const uint8_t *r = b + rr;
+    uint32_t off = 0;
+    for (int lvl = 0; lvl < 3; lvl++) {
+        const uint8_t *d = r + off;
+        int nn = *(const uint16_t *)(d + 12), ni = *(const uint16_t *)(d + 14);
+        uint32_t want = lvl == 0 ? type : lvl == 1 ? id : 0;   /* language: the first one offered */
+        const uint8_t *hit = 0;
+        for (int i = 0; i < nn + ni; i++) {
+            const uint8_t *e = d + 16 + 8 * i;
+            uint32_t name = *(const uint32_t *)e;
+            if (lvl == 2 || (!(name & 0x80000000) && name == want)) { hit = e; break; }
+        }
+        if (!hit) return 0;
+        off = *(const uint32_t *)(hit + 4);
+        if (lvl < 2) { if (!(off & 0x80000000)) return 0; off &= 0x7fffffff; }
+    }
+    const uint8_t *de = r + off;
+    uint32_t data = *(const uint32_t *)de, size = *(const uint32_t *)(de + 4);
+    if (!data) return 0;
+    if (len) *len = size;
+    return b + data;
+}
+U(LoadStringW, int, void *m, uint32_t id, uint16_t *o, int n) {
+    uint32_t len = 0; const uint8_t *p = rres(m, 6, (id >> 4) + 1, &len);          /* RT_STRING */
+    if (!p && o) { if (n > 0) o[0] = 0; return 0; }
+    uint32_t k = 0;
+    for (int i = 0; p && i < 16; i++) {
+        if (k + 2 > len) break;
+        uint16_t sl = *(const uint16_t *)(p + k); k += 2;
+        if (k + 2u * sl > len) sl = (uint16_t)((len - k) / 2);
+        if (i == (int)(id & 15)) {
+            if (!o) return sl;
+            if (!n) { *(const uint16_t **)o = (const uint16_t *)(p + k); return sl; }
+            int c = sl > n - 1 ? n - 1 : sl;
+            memcpy(o, p + k, (size_t)c * 2); o[c] = 0;
+            return c;
+        }
+        k += 2u * sl;
+    }
+    if (o && n > 0) o[0] = 0;
+    return 0;
+}
+
 U(CreateDialogParamW, void *, void *inst, const uint16_t *tpl, void *parent, void *proc, int64_t param) { return 0; }
 U(DialogBoxParamW, int64_t, void *inst, const uint16_t *tpl, void *parent, void *proc, int64_t param) { return -1; }
 U(EndDialog, int, void *h, int64_t r) { lgwin *w = lg_win(h); if (w) w_user32_DestroyWindow(w); return 1; }
