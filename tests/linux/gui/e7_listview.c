@@ -53,6 +53,7 @@ int main(void) {
     SendMessageW(g_lv, LVM_INSERTCOLUMNW, 0, (LPARAM)&c);
     c.cx = 60; c.pszText = (wchar16 *)COL1;
     SendMessageW(g_lv, LVM_INSERTCOLUMNW, 1, (LPARAM)&c);
+    SendMessageW(g_lv, LVM_SETITEMCOUNT, 2, 0);           /* a hint: it must not count as two items */
     for (int k = 0; k < 2; k++) {
         LVITEMW it;
         memset(&it, 0, sizeof it);

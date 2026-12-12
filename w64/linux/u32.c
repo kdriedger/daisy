@@ -1056,8 +1056,12 @@ static int64_t WINAPI64 lv_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
                    lg_invalidate(w, 0, 1); return o; }                    /* LVM_SETEXTENDEDLISTVIEWSTYLE */
     case 0x1037: return t->exs;
     case 0x1004: return t->n;                                           /* LVM_GETITEMCOUNT */
-    case 0x102f: lvneed(t, (int)wp); t->n = (int)wp; if (t->focus >= t->n) t->focus = -1;
-                 lg_invalidate(w, 0, 1); return 1;                        /* LVM_SETITEMCOUNT */
+    case 0x102f: lvneed(t, (int)wp);                                   /* LVM_SETITEMCOUNT */
+                 /* Not the item count for an ordinary list view: Windows only pre-allocates
+                    there, and a program's inserts after it are counted on their own. It is the
+                    count for a virtual one (LVS_OWNERDATA), whose items are never inserted. */
+                 if (w->style & 0x1000) { t->n = (int)wp; if (t->focus >= t->n) t->focus = -1; lg_invalidate(w, 0, 1); }
+                 return 1;
     case 0x1007: case 0x104d: {                                         /* LVM_INSERTITEMW */
         const uint8_t *p = (const uint8_t *)(uintptr_t)lp;
         int at = imax_(0, imin_((int)l32(p, 4), t->n));
