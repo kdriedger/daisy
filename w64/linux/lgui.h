@@ -99,6 +99,7 @@ uint32_t lg_color(void *brush);           /* 0x00RRGGBB of a brush, ~0 if not a 
 int  lg_fill_rect(void *dc, int x, int y, int w, int h, uint32_t color);
 int  lg_text(void *dc, int x, int y, const uint16_t *s, int n);
 void lg_text_colors(void *dc, uint32_t fg, uint32_t bk);
+void lg_dc_font(void *dc, void *f);          /* the DC's selected font (gdi32 SelectObject's GK_FONT) */
 void *lg_font(int height, int weight, int italic, const uint16_t *face);
 int32_t *lg_rect(int32_t *r, int l, int t, int rr, int b);
 

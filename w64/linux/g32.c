@@ -131,8 +131,10 @@ static long glyph_advance(FT_Face ft, uint32_t cp) { if (!ft) return 0; if (FT_L
 static int text_out(gdc *d, int x, int y, const uint16_t *s, int n, const int32_t *clip);
 int lg_text(void *dc, int x, int y, const uint16_t *s, int n) { return text_out((gdc *)dc, x, y, s, n, 0); }
 void lg_text_colors(void *dc, uint32_t fg, uint32_t bk) { gdc *d = dc; if (d) { d->text = fg; d->bk = bk; d->bkmode = 1; } }
+void lg_dc_font(void *dc, void *f) { gdc *d = dc; if (d) d->font = f; }
 static int text_out(gdc *d, int x, int y, const uint16_t *s, int n, const int32_t *clip) {
     if (!d || d->magic != DCM || !d->px || !s) return 0;
+    if (n < 0) for (n = 0; s[n]; n++);        /* -1: null-terminated, as Windows' text calls take it */
     FT_Face ft = font_face(d);
     int asc = ft && ft->size ? (int)(ft->size->metrics.ascender >> 6) : 10;
     int penx = x, basey = y + asc;

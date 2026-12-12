@@ -886,6 +886,27 @@ static int64_t lvntf(lgwin *w, int code, uint8_t *b) {
     if (b) { *(void **)b = w; *(uint64_t *)(b + 8) = lvid(w); *(uint32_t *)(b + 16) = (uint32_t)code; }
     return lg_send(w->parent, 0x4e, lvid(w), (int64_t)(uintptr_t)b);      /* WM_NOTIFY */
 }
+/* A cell whose text is LPSTR_TEXTCALLBACK keeps none of its own: the program is asked for it with
+   LVN_GETDISPINFOW, exactly as on Windows, and may answer with the buffer or a string of its own.
+   7-Zip's file panel is all callbacks, so without this it painted rows with no text. */
+static uint16_t *lvtext(lgwin *w, int i, int sub, uint16_t *buf, int n) {
+    lview *t = w->ctl;
+    if (!t || i < 0 || i >= t->n) return 0;
+    if (t->i[i].s && sub >= 0 && sub < 64 && t->i[i].s[sub]) return t->i[i].s[sub];
+    if (!t->i[i].cb || sub < 0 || sub >= 64 || !t->i[i].cb[sub]) return 0;
+    uint8_t b[128] = {0};
+    *(uint32_t *)(b + 24) = 1;                                  /* LVIF_TEXT */
+    *(int *)(b + 28) = i; *(int *)(b + 32) = sub;
+    *(uint32_t *)(b + 36) = (uint32_t)t->i[i].st;               /* the item's own state, image and lParam:
+    *(int *)(b + 60) = t->i[i].img;                              * a program finds its data through them */
+    *(int64_t *)(b + 64) = t->i[i].lp;
+    *(uint64_t *)(b + 48) = (uint64_t)(uintptr_t)buf;
+    *(int *)(b + 56) = n;
+    if (n > 0) buf[0] = 0;
+    lvntf(w, -177, b);                                          /* LVN_GETDISPINFOW */
+    uint16_t *o = (uint16_t *)(uintptr_t)*(uint64_t *)(b + 48);
+    return o ? o : (n > 0 ? buf : 0);
+}
 static void lvneed(lview *t, int n) {
     if (n > t->cap) { int o = t->cap; t->cap = n * 2 + 16; t->i = realloc(t->i, sizeof(lvi) * t->cap); memset(t->i + o, 0, sizeof(lvi) * (size_t)(t->cap - o)); }
 }
@@ -989,8 +1010,8 @@ static int64_t WINAPI64 lv_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
     case 0x102d: case 0x1073: {                                         /* LVM_GETITEMTEXTW */
         if (wp >= (uint64_t)t->n) return 0;
         uint8_t *p = (uint8_t *)(uintptr_t)lp; int sub = (int)l32(p, 8);
-        uint16_t *s = t->i[wp].s && sub < 64 ? t->i[wp].s[sub] : 0;
         uint16_t *dst = (uint16_t *)(uintptr_t)l64(p, 24); int n = (int)l32(p, 32);
+        uint16_t tb[1024]; uint16_t *s = lvtext(w, (int)wp, sub, tb, n > 0 && n < 1024 ? n : 1024);
         int k = s ? imin_(u16_len(s), n - 1) : 0; if (k > 0) memcpy(dst, s, (size_t)k * 2); if (n > 0) dst[k] = 0;
         return k; }
     case 0x1008:                                                       /* LVM_DELETEITEM */
@@ -1071,6 +1092,7 @@ static int64_t WINAPI64 lv_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
     case 0xf: {                                                        /* WM_PAINT */
         uint8_t ps[72]; gdc *d = w_user32_BeginPaint(w, ps);
         if (!d) return 0;
+        lg_dc_font(d, lg_font(-12, 400, 0, 0));   /* nothing selected a font: gdi draws no text without one */
         int32_t cr[4]; w_user32_GetClientRect(w, cr); int W = cr[2], H = cr[3];
         lg_fill_rect(d, 0, 0, W, H, t->bk);
         if (hd) {
@@ -1090,7 +1112,8 @@ static int64_t WINAPI64 lv_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
             else lg_text_colors(d, t->fg, t->bk);
             int X = 0;
             for (int k = 0; k < t->nc; k++) {
-                uint16_t *s = t->i[i].s && k < 64 ? t->i[i].s[k] : 0;
+                uint16_t tb[512];
+                uint16_t *s = lvtext(w, i, k, tb, 512);
                 if (s) lg_text(d, X + 4, y + 1, s, -1);
                 X += t->c[k].w;
             }
