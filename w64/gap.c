@@ -232,6 +232,40 @@ W64(WMVCore, WMCreateReader, uint32_t, void *a, uint32_t r, void **o) { if (o) *
 W64(SHELL32, SHGetSpecialFolderLocation, uint32_t, void *w, int f, void **o) { if (o) *o = 0; return 0x80004005u; }
 W64(SHELL32, ShellExecuteA, int64_t, void *w, void *o, void *f, void *p, void *d, int s) { return 2; }   /* ERROR_FILE_NOT_FOUND: nothing opened */
 W64(OLEAUT32, VariantInit, void, uint8_t *v) { if (v) memset(v, 0, 24); }
+/* OLEAUT32 strings and variants, in the layout Windows uses: a BSTR is a pointer to UTF-16 text with a
+ * four-byte byte length just before it and a terminating null after it.  7-Zip's DLL is a real MS
+ * binary: it reads that length prefix itself, so the eight-byte-aligned variant the Mac side uses
+ * would hand it garbage.  A missing SysAllocStringByteLen made it throw "out of memory". */
+static uint16_t *bstr_make(const void *s, uint32_t n) {
+    uint8_t *p = malloc((size_t)n + 6);
+    if (!p) return 0;
+    *(uint32_t *)p = n;
+    if (s) memcpy(p + 4, s, n); else memset(p + 4, 0, n);
+    memset(p + 4 + n, 0, 2);
+    return (uint16_t *)(p + 4);
+}
+static uint32_t bstr_len(void *b) { return b ? ((uint32_t *)b)[-1] : 0; }
+static void bstr_free(void *b) { if (b) free((uint8_t *)b - 4); }
+static uint32_t u16n(const uint16_t *s) { uint32_t n = 0; while (s && s[n]) n++; return n; }
+W64(OLEAUT32, SysAllocString, void *, const uint16_t *s) { return s ? bstr_make(s, u16n(s) * 2) : 0; }
+W64(OLEAUT32, SysAllocStringLen, void *, const uint16_t *s, uint32_t n) { return bstr_make(s, n * 2); }
+W64(OLEAUT32, SysAllocStringByteLen, void *, const void *s, uint32_t n) { return bstr_make(s, n); }
+W64(OLEAUT32, SysFreeString, void, void *b) { bstr_free(b); }
+W64(OLEAUT32, SysStringLen, uint32_t, void *b) { return bstr_len(b) / 2; }
+W64(OLEAUT32, SysStringByteLen, uint32_t, void *b) { return bstr_len(b); }
+W64(OLEAUT32, VariantClear, uint32_t, uint16_t *v) {
+    if (!v) return 0x80070057u;
+    if (v[0] == 8) bstr_free(*(void **)(v + 4));          /* VT_BSTR: the union is at byte 8 */
+    memset(v, 0, 24); return 0;
+}
+W64(OLEAUT32, VariantCopy, uint32_t, uint16_t *d, const uint16_t *s) {
+    if (!d || !s) return 0x80070057u;
+    if (d == s) return 0;
+    w_OLEAUT32_VariantClear(d);
+    memcpy(d, s, 24);
+    if (s[0] == 8) { void *b = *(void **)(s + 4); *(void **)(d + 4) = b ? bstr_make(b, bstr_len(b)) : 0; }
+    return 0;
+}
 W64(SETUPAPI, SetupDiGetDeviceRegistryPropertyW, int, void *s, void *d, uint32_t p, uint32_t *t, void *b, uint32_t n, uint32_t *need) { err(13); return 0; }
 /* the benchmark ships no Bink video library: opening a movie fails, so the movie is skipped */
 W64(bink2w64, BinkOpen, void *, const char *n, uint32_t f) { return 0; }
