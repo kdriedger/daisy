@@ -777,3 +777,26 @@ C(_flsbuf, int, int c, void *p) { FILE *f = F(p); if (f == p && f->_r < 0) f->_r
 C(_filbuf, int, void *p) { return fgetc(F(p)); }
 C(_flsbuf, int, int c, void *p) { return fputc(c, F(p)); }
 #endif
+
+/* MSVC C++ exception handling is a runtime, not a syscall: _CxxThrowException raises the exception
+ * and __CxxFrameHandler walks the program's own C++ tables, on top of the same x64 unwind data the
+ * SEH in seh.c already dispatches.  Rather than reimplement it, these two entry points forward to
+ * the runtime Microsoft ships (msvcrt.dll, linked at run time as msvcrt_eh.dll): the unwinding
+ * itself still goes through this runtime's RaiseException/RtlUnwindEx, so the frames it walks are
+ * the ones seh.c knows. */
+void *w64_module(const char *name);
+void *w64_proc(void *h, const char *fn);
+static void *eh_proc(const char *fn) {
+    static void *f, *m;
+    if (!f) { if (!m) m = w64_module("msvcrt_eh.dll"); if (m) f = w64_proc(m, fn); }
+    return f;
+}
+W64(msvcrt, __CxxFrameHandler, uint64_t, void *rec, uint64_t frame, void *ctx, void *disp) {
+    uint64_t (WINAPI64 *f)(void *, uint64_t, void *, void *) = (void *)eh_proc("__CxxFrameHandler");
+    return f ? f(rec, frame, ctx, disp) : 1;          /* 1: ExceptionContinueSearch */
+}
+W64(msvcrt, _CxxThrowException, void, void *obj, void *ti) {
+    void (WINAPI64 *f)(void *, void *) = (void *)eh_proc("_CxxThrowException");
+    if (f) f(obj, ti);
+    abort();                                            /* a throw that returned is not a throw */
+}
