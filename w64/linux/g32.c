@@ -214,6 +214,43 @@ static void use_bmp(gdc *d) {
 #define G(nm, ret, ...) W64(gdi32, nm, ret, __VA_ARGS__)
 
 G(CreateSolidBrush, void *, uint32_t c) { return lg_brush(c); }
+/* A pattern brush keeps its bitmap: the DIB's pixels become the brush's own tile, so a caller that
+ * fills with it gets the pattern rather than a solid colour.  gobj is gdi32's object (this file's
+ * own struct), so the tile lives in the brush's px/stride fields and lg_fill_rect paints it. */
+G(CreatePatternBrush, void *, void *bmp) {
+    gobj *b = obj_of(bmp);
+    gobj *o = obj_new(GK_BRUSH);
+    o->color = 0;
+    if (b && b->px && b->w > 0 && b->h > 0) {
+        o->w = b->w; o->h = b->h; o->stride = b->w * 4;
+        o->px = malloc((size_t)o->w * o->h * 4);
+        memcpy(o->px, b->px, (size_t)o->w * o->h * 4);
+    }
+    return o;
+}
+/* RT_BITMAP as an HBITMAP: user32's LoadBitmapW finds the resource and this turns the DIB into an
+ * object.  Published under its own name because LoadBitmapW reaches it through w64_native_fn. */
+G(CreateDIBitmapFromResource, void *, const uint8_t *bi, uint32_t n, uint32_t u) {
+    if (!bi || n < 40) return 0;
+    int32_t w = 0, h = 0; uint16_t bpp = 32;
+    memcpy(&w, bi + 4, 4); memcpy(&h, bi + 8, 4); memcpy(&bpp, bi + 14, 2);
+    gobj *o = obj_new(GK_BMP); o->w = w < 0 ? -w : w; o->h = h < 0 ? -h : h; o->bpp = bpp;
+    o->stride = o->w * 4;
+    o->px = calloc((size_t)(o->w ? o->w : 1) * (o->h ? o->h : 1), 4);
+    const uint8_t *bits = bi + 40 + (bpp <= 8 ? 4 * (1 << bpp) : 0);
+    for (int y = 0; y < o->h; y++) for (int x = 0; x < o->w; x++) {
+        uint32_t v = 0;
+        int row = h < 0 ? y : o->h - 1 - y;            /* a positive height is bottom-up */
+        if (bpp == 32) memcpy(&v, bits + (size_t)row * o->w * 4 + (size_t)x * 4, 4);
+        else if (bpp == 24) { const uint8_t *q = bits + (size_t)row * ((o->w * 3 + 3) & ~3) + (size_t)x * 3; v = q[0] | q[1] << 8 | q[2] << 16; }
+        else if (bpp == 8) v = bits[(size_t)row * ((o->w + 3) & ~3) + x];
+        else if (bpp == 4) { uint8_t q = bits[(size_t)row * ((o->w + 1) / 2) + x / 2]; v = (x & 1) ? q & 15 : q >> 4; }
+        else if (bpp == 1) { uint8_t q = bits[(size_t)row * ((o->w + 7) / 8) + x / 8]; v = (q >> (7 - (x & 7))) & 1; }
+        if (bpp <= 8) { const uint8_t *pal = bi + 40; uint8_t e[4] = {0}; memcpy(e, pal + v * 4, 4); v = e[0] << 16 | e[1] << 8 | e[2]; }
+        o->px[(size_t)y * o->w + x] = v & 0xffffff;
+    }
+    return o;
+}
 G(CreateBrushIndirect, void *, const uint8_t *l) { uint32_t c = 0; if (l) memcpy(&c, l + 4, 4); return lg_brush(c); }
 G(CreatePen, void *, uint32_t style, int w, uint32_t c) { return lg_pen(c, w); }
 G(CreatePenIndirect, void *, const uint8_t *l) { uint32_t c = 0; int w = 1; if (l) { memcpy(&c, l + 16, 4); memcpy(&w, l + 4, 4); } return lg_pen(c, w); }
@@ -340,8 +377,34 @@ G(SetTextCharacterExtra, int, gdc *d, int n) { return 0; }
 
 G(FillRect, int, gdc *d, const int32_t *r, void *b) {
     if (!d || !r) return 0;
+    int w = r[2] - r[0], h = r[3] - r[1];
+    if (w <= 0 || h <= 0) return 1;
+    /* a pattern brush is an object with a tile in it; every other brush is a tagged colour */
+    gobj *o = obj_of(b);
+    if (o && o->kind == GK_BRUSH && o->px && o->w > 0 && o->h > 0 && d->px) {
+        for (int y = r[1]; y < r[3]; y++) for (int x = r[0]; x < r[2]; x++) {
+            if (!in_box(d, x, y)) continue;
+            int tx = ((x - r[0]) % o->w + o->w) % o->w, ty = ((y - r[1]) % o->h + o->h) % o->h;
+            d->px[(size_t)y * d->W + x] = o->px[(size_t)ty * o->w + tx] & 0xffffff;
+        }
+        d->dirty = 1; return 1;
+    }
     uint32_t c = lg_color(b); if (c == 0xffffffffu) c = 0;
-    return lg_fill_rect(d, r[0], r[1], r[2] - r[0], r[3] - r[1], c);
+    return lg_fill_rect(d, r[0], r[1], w, h, c);
+}
+/* Is any of r visible in d?  In a memory DC everything inside its bitmap is; in a window DC the
+ * client area is the limit, and a child's is further cut by its parent's - the part that would
+ * fall outside a window is exactly what Windows does not draw. */
+G(RectVisible, int, gdc *d, const int32_t *r) {
+    if (!d || d->magic != DCM || !r) return 0;
+    if (r[2] <= r[0] || r[3] <= r[1]) return 0;
+    if (!d->w || d->bmp) return 1;
+    int32_t cl[4] = {0, 0, d->W, d->H};
+    for (lgwin *p = d->w->parent; p; p = p->parent) {
+        cl[0] = cl[0] > -p->x ? cl[0] : -p->x; cl[1] = cl[1] > -p->y ? cl[1] : -p->y;
+        cl[2] = cl[2] < p->cw - p->x ? cl[2] : p->cw - p->x; cl[3] = cl[3] < p->ch - p->y ? cl[3] : p->ch - p->y;
+    }
+    return r[0] < cl[2] && r[2] > cl[0] && r[1] < cl[3] && r[3] > cl[1];
 }
 /* the same function, under the DLL a Windows program actually imports it from */
 W64ALIAS(gdi32, user32, FillRect)

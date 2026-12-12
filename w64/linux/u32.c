@@ -156,8 +156,10 @@ static void destroy_win(lgwin *w) {
     if (g_focus == w) g_focus = 0;
     if (g_cap == w) g_cap = 0;
     if (w->parent) { lgwin **p = &w->parent->kids; while (*p && *p != w) p = &(*p)->next; if (*p) *p = w->next; }
-    lgwin *t = w; while (t->parent) t = t->parent;
-    lp_close(t);
+    /* Only a top-level window owns the SDL window and its surface: closing the whole tree because
+     * one child went away would leave the parent painting into a freed buffer. A child that fails
+     * WM_CREATE is the common case, and it must cost the parent nothing. */
+    if (!w->parent) lp_close(w);
     lg_send(w, 0x0082, 0, 0);                    /* WM_NCDESTROY: the last message, where a C++ class frees its object */
     unreg(w); free(w);
 }
@@ -333,6 +335,67 @@ U(DestroyWindow, int, void *h) { lgwin *w = lg_win(h); if (!w) return 0; destroy
 U(IsWindow, int, void *h) { return lg_win(h) != 0; }
 U(IsWindowVisible, int, void *h) { lgwin *w = lg_win(h); return w && w->shown; }
 U(GetParent, void *, void *h) { lgwin *w = lg_win(h); return w ? w->parent : 0; }
+/* The sibling and child walks.  A list here is in Z order with the newest window first - mkwin
+ * prepends a child and plat.c prepends a top - so GW_HWNDFIRST is the head of the list, GW_CHILD the
+ * head of a parent's kids, and GW_HWNDNEXT the link after.  A top window's list belongs to plat.c,
+ * which is why the head comes from lg_top() and not from w->next. */
+U(GetWindow, void *, void *h, uint32_t cmd) {
+    lgwin *w = lg_win(h);
+    if (!w) return 0;
+    lgwin *head = w->parent ? w->parent->kids : lg_top();
+    switch (cmd) {
+    case 0: return head;                                            /* GW_HWNDFIRST */
+    case 1: { lgwin *q = w; while (q->next) q = q->next; return q; } /* GW_HWNDLAST */
+    case 2: return w->next;                                         /* GW_HWNDNEXT */
+    case 3: { for (lgwin *q = head; q; q = q->next) if (q->next == w) return q; return 0; }  /* GW_HWNDPREV */
+    case 4: return 0;                                               /* GW_OWNER: no window here is owned */
+    case 5: return w->kids;                                         /* GW_CHILD */
+    default: return 0;                                             /* GW_ENABLEDPOPUP */
+    }
+}
+/* A child's control id is the hMenu its CreateWindow was given - the same field the list view reads
+ * as its own id - and a top window has none: GetDlgCtrlID answers 0 for it, as Windows does. */
+U(GetDlgCtrlID, int, void *h) { lgwin *w = lg_win(h); return w && w->parent ? (int)(intptr_t)w->menu : 0; }
+U(IsChild, int, void *ph, void *ch) {
+    lgwin *p = lg_win(ph), *c = lg_win(ch);
+    if (!p || !c) return 0;
+    for (lgwin *q = c->parent; q; q = q->parent) if (q == p) return 1;
+    return 0;
+}
+/* Reparenting moves a window between two child lists, or between a child list and the top list -
+ * which is plat.c's, so it is left (lp_close) or joined (lp_attach) through the platform layer
+ * rather than by writing w->next by hand. */
+U(SetParent, void *, void *h, void *np) {
+    lgwin *w = lg_win(h);
+    if (!w) return 0;
+    lgwin *p = lg_win(np), *old = w->parent;
+    if (old == p) return old;
+    if (old) { lgwin **q = &old->kids; while (*q && *q != w) q = &(*q)->next; if (*q) *q = w->next; }
+    else if (p) lp_close(w);                     /* a top window becoming a child keeps no SDL window */
+    w->parent = p;
+    if (p) { w->client = 1; w->next = p->kids; p->kids = w; }
+    else { w->client = 0; free(w->px); w->px = 0; lp_attach(w); }
+    return old;
+}
+/* The screen origin of a window's client area: a child's x/y is relative to its parent, so the chain
+ * has to be summed.  MapWindowPoints is the only place the runtime needs it: everything else that
+ * asks for a rectangle is handed one in the coordinates it already uses. */
+static void win_origin(lgwin *w, int *x, int *y) { int ox = 0, oy = 0; for (; w; w = w->parent) { ox += w->x; oy += w->y; } *x = ox; *y = oy; }
+U(MapWindowPoints, int, void *from, void *to, int32_t *pts, uint32_t n) {
+    lgwin *a = lg_win(from), *b = lg_win(to);
+    int ax = 0, ay = 0, bx = 0, by = 0;
+    if (a) win_origin(a, &ax, &ay);
+    if (b) win_origin(b, &bx, &by);
+    int dx = ax - bx, dy = ay - by;
+    for (uint32_t i = 0; pts && i < n; i++) { pts[2 * i] += dx; pts[2 * i + 1] += dy; }
+    return (int)(((uint32_t)(uint16_t)dy << 16) | (uint16_t)dx);   /* the offset, packed as Windows packs it */
+}
+U(GetWindowThreadProcessId, uint32_t, void *h, uint32_t *pid) {
+    uint32_t (*tf)(void) = (uint32_t (*)(void))w64_native_fn("KERNEL32.dll", "GetCurrentThreadId");
+    uint32_t (*pf)(void) = (uint32_t (*)(void))w64_native_fn("KERNEL32.dll", "GetCurrentProcessId");
+    if (pid) *pid = pf ? pf() : 0;
+    return tf ? tf() : 0;
+}
 U(GetDesktopWindow, void *, void) { static lgwin d; d.magic = LGW_MAGIC; d.cw = 1920; d.ch = 1080; return &d; }
 
 U(ShowWindow, int, void *h, int cmd) {
@@ -413,6 +476,43 @@ U(SetWindowPos, int, void *h, void *after, int x, int y, int cw, int ch, uint32_
     lg_invalidate(w, 0, 1); return 1;
 }
 U(MoveWindow, int, void *h, int x, int y, int cw, int ch, int repaint) { return w_user32_SetWindowPos(h, 0, x, y, cw, ch, repaint ? 0x14 : 0x04); }
+/* A batch of SetWindowPos calls, applied when the batch ends: a program that lays out a dialog's
+ * controls defers each move so the whole set lands at once, and reads the returned HDWP back for
+ * the next call - so DeferWindowPos has to answer with the same block it was given, and 0 (which
+ * cancels the batch) only when the block cannot be grown. */
+typedef struct { void *h; void *after; int x, y, cw, ch; uint32_t f; } dpos;
+typedef struct { int n, cap; dpos *v; } hdwp;
+U(BeginDeferWindowPos, void *, int n) {
+    hdwp *b = calloc(1, sizeof *b);
+    if (!b) return 0;
+    b->cap = n > 0 ? n : 8;
+    b->v = calloc((size_t)b->cap, sizeof(dpos));
+    if (!b->v) { free(b); return 0; }
+    return b;
+}
+U(DeferWindowPos, void *, void *hd, void *h, void *after, int x, int y, int cw, int ch, uint32_t f) {
+    hdwp *b = hd;
+    if (!b || !lg_win(h)) return hd;
+    if (b->n == b->cap) {
+        int cap = b->cap * 2;
+        dpos *v = realloc(b->v, (size_t)cap * sizeof(dpos));
+        if (!v) return 0;
+        b->v = v; b->cap = cap;
+    }
+    dpos *e = &b->v[b->n++];
+    e->h = h; e->after = after; e->x = x; e->y = y; e->cw = cw; e->ch = ch; e->f = f;
+    return b;
+}
+U(EndDeferWindowPos, int, void *hd) {
+    hdwp *b = hd;
+    if (!b) return 0;
+    for (int i = 0; i < b->n; i++) {
+        dpos *e = &b->v[i];
+        w_user32_SetWindowPos(e->h, e->after, e->x, e->y, e->cw, e->ch, e->f);
+    }
+    free(b->v); free(b);
+    return 1;
+}
 U(BringWindowToTop, int, void *h) { return 1; }
 U(SetForegroundWindow, int, void *h) { lgwin *w = lg_win(h); if (w) { lg_focus_set(w); lg_active(w, 1); } return 1; }
 U(SetActiveWindow, void *, void *h) { lgwin *o = lg_focus_get(); w_user32_SetForegroundWindow(h); return o; }
@@ -701,6 +801,48 @@ static const uint8_t *rres(void *inst, uint32_t type, uint32_t id, uint32_t *len
     if (len) *len = size;
     return b + data;
 }
+/* The three-level resource directory, published for KERNEL32: FindResourceW answers the directory
+ * entry (an HRSRC is that pointer, exactly the rdata a LoadResource reads), and LoadResource /
+ * SizeofResource already exist under that DLL.  A string name is not supported here - every caller
+ * in 7-Zip passes an integer MAKEINTRESOURCE - so only the id form is matched. */
+U(FindResourceW, void *, void *m, const uint16_t *name, const uint16_t *type) {
+    if ((uintptr_t)name >= 0x10000 || (uintptr_t)type >= 0x10000) return 0;
+    /* An HRSRC is the resource directory entry at the data level - what LoadResource reads a
+     * BITMAPINFOHEADER-sized {rva, size} pair out of - so the three levels are walked here. */
+    const uint8_t *b = m;
+    if (!b || (uintptr_t)b < 0x10000 || *(const uint16_t *)b != 0x5a4d) return 0;
+    uint32_t pe = *(const uint32_t *)(b + 0x3c);
+    if (*(const uint32_t *)(b + pe) != 0x4550) return 0;
+    uint32_t rr = *(const uint32_t *)(b + pe + 24 + 112 + 2 * 8);
+    if (!rr) return 0;
+    const uint8_t *r = b + rr;
+    uint32_t off = 0, want[3] = {(uint32_t)(uintptr_t)type, (uint32_t)(uintptr_t)name, 0};
+    for (int lvl = 0; lvl < 3; lvl++) {
+        const uint8_t *d = r + off;
+        int nn = *(const uint16_t *)(d + 12), ni = *(const uint16_t *)(d + 14);
+        const uint8_t *hit = 0;
+        for (int i = 0; i < nn + ni; i++) {
+            const uint8_t *e = d + 16 + 8 * i;
+            uint32_t id = *(const uint32_t *)e;
+            if (lvl == 2 || (!(id & 0x80000000) && id == want[lvl])) { hit = e; break; }
+        }
+        if (!hit) return 0;
+        off = *(const uint32_t *)(hit + 4);
+        if (lvl < 2) { if (!(off & 0x80000000)) return 0; off &= 0x7fffffff; }
+    }
+    return (void *)(r + off);
+}
+/* LoadResource / SizeofResource / LockResource are KERNEL32's too, and an HRSRC is the data-level
+ * directory entry {rva, size, codepage, reserved}: the resource's bytes are the image at that RVA,
+ * because a DAISY module is mapped at its base with its sections in place. */
+U(LoadResource, void *, void *m, const uint8_t *r) { return r ? (uint8_t *)m + *(const uint32_t *)r : 0; }
+U(SizeofResource, uint32_t, void *m, const uint8_t *r) { return r ? *(const uint32_t *)(r + 4) : 0; }
+U(LockResource, void *, void *r) { return r; }
+/* the same four under the DLL a Windows program imports them from */
+W64ALIAS(user32, KERNEL32, FindResourceW)
+W64ALIAS(user32, KERNEL32, LoadResource)
+W64ALIAS(user32, KERNEL32, SizeofResource)
+W64ALIAS(user32, KERNEL32, LockResource)
 U(LoadStringW, int, void *m, uint32_t id, uint16_t *o, int n) {
     uint32_t len = 0; const uint8_t *p = rres(m, 6, (id >> 4) + 1, &len);          /* RT_STRING */
     if (!p && o) { if (n > 0) o[0] = 0; return 0; }
@@ -720,6 +862,160 @@ U(LoadStringW, int, void *m, uint32_t id, uint16_t *o, int n) {
     }
     if (o && n > 0) o[0] = 0;
     return 0;
+}
+
+/* ---- menus ---------------------------------------------------------------------------------------
+ * An HMENU is a heap block, not a window handle, so it is validated by its own magic.  The layout is
+ * a flat array of items with submenus owning their own array, which is what MENUITEMINFOW and the
+ * Get/SetMenu* family address: Windows' menu ids are only unique among the items of one menu, and
+ * GetSubMenu/GetMenuItemInfoW are position-based, so a tree of arrays is the shape that matches.
+ *
+ * A menu resource (RT_MENU) is the classic MENUHEADER + MENUITEMTEMPLATE stream: a 4-byte header,
+ * then per item a 16-bit option word, an id (only when the item is not a popup - the popup's is
+ * implicit), a NUL-terminated UTF-16 string, and for a popup the submenu's items inline, ended by a
+ * template with MF_END. */
+#define HMNU_MAGIC 0x4d4e5537u   /* "MNU7" */
+typedef struct mitem { uint32_t id, type, state; uint16_t *str; void *sub; uint64_t data; void *bmp; } mitem;
+typedef struct hmenu { uint32_t magic; int n, cap; mitem *i; } hmenu;
+static hmenu *HM(void *h) { hmenu *m = h; return m && (uintptr_t)h >= 0x10000 && m->magic == HMNU_MAGIC ? m : 0; }
+static hmenu *mnew(void) { hmenu *m = calloc(1, sizeof *m); m->magic = HMNU_MAGIC; return m; }
+static mitem *madd(hmenu *m) {
+    if (m->n == m->cap) { m->cap = m->cap ? m->cap * 2 : 8; m->i = realloc(m->i, (size_t)m->cap * sizeof(mitem)); }
+    mitem *x = &m->i[m->n++];
+    memset(x, 0, sizeof *x);
+    return x;
+}
+/* the menu bar of a window is w->menu only when it is a menu: a child's hMenu field is its control id */
+static hmenu *win_menu(lgwin *w) { return w ? HM(w->menu) : 0; }
+static const uint8_t *mparse(const uint8_t *p, hmenu *m) {
+    for (;;) {
+        uint16_t f = *(const uint16_t *)p; p += 2;
+        uint16_t id = 0;
+        if (!(f & 0x10)) { id = *(const uint16_t *)p; p += 2; }
+        const uint16_t *s = (const uint16_t *)p;
+        while (*(const uint16_t *)p) p += 2;
+        p += 2;
+        mitem *x = madd(m);
+        x->id = id; x->state = f & 0xb; x->type = f & 0x60;
+        if (*s) { int k = u16_len(s); x->str = malloc((size_t)(k + 1) * 2); memcpy(x->str, s, (size_t)(k + 1) * 2); }
+        if (f & 0x10) { hmenu *c = mnew(); x->sub = c; p = mparse(p, c); }
+        if (f & 0x80) return p;
+    }
+}
+U(LoadMenuW, void *, void *inst, const uint16_t *name) {
+    uint32_t len = 0;
+    const uint8_t *p = rres(inst, 4, (uint32_t)(uintptr_t)name, &len);       /* RT_MENU */
+    if (!p) return 0;
+    hmenu *m = mnew();
+    uint16_t hdr = *(const uint16_t *)(p + 2);                              /* MENUHEADER.wOffset */
+    mparse(p + hdr + 4, m);                                                  /* menu items start after the extended header */
+    return m;
+}
+U(LoadMenuA, void *, void *inst, const char *name) { uint16_t b[256]; u16_from_a(b, name, 256); return w_user32_LoadMenuW(inst, b); }
+U(CreateMenu, void *, void) { return mnew(); }
+U(CreatePopupMenu, void *, void) { return mnew(); }
+U(AppendMenuW, int, void *h, uint32_t flags, uint64_t id, const uint16_t *s) {
+    hmenu *m = HM(h);
+    if (!m) return 0;
+    mitem *x = madd(m);
+    x->id = (uint32_t)id; x->state = flags & 0xb; x->type = flags & 0x60;
+    if (flags & 0x10) x->sub = (void *)(uintptr_t)id;
+    if (s && !(flags & 0x400)) { int k = u16_len(s); x->str = malloc((size_t)(k + 1) * 2); memcpy(x->str, s, (size_t)(k + 1) * 2); }
+    return 1;
+}
+U(AppendMenuA, int, void *h, uint32_t flags, uint64_t id, const char *s) { uint16_t b[512]; u16_from_a(b, s ? s : "", 512); return w_user32_AppendMenuW(h, flags, id, b); }
+/* RT_BITMAP is a DIB with no file header: the resource starts at BITMAPINFOHEADER.  The pixel
+ * conversion is gdi32's (w64_bitmap_dib in draw.h), reached through the module's own export so this
+ * file does not need the drawing headers. */
+U(LoadBitmapW, void *, void *inst, const uint16_t *name) {
+    uint32_t len = 0;
+    const uint8_t *p = rres(inst, 2, (uint32_t)(uintptr_t)name, &len);       /* RT_BITMAP */
+    if (!p) return 0;
+    void *(*dib)(const uint8_t *, uint32_t, uint32_t) = w64_native_fn("GDI32.dll", "CreateDIBitmapFromResource");
+    return dib ? dib(p, len, 0) : 0;
+}
+U(GetMenu, void *, void *h) { lgwin *w = lg_win(h); return w ? w->menu : 0; }
+U(SetMenu, int, void *h, void *m) { lgwin *w = lg_win(h); if (!w) return 0; w->menu = m; w->ncdirty = 1; lg_invalidate(w, 0, 1); return 1; }
+U(DestroyMenu, int, void *h) {
+    hmenu *m = HM(h);
+    if (!m) return 0;
+    for (int i = 0; i < m->n; i++) { free(m->i[i].str); if (m->i[i].sub) w_user32_DestroyMenu(m->i[i].sub); }
+    for (lgwin *w = g_all; w; w = w->allnext) if (w->menu == h) w->menu = 0;
+    free(m->i); m->magic = 0; free(m);
+    return 1;
+}
+U(GetSubMenu, void *, void *h, int pos) {
+    hmenu *m = HM(h);
+    if (!m || pos < 0 || pos >= m->n) return 0;
+    return m->i[pos].sub;
+}
+U(GetMenuItemCount, int, void *h) { hmenu *m = HM(h); return m ? m->n : -1; }
+U(GetMenuItemID, uint32_t, void *h, int pos) { hmenu *m = HM(h); if (!m || pos < 0 || pos >= m->n) return 0xffffffffu; return m->i[pos].sub ? 0xffffffffu : m->i[pos].id; }
+U(GetMenuState, uint32_t, void *h, uint32_t id, uint32_t flags) {
+    hmenu *m = HM(h);
+    if (!m) return 0xffffffffu;
+    for (int i = 0; i < m->n; i++) if ((flags & 0x400 ? (uint32_t)i : m->i[i].id) == id && !m->i[i].sub)
+        return m->i[i].state | (m->i[i].type << 8);
+    return 0xffffffffu;
+}
+/* MENUITEMINFOW on x64: cbSize, fMask, fType, fState, wID, hSubMenu, hbmpChecked, hbmpUnchecked,
+ * dwItemData, dwTypeData, cch - 4, 4, 4, 4, 4, then four 8-byte fields at 20 (padded), 24, 32, 40,
+ * 48, and cch at 56. */
+U(GetMenuItemInfoW, int, void *h, uint32_t id, int bypos, uint8_t *mi) {
+    hmenu *m = HM(h);
+    if (!m || !mi) return 0;
+    int k = -1;
+    for (int i = 0; i < m->n; i++) if (bypos ? (uint32_t)i == id : m->i[i].id == id) { k = i; break; }
+    if (k < 0) return 0;
+    uint32_t mask = 0; memcpy(&mask, mi + 4, 4);
+    uint32_t cch = 0; memcpy(&cch, mi + 56, 4);
+    if (mask & 1) { uint32_t t = m->i[k].type; memcpy(mi + 8, &t, 4); }
+    if (mask & 2) { uint32_t t = m->i[k].state; memcpy(mi + 12, &t, 4); }
+    if (mask & 4) { uint32_t t = m->i[k].id; memcpy(mi + 16, &t, 4); }
+    if (mask & 8) { void *t = m->i[k].sub; memcpy(mi + 24, &t, 8); }
+    if (mask & 0x20) memcpy(mi + 40, &m->i[k].data, 8);
+    if (mask & 0x80) { void *t = m->i[k].bmp; memcpy(mi + 32, &t, 8); }
+    if (mask & 0x40) {
+        uint16_t *dst = 0; memcpy(&dst, mi + 48, 8);
+        if (cch && dst && m->i[k].str) {
+            int n = u16_len(m->i[k].str);
+            if (n > (int)cch - 1) n = (int)cch - 1;
+            memcpy(dst, m->i[k].str, (size_t)n * 2); dst[n] = 0;
+        }
+        uint32_t n = m->i[k].str ? (uint32_t)u16_len(m->i[k].str) : 0; memcpy(mi + 56, &n, 4);
+    }
+    return 1;
+}
+U(GetMenuItemInfoA, int, void *h, uint32_t id, int bypos, uint8_t *mi) { return w_user32_GetMenuItemInfoW(h, id, bypos, mi); }
+U(DrawMenuBar, int, void *h) { lgwin *w = lg_win(h); if (!w) return 0; w->ncdirty = 1; lg_invalidate(w, 0, 1); return 1; }
+
+/* ---- accelerators ---------------------------------------------------------------------------------
+ * An HACCEL is the RT_ACCELERATOR table: an array of ACCEL {fVirt, key, cmd}.  TranslateAcceleratorW
+ * walks it for the key in the message and, on a hit, sends WM_COMMAND (or WM_SYSCOMMAND) to the
+ * window and answers 1 - which is how a menu's keyboard shortcuts reach the program at all.
+ * FVIRTKEY means `key` is a virtual key; without it, key is a character and the message must be a
+ * WM_CHAR of that character. */
+U(LoadAcceleratorsW, void *, void *inst, const uint16_t *name) {
+    uint32_t len = 0;
+    const uint8_t *p = rres(inst, 9, (uint32_t)(uintptr_t)name, &len);      /* RT_ACCELERATOR */
+    return p ? (void *)p : 0;                     /* the table is read-only image data: the handle is the pointer */
+}
+U(TranslateAcceleratorW, int, void *h, void *acc, msg64 *msg) {
+    lgwin *w = lg_win(h);
+    if (!w || !acc || !msg) return 0;
+    const uint8_t *t = acc;
+    for (;;) {
+        uint16_t f = *(const uint16_t *)t, key = *(const uint16_t *)(t + 2), cmd = *(const uint16_t *)(t + 4);
+        if (!f && !key && !cmd) return 0;                              /* the table ends with a zero entry */
+        int hit = (f & 1) ? (msg->m == 0x0100 && (uint16_t)msg->w == key)   /* FVIRTKEY: WM_KEYDOWN of the vk */
+                          : (msg->m == 0x0102 && (uint16_t)msg->w == key); /* else WM_CHAR of the character */
+        if (hit) {
+            if (f & 8) lg_send(w, 0x0112, (uint64_t)cmd, 0);           /* FCONTROL/FSHIFT/FALT: WM_SYSCOMMAND */
+            else lg_send(w, 0x0111, (uint64_t)cmd | (1u << 16) | ((f & 4 ? 2u : f & 2 ? 4u : f & 8 ? 8u : 0u) << 16), 0);  /* WM_COMMAND */
+            return 1;
+        }
+        t += 6;
+    }
 }
 
 U(CreateDialogParamW, void *, void *inst, const uint16_t *tpl, void *parent, void *proc, int64_t param) { return 0; }
@@ -765,6 +1061,41 @@ U(PtInRect, int, const int32_t *r, int32_t p) { int x = (int16_t)p, y = (int16_t
 U(GetSysColor, uint32_t, int i) { static const uint32_t c[31] = {0xc8c8c8, 0, 0xd1b499, 0xdbcdbf, 0xf0f0f0, 0xffffff, 0x646464, 0, 0, 0, 0xb4b4b4, 0xfcf7f4, 0xababab, 0xd77800, 0xffffff, 0xf0f0f0, 0xa0a0a0, 0x6d6d6d, 0, 0, 0xffffff, 0x696969, 0xe3e3e3, 0, 0xe1ffff, 0, 0xcc6600, 0xead1b9, 0xf2e4d7, 0xd77800, 0xf0f0f0}; return i >= 0 && i < 31 ? c[i] : 0; }
 U(GetSysColorBrush, void *, int i) { static void *b[31]; if (i < 0 || i > 30) return 0; if (!b[i]) b[i] = lg_brush(w_user32_GetSysColor(i)); return b[i]; }
 U(SystemParametersInfoW, int, uint32_t a, uint32_t b, void *c, uint32_t d) { return 1; }
+/* The sizes a program lays its interface out with.  A DAISY window has no Windows frame - the
+ * caption, border and edge sizes are 0 - so a program that adds them up gets the client size it
+ * asked for.  SM_MENUBARHEIGHT and the scroll bar, icon, cursor, small-icon and double-click sizes
+ * are the 96-dpi defaults, because 7-Zip sizes its toolbar and its menu bar from them and a 0 there
+ * collapses both. */
+U(GetSystemMetrics, int, int i) {
+    int dw = 0, dh = 0; lp_desktop(&dw, &dh);
+    switch (i) {
+    case 0: case 76: case 78: return dw;                              /* screen, virtual screen */
+    case 1: case 77: case 79: return dh;
+    case 2: case 3: case 20: case 21: return 17;                      /* scroll bar */
+    case 4: case 5: return 1;                                         /* caption */
+    case 6: case 7: case 8: case 9: case 10: return 0;                /* border, edge: no Windows frame */
+    case 11: case 12: case 13: case 14: return 32;                    /* icon, cursor */
+    case 15: return 20;                                              /* menu bar height */
+    case 16: case 17: return 0;                                       /* full-screen client: no frame */
+    case 19: case 75: return 1;                                       /* mouse present, wheel present */
+    case 28: case 34: return 136; case 29: case 35: return 39;        /* minimum window */
+    case 32: case 33: return 20;                                      /* frame, minimized window */
+    case 36: case 37: case 68: case 69: return 4;                     /* double-click and drag rectangles */
+    case 38: case 39: return 75;                                      /* icon spacing */
+    case 43: return 3;                                               /* mouse buttons */
+    case 45: case 46: return 1;                                       /* debug and mouse-window present */
+    case 49: case 50: return 16;                                      /* small icon */
+    case 54: case 55: return 19;                                      /* menu bar button */
+    case 56: return 1; case 57: return dh;                            /* maximize via drag */
+    case 59: return dw + 12; case 60: return dh + 12;                 /* maximum tracking size */
+    case 61: return dw; case 62: return dh;                           /* maximized */
+    case 71: case 72: return 13;                                      /* menu check mark */
+    case 80: return 1; case 81: return 1;                             /* one monitor, same display format */
+    case 82: return 1; case 83: case 84: return 1;                    /* network, focus border */
+    case 87: case 88: return 0;                                       /* pen windows */
+    default: return 0;
+    }
+}
 U(NotifyWinEvent, void, uint32_t e, void *w, int o, int c) {}
 U(RegisterWindowMessageW, uint32_t, const uint16_t *s) { static uint32_t n = 0xc000; return ++n; }
 U(SetForegroundWindowAsync, int, void *h) { return 1; }
