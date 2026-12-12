@@ -32,7 +32,11 @@ typedef struct lgwin {
     SDL_Window *sw; SDL_Renderer *ren; SDL_Texture *tx;
     uint32_t *px; int cw, ch;            /* client pixels, 0x00RRGGBB, stride cw */
     int x, y, ww, wh;                    /* window rect in screen coordinates (no non-client area) */
-    int shown, dirty, erase, dead, ncdirty;
+    /* dirty: the window is invalid and owes a WM_PAINT (Windows' update region), cleared by
+     * BeginPaint/ValidateRect.  pxdirty: the client pixels changed and the texture is stale,
+     * cleared by lp_present.  One flag for both is a spin: EndPaint uploads, which re-arms the
+     * paint message, so a program that paints in WM_PAINT never stops being asked to. */
+    int shown, dirty, pxdirty, erase, dead, ncdirty;
     uint32_t style, ex;
     uint16_t cls[128], title[512];
     wndproc proc; void *inst; void *menu;

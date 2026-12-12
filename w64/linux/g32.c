@@ -185,20 +185,20 @@ gdc *lg_dc(lgwin *w, int ox, int oy) {
     gdc *d = dc_new();
     if (w) {
         d->w = w; d->px = w->px; d->W = w->cw; d->H = w->ch; d->ox = ox; d->oy = oy;
-        w->dirty = 1;
+        w->pxdirty = 1;
     }
     return d;
 }
 void lg_dc_free(gdc *d) {
     if (!d || d->magic != DCM) return;
     if (d->w) {
-        d->w->dirty = 1;
-        { lgwin *t = d->w; while (t->parent) t = t->parent; if (t != d->w) t->dirty = 1; }
+        d->w->pxdirty = 1;
+        { lgwin *t = d->w; while (t->parent) t = t->parent; if (t != d->w) t->pxdirty = 1; }
         lp_present(d->w);
     }
     d->magic = 0; free(d);
 }
-void lg_flush_dc(gdc *d) { if (d && d->magic == DCM && d->w) { d->w->dirty = 1; lp_present(d->w); } }
+void lg_flush_dc(gdc *d) { if (d && d->magic == DCM && d->w) { d->w->pxdirty = 1; lp_present(d->w); } }
 
 static void use_bmp(gdc *d) {
     if (!d) return;

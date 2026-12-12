@@ -282,7 +282,7 @@ void lp_resize(lgwin *w) {
     free(w->px);
     w->px = calloc((size_t)w->cw * w->ch, 4);
     make_texture(w);
-    w->dirty = w->erase = 1;
+    w->dirty = w->pxdirty = w->erase = 1;
 }
 
 /* The desktop position of a window is the compositor's, not the program's. A tiling window manager
@@ -400,16 +400,16 @@ static void composite_kids(lgwin *w) {
 
 void lp_present(lgwin *w) {
     if (!w->sw || !w->tx || !w->px || w->dead) return;
-    if (!w->dirty) return;
+    if (!w->pxdirty) return;
     if (!w->client) composite_kids(w);
-    if (!SDL_UpdateTexture(w->tx, NULL, w->px, w->cw * 4)) { w->dirty = 0; return; }
+    if (!SDL_UpdateTexture(w->tx, NULL, w->px, w->cw * 4)) { w->pxdirty = 0; return; }
     if (w->ren) {
         SDL_SetRenderDrawColor(w->ren, 0, 0, 0, 255);
         SDL_RenderClear(w->ren);
         SDL_RenderTexture(w->ren, w->tx, NULL, NULL);
         SDL_RenderPresent(w->ren);
     }
-    w->dirty = 0;
+    w->pxdirty = 0;
     if (getenv("DAISY_SHOT") && !w->client && snap_keep()) {   /* keep the frame the desktop would have seen */
         if (g_snapw != w->cw || g_snaph != w->ch) {
             free(g_snap); g_snap = malloc((size_t)w->cw * w->ch * 4);
@@ -437,7 +437,7 @@ void lp_frame_argb(lgwin *w, const uint32_t *src, int iw, int ih) {
             d[x] = s[sx] & 0x00ffffffu;
         }
     }
-    w->dirty = 1;
+    w->pxdirty = 1;
     lp_present(w);
 }
 
