@@ -1228,3 +1228,8 @@ static void sys_classes(void) {
     u16_from_a(n, "SysListView32", 32); reg_cls(n, lv_proc, 8, 0, 0, 0, 0, 0, 0, 0, 1);
     u16_from_a(n, "SysHeader32", 32); reg_cls(n, lv_proc, 8, 0, 0, 0, 0, 0, 0, 0, 1);
 }
+
+/* InitCommonControlsEx only asks for the control classes; the Linux window layer registers them
+   itself (sys_classes), so the answer is that they are there. Ordinal 17 (InitCommonControls) is
+   the same request with no ICC mask, and resolves by name only. */
+W64(comctl32, InitCommonControlsEx, int, const uint8_t *icc) { (void)icc; sys_classes(); return 1; }
