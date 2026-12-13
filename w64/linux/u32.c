@@ -12,6 +12,7 @@
 
 int w64_wide(const uint16_t *, char *, int);   /* ShellExecuteW's two strings, spelled for a trace */
 void *w64_native_fn(const char *, const char *);   /* GlobalAlloc/Lock/Free, as mac/menu.h reaches them */
+void *w64_module(const char *), *w64_proc(void *, const char *);   /* the loaded-module table (loader.c) */
 typedef int64_t (WINAPI64 *wndproc)(void *, uint32_t, uint64_t, int64_t);
 
 typedef struct { void *h; uint32_t m, pad; uint64_t w; int64_t l; uint32_t t; int32_t x, y; } msg64;   /* Windows MSG, 48 bytes */
@@ -121,7 +122,16 @@ static int cls_find(const uint16_t *n) { for (int i = 0; i < 512; i++) if (g_cls
 static void u16copy(uint16_t *o, const uint16_t *s, int n) { int i = 0; for (; s && s[i] && i < n - 1; i++) o[i] = s[i]; o[i] = 0; }
 static void u16_from_a(uint16_t *o, const char *s, int n) { int i = 0; for (; s && s[i] && i < n - 1; i++) o[i] = (uint8_t)s[i]; o[i] = 0; }
 static int u16_len(const uint16_t *s) { int n = 0; while (s && s[n]) n++; return n; }
-static int wcscmp_l(const uint16_t *a, const uint16_t *b) { for (int i = 0; ; i++) { uint16_t x = a ? a[i] : 0, y = b ? b[i] : 0; if (!x || !y || x != y) return (x > y) - (x < y); } }
+static int wcscmp_l(const uint16_t *a, const uint16_t *b) {
+    /* Class and property names compare case-insensitively on Windows, and comctl32 registers
+     * its classes in one casing while a program asks for another ("combobox" from ComboBoxEx32
+     * against the registry's "ComboBox"). Folding ASCII covers every class name a program uses. */
+    for (int i = 0; ; i++) {
+        uint16_t x = a ? a[i] : 0, y = b ? b[i] : 0;
+        if (x >= 'A' && x <= 'Z') x += 32; if (y >= 'A' && y <= 'Z') y += 32;
+        if (!x || !y || x != y) return (x > y) - (x < y);
+    }
+}
 
 static int reg_cls(const uint16_t *name, wndproc p, uint32_t style, int cextra, int wextra, void *inst, void *icon, void *cur, void *bk, void *menu, int sys) {
     if (!name || !name[0]) return 0;
@@ -249,12 +259,34 @@ static void default_rect(void *parent, int *x, int *y, int *cw, int *ch) {
 }
 
 static void sys_classes(void);
+/* A class name is either a string or an integer ATOM (below 0x10000) - RegisterClassW answers
+ * with 0xc000 + index, and a program that passes that number back to CreateWindowExW is asking
+ * for the class it registered. Dereferencing the number as a string reads the program's memory
+ * at address 0xc001 and crashes or matches nothing. */
+static const uint16_t *cls_name(const void *cls, uint16_t *tmp, int n) {
+    if (!cls) { tmp[0] = 0; return tmp; }
+    if ((uintptr_t)cls < 0x10000) { int i = (int)(uintptr_t)cls - 0xc000; if (i >= 0 && i < 512 && g_cls[i].used) return g_cls[i].name; tmp[0] = 0; return tmp; }
+    return cls;
+}
+/* comctl32.dll registers its own control classes on demand, the way Windows user32 does: a
+ * program that asks for "ToolbarWindow32" before InitCommonControlsEx has run gets the class
+ * from the library's own RegisterClassNameW. Without this the window is created with no window
+ * procedure at all - a 1x1 zombie that never answers TB_BUTTONSTRUCTSIZE or TB_AUTOSIZE, which
+ * is what left 7zFM's toolbar empty. */
+static int lazy_reg(const uint16_t *c) {
+    void *m = w64_module("comctl32.dll");
+    if (!m) return 0;
+    int (WINAPI64 *rf)(const uint16_t *) = (int (WINAPI64 *)(const uint16_t *))w64_proc(m, "RegisterClassNameW");
+    if (!rf) return 0;
+    return rf(c) != 0;
+}
 static lgwin *create_win(uint32_t ex, const void *cls, const void *title, uint32_t style, int x, int y, int cw, int ch,
                          void *parent, void *menu, void *inst, void *param, int ansi) {
     sys_classes();
     default_rect(parent, &x, &y, &cw, &ch);
-    uint16_t c[128], t[512];
-    cx_utf16(cls, c, 128, ansi); cx_utf16(title && (uintptr_t)title > 0x10000 ? title : (const uint16_t *)L"", t, 512, ansi);
+    uint16_t c[128], t[512], ct[128];
+    cx_utf16(cls_name(cls, ct, 128), c, 128, ansi); cx_utf16(title && (uintptr_t)title > 0x10000 ? title : (const uint16_t *)L"", t, 512, ansi);
+    if (cls_find(c) < 0) lazy_reg(c);
     lgwin *p = lg_win(parent);
     lgwin *w = mkwin(c, t, style, ex, x, y, cw, ch, p, menu, inst);
     if (!w) return 0;
@@ -391,15 +423,21 @@ U(SetParent, void *, void *h, void *np) {
     else { w->client = 0; free(w->px); w->px = 0; lp_attach(w); }
     return old;
 }
-/* The screen origin of a window's client area: a child's x/y is relative to its parent, so the chain
- * has to be summed.  MapWindowPoints is the only place the runtime needs it: everything else that
- * asks for a rectangle is handed one in the coordinates it already uses. */
+/* The screen origin of a window's window rect: a child's x/y is relative to its parent's
+ * client area, so the chain has to be summed - each ancestor contributes its own x/y, and
+ * nothing else (the menu bar is not part of the window rect). */
 static void win_origin(lgwin *w, int *x, int *y) { int ox = 0, oy = 0; for (; w; w = w->parent) { ox += w->x; oy += w->y; } *x = ox; *y = oy; }
+/* The screen origin of a window's CLIENT area, which is what a child's coordinates, a WM_*
+ * lParam point and ClientToScreen are all relative to: the window origin plus the non-client
+ * strip this layer draws at the top of the surface (the menu bar, mh). A child has mh 0, a top
+ * window with a menu has MENU_BAR_H - and only the sum over the whole parent chain is right:
+ * reading one level made a grandchild's coordinates wrong by everything above its parent. */
+static void win_client_origin(lgwin *w, int *x, int *y) { int ox = 0, oy = 0; for (lgwin *k = w; k; k = k->parent) { ox += k->x; oy += k->y + k->mh; } *x = ox; *y = oy; }
 U(MapWindowPoints, int, void *from, void *to, int32_t *pts, uint32_t n) {
     lgwin *a = lg_win(from), *b = lg_win(to);
     int ax = 0, ay = 0, bx = 0, by = 0;
-    if (a) win_origin(a, &ax, &ay);
-    if (b) win_origin(b, &bx, &by);
+    if (a) win_client_origin(a, &ax, &ay);
+    if (b) win_client_origin(b, &bx, &by);
     int dx = ax - bx, dy = ay - by;
     for (uint32_t i = 0; pts && i < n; i++) { pts[2 * i] += dx; pts[2 * i + 1] += dy; }
     return (int)(((uint32_t)(uint16_t)dy << 16) | (uint16_t)dx);   /* the offset, packed as Windows packs it */
@@ -525,9 +563,21 @@ U(GetMonitorInfoW, int, void *m, int32_t *mi) {
     mi[10] = 1;                                        /* MONITORINFOF_PRIMARY */
     return 1;
 }
-U(GetWindowRect, int, void *h, int32_t *r) { lgwin *w = lg_win(h); memset(r, 0, 16); if (w) { r[0] = w->x; r[1] = w->y; r[2] = w->x + w->ww; r[3] = w->y + w->wh; } return 1; }
-U(ClientToScreen, int, void *h, int32_t *p) { lgwin *w = lg_win(h); if (w) { p[0] += w->x; p[1] += w->y + w->mh; } return 1; }
-U(ScreenToClient, int, void *h, int32_t *p) { lgwin *w = lg_win(h); if (w) { p[0] -= w->x; p[1] -= w->y + w->mh; } return 1; }
+/* GetWindowRect is in SCREEN coordinates, and a child's (x, y) is relative to its parent's
+ * client area - so a child's rect is its parent's client origin plus its own offset. Reading
+ * w->x/w->y directly (as if every window were top-level) put a grandchild at its own offset
+ * from the desktop corner, and comctl32's ReBar, which positions its bands from
+ * GetWindowRect -> MapWindowPoints, drifted by the whole panel origin. */
+U(GetWindowRect, int, void *h, int32_t *r) {
+    lgwin *w = lg_win(h); memset(r, 0, 16); if (!w) return 1;
+    int ox = 0, oy = 0;
+    if (w->parent) win_client_origin(w->parent, &ox, &oy);
+    else { ox = w->x; oy = w->y; }
+    r[0] = ox + w->x; r[1] = oy + w->y; r[2] = r[0] + w->ww; r[3] = r[1] + w->wh;
+    return 1;
+}
+U(ClientToScreen, int, void *h, int32_t *p) { lgwin *w = lg_win(h); if (w) { int ox, oy; win_client_origin(w, &ox, &oy); p[0] += ox; p[1] += oy; } return 1; }
+U(ScreenToClient, int, void *h, int32_t *p) { lgwin *w = lg_win(h); if (w) { int ox, oy; win_client_origin(w, &ox, &oy); p[0] -= ox; p[1] -= oy; } return 1; }
 
 U(SetWindowPos, int, void *h, void *after, int x, int y, int cw, int ch, uint32_t f) {
     lgwin *w = lg_win(h); if (!w) return 0;

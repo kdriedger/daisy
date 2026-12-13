@@ -202,17 +202,114 @@ static int reg_open(void *k, const char *s, void **h) {
     if (!r) return 2;
     if (h) *h = (void *)(uintptr_t)(ST_KEY0 + r); return 0;
 }
-W64(advapi32, RegOpenKeyExA, int, void *k, const char *s, uint32_t o, uint32_t a, void **h) { return reg_open(k, s, h); }
-W64(advapi32, RegOpenKeyExW, int, void *k, const uint16_t *s, uint32_t o, uint32_t a, void **h) { char b[300]; int i = 0; for (; s && s[i] && i < 299; i++) b[i] = (char)s[i]; b[i] = 0; return reg_open(k, b, h); }
+/* The registry a program writes is an in-memory overlay (7zFM saves its window layout and its
+ * history under HKCU\Software\7-Zip): keys and named values, per process, so a key made by
+ * RegCreateKeyExW is found by the next RegOpenKeyExW and read back by RegQueryValueExW.
+ * Nothing is read from or written to the host - a fresh run starts empty, like a machine that
+ * never ran the program - and the Steam bridge below still answers the few values a game asks
+ * for. A handle is OV_KEY | slot, and every key keeps its full path (with its root's name), so
+ * an open by name and an open by parent handle reach the same key. */
+typedef struct rgval { char *name; uint32_t type, len; uint8_t *data; struct rgval *next; } rgval;
+typedef struct rgkey { char *path; rgval *vals; } rgkey;
+#define OV_KEY 0x6b00u
+#define OV_MAX 4096
+static rgkey *g_rkeys[OV_MAX];
+static const char *rk_root(uintptr_t k) {
+    switch (k) { case 0x80000001: return "HKEY_CURRENT_USER"; case 0x80000002: return "HKEY_LOCAL_MACHINE";
+                 case 0x80000000: return "HKEY_CLASSES_ROOT"; case 0x80000003: return "HKEY_USERS"; }
+    return 0;
+}
+/* the full path a (root or open handle, subkey) pair names, or 0 if the handle is neither */
+static int rk_path(void *k, const char *sub, char *p, int n) {
+    uintptr_t kk = (uintptr_t)k; const char *base = 0;
+    if (kk >= OV_KEY && kk < OV_KEY + OV_MAX) { rgkey *r = g_rkeys[kk - OV_KEY]; if (r) base = r->path; }
+    else if (kk == ST_KEY0 + 1) base = "HKEY_CURRENT_USER\\Software\\Valve\\Steam";
+    else base = rk_root(kk);
+    if (!base) return 0;
+    int w = snprintf(p, n, "%s%s%s", base, sub && *sub ? "\\" : "", sub ? sub : "");
+    if (w < 0 || w >= n) return 0;
+    for (char *q = p; *q; q++) { if (*q == '/') *q = '\\'; if (*q >= 'a' && *q <= 'z' && q > p) *q -= 32; }   /* paths compare case-insensitively */
+    size_t m = strlen(p); while (m && p[m - 1] == '\\') p[--m] = 0;
+    return 1;
+}
+static rgkey *rk_find(const char *path) { for (int i = 0; i < OV_MAX; i++) if (g_rkeys[i] && !strcmp(g_rkeys[i]->path, path)) return g_rkeys[i]; return 0; }
+static int rk_slot(rgkey *r) { for (int i = 0; i < OV_MAX; i++) if (g_rkeys[i] == r) return i; return -1; }
+static rgkey *rk_make(const char *path) {
+    rgkey *r = rk_find(path); if (r) return r;
+    for (int i = 0; i < OV_MAX; i++) if (!g_rkeys[i]) { r = g_rkeys[i] = calloc(1, sizeof *r); r->path = strdup(path); return r; }
+    return 0;
+}
+/* RegCreateKeyEx makes every component of the path, as Windows does */
+static rgkey *rk_make_deep(const char *path) {
+    char b[512]; snprintf(b, sizeof b, "%s", path); rgkey *r = 0;
+    for (char *q = b;;) {
+        char *e = strchr(q, '\\'); char keep = 0;
+        if (e) { keep = *e; *e = 0; }
+        r = rk_make(b);
+        if (!e) break;
+        *e = keep; q = e + 1;
+    }
+    return r;
+}
+static int rk_create(void *k, const char *sub, void **h, uint32_t *disp) {
+    char p[512]; if (!rk_path(k, sub, p, sizeof p)) { if (h) *h = 0; return 6; }
+    int existed = rk_find(p) != 0; rgkey *r = rk_make_deep(p);
+    if (!r) { if (h) *h = 0; return 5; }
+    if (h) *h = (void *)(uintptr_t)(OV_KEY + rk_slot(r)); if (disp) *disp = existed ? 2 : 1; return 0;
+}
+static int rk_open(void *k, const char *sub, void **h) {
+    char p[512]; if (!rk_path(k, sub, p, sizeof p)) return 0;
+    rgkey *r = rk_find(p); if (!r) return 0;
+    if (h) *h = (void *)(uintptr_t)(OV_KEY + rk_slot(r)); return 1;
+}
+W64(advapi32, RegCreateKeyExA, int, void *k, const char *s, uint32_t res, char *cls, uint32_t opt, uint32_t sam, void *sa, void **h, uint32_t *disp) { return rk_create(k, s, h, disp); }
+W64(advapi32, RegSetValueExA, int, void *k, const char *n, uint32_t res, uint32_t t, const uint8_t *d, uint32_t len) {
+    uintptr_t kk = (uintptr_t)k; if (kk < OV_KEY || kk >= OV_KEY + OV_MAX || !g_rkeys[kk - OV_KEY]) return 6;
+    rgkey *r = g_rkeys[kk - OV_KEY]; rgval *v = r->vals;
+    for (; v; v = v->next) if (!strcasecmp(v->name, n ? n : "")) break;
+    if (!v) { v = calloc(1, sizeof *v); v->name = strdup(n ? n : ""); v->next = r->vals; r->vals = v; }
+    free(v->data); v->type = t; v->len = len; v->data = len ? malloc(len) : 0; if (len) memcpy(v->data, d, len);
+    return 0;
+}
+static int rk_query(void *k, const char *n, uint32_t *t, uint8_t *d, uint32_t *sz) {
+    uintptr_t kk = (uintptr_t)k; if (kk < OV_KEY || kk >= OV_KEY + OV_MAX || !g_rkeys[kk - OV_KEY]) return -1;
+    rgval *v = g_rkeys[kk - OV_KEY]->vals;
+    for (; v; v = v->next) if (!strcasecmp(v->name, n ? n : "")) break;
+    if (!v) return 2;
+    if (t) *t = v->type;
+    if (!sz) return 0;
+    if (d && *sz < v->len) { *sz = v->len; return 234; }
+    if (d) memcpy(d, v->data, v->len); *sz = v->len; return 0;
+}
+W64(advapi32, RegCreateKeyExW, int, void *k, const uint16_t *s, uint32_t res, uint16_t *cls, uint32_t opt, uint32_t sam, void *sa, void **h, uint32_t *disp) {
+    char b[512]; int i = 0; for (; s && s[i] && i < 511; i++) b[i] = (char)s[i]; b[i] = 0;
+    return rk_create(k, b, h, disp);
+}
+W64(advapi32, RegSetValueExW, int, void *k, const uint16_t *n, uint32_t res, uint32_t t, const uint8_t *d, uint32_t len) {
+    char nb[256]; int i = 0; for (; n && n[i] && i < 255; i++) nb[i] = (char)n[i]; nb[i] = 0;
+    return w_advapi32_RegSetValueExA(k, nb, res, t, d, len);
+}
+W64(advapi32, RegDeleteKeyA, int, void *k, const char *s) {
+    char p[512]; if (!rk_path(k, s, p, sizeof p)) return 6;
+    for (int i = 0; i < OV_MAX; i++) if (g_rkeys[i] && !strcmp(g_rkeys[i]->path, p)) {
+        rgkey *r = g_rkeys[i]; g_rkeys[i] = 0;
+        for (rgval *v = r->vals; v;) { rgval *x = v; v = v->next; free(x->name); free(x->data); free(x); }
+        free(r->path); free(r); return 0; }
+    return 2;
+}
+W64(advapi32, RegOpenKeyExA, int, void *k, const char *s, uint32_t o, uint32_t a, void **h) { if (rk_open(k, s, h)) return 0; return reg_open(k, s, h); }
+W64(advapi32, RegOpenKeyExW, int, void *k, const uint16_t *s, uint32_t o, uint32_t a, void **h) { char b[300]; int i = 0; for (; s && s[i] && i < 299; i++) b[i] = (char)s[i]; b[i] = 0; return w_advapi32_RegOpenKeyExA(k, b, o, a, h); }
 W64(advapi32, RegOpenKeyA, int, void *k, const char *s, void **h) { return reg_open(k, s, h); }
 W64(advapi32, RegCloseKey, int, void *k) { return 0; }
 W64(advapi32, RegQueryValueExA, int, void *k, const char *n, void *r, uint32_t *t, uint8_t *d, uint32_t *s) {
+    int q = rk_query(k, n, t, d, s); if (q >= 0) return q;
     uintptr_t kk = (uintptr_t)k; if (kk != ST_KEY0 + 1 && kk != ST_KEY0 + 2) return 2;
     return w64_steam_regval((int)(kk - ST_KEY0), n, t, d, s);
 }
 W64(advapi32, RegQueryValueExW, int, void *k, const uint16_t *n, void *r, uint32_t *t, uint8_t *d, uint32_t *s) {
-    uintptr_t kk = (uintptr_t)k; if (kk != ST_KEY0 + 1 && kk != ST_KEY0 + 2) return 2;
     char nb[64]; int i = 0; for (; n && n[i] && i < 63; i++) nb[i] = (char)n[i]; nb[i] = 0;
+    int q = rk_query(k, nb, t, d, s); if (q >= 0) return q;
+    uintptr_t kk = (uintptr_t)k; if (kk != ST_KEY0 + 1 && kk != ST_KEY0 + 2) return 2;
     uint8_t v[600]; uint32_t ty = 0, len = sizeof v; int e = w64_steam_regval((int)(kk - ST_KEY0), nb, &ty, v, &len); if (e) return e;
     uint32_t need = ty == 1 ? 2 * len : len;            /* REG_SZ is given back in UTF-16 */
     if (t) *t = ty; if (!s) return 0;

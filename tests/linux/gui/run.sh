@@ -10,7 +10,7 @@ set -u
 cd "$(dirname "$0")/../../.." || exit 1
 B=build/linux/gui; X=build/win; PY="python3 -I"
 mkdir -p $B $X
-IMPL="e1 e2 e3 e4 e5 e6 e7 e8 e10 e11"             # a milestone is only green when its section below exists
+IMPL="e1 e2 e3 e4 e5 e6 e7 e8 e10 e11 e12"             # a milestone is only green when its section below exists
 want="${*:-$IMPL}"
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
@@ -219,6 +219,21 @@ if sel e11; then
             sample:10,12,dc0000,0 sample:10,13,00c800,0 \
             && ok "e11: a BITMAP round-trips through CreateBitmapIndirect and blits in source order" \
             || bad "e11: the captured frame does not show the two bands where the source rows put them"
+    fi
+fi
+
+# ---- e12: the registry a program writes --------------------------------------------------
+# 7zFM creates HKCU\Software\7-Zip and stores its layout there, so CreateKeyEx must succeed
+# and the value must be readable again - by full path, by parent handle, with its type and
+# the ERROR_MORE_DATA contract.  The fixture checks all of that and prints e12 ok.
+if sel e12; then
+    echo "== e12 registry overlay"
+    out=$(gui_exe e12 tests/linux/gui/e12_registry.c "500:close" 120); rc=$?
+    printf '%s\n' "$out" | tail -4
+    if [ $rc -ne 0 ]; then bad "e12: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'e12 ok'; then bad "e12: the program reported failed checks"
+    elif printf '%s\n' "$out" | grep -q 'MISSING'; then bad "e12: a function it imports is still a stub"
+    else ok "e12: a created key is reopened by path and its values round-trip with type and size"
     fi
 fi
 

@@ -53,15 +53,18 @@ idles in `GetMessage` instead of spinning. Commits `63035b6` (dirty vs pxdirty) 
    before `w->dead = 1` (it used to be dropped for every window, since `lg_send` refuses a dead one).
    `LVM_GETCOLUMNW` also writes `iOrder` for `LVCF_ORDER` now, and `lp_present` skips a `dying` window so the
    final frame is not overwritten with a half-destroyed one. e7 proves the order; 7zFM exits 0 with a shot.
-5. `[~]` **The remaining missing imports 7zfm asks for:** done since: `DrawEdge` (g32, both bevels,
+5. `[x]` **The remaining missing imports 7zfm asks for:** done since: `DrawEdge` (g32, both bevels,
    BF_MIDDLE/BF_ADJUST - e10), `GetPropW`/`SetPropW`/`RemovePropW` (+A, per-window list freed in
    `destroy_win` - e10), `InsertMenuItemW` and the menu-info family (e10), `CreateBitmapIndirect`
    (e11), `FreeResource` (KERNEL32 alias, e11), `CreateBitmap` + `GetObjectW` bitmap + a memory DC's
    `SelectObject` answering the default bitmap instead of 0 (e11), `OleInitialize`/`RegisterDragDrop`
    (E_NOTIMPL, 7zFM carries on), `OpenProcessToken` (ERROR_ACCESS_DENIED, 7zFM falls back),
-   `NtQueryInformationProcess`. Left: a fresh 7zFM run reports only
-   `RegCreateKeyExW`/`RegSetValueExW` (ADVAPI32 registry) - next step: check whether the registry
-   writes matter (settings persistence) or a no-op is honest.
+   `NtQueryInformationProcess`. Last two, closed 2026-12-13 (`REGCOMMIT`): `RegCreateKeyExW` and
+   `RegSetValueExW` now go to an in-memory registry overlay in `w64/k32.c` (keys by full path,
+   values with type/length, `RegOpenKeyEx`/`RegQueryValueEx`/`RegDeleteKey` answering it; nothing
+   touches the host), and a fresh 7zFM run reports **no** `w64: MISSING` line at all, exits 0 and
+   writes its shot. e12 asserts the round-trip, the case-insensitive path and the
+   ERROR_MORE_DATA/ERROR_FILE_NOT_FOUND answers, and fails 4 checks on the pre-fix tree.
    Also closed here: `IsZoomed` (answered from ShowWindow's remembered state, tracked in `lgwin`) and
    `GetSysColor`'s table read through the USER32 export, plus the USER32 aliases for `DrawTextW/A`,
    `DrawTextExW/A`, `FrameRect`, `InvertRect` and `FreeResource`, which comctl32 imports from there.
