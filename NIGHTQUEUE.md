@@ -45,7 +45,7 @@ idles in `GetMessage` instead of spinning. Commits `63035b6` (dirty vs pxdirty) 
    assertion on the second half of its column (`ink:150,18,180,36,...,60`; FAILs 0 before, 121 after).
    Still open if wanted: the ANSI `LVM_SETITEM` path could convert a byte string properly for a program
    that really sends ANSI.
-4. `[x]` **WM_CLOSE must end 7zfm.** (`HASH`) The process did stay alive, and it was the runtime: `destroy_win`
+4. `[x]` **WM_CLOSE must end 7zfm.** (`1590b13`) The process did stay alive, and it was the runtime: `destroy_win`
    (`w64/linux/u32.c`) destroyed the children *before* sending the parent `WM_DESTROY`, so `CPanel::OnDestroy`'s
    `SaveListViewInfo` asked the already-freed list view for `LVCF_WIDTH | LVCF_ORDER`, got 0, and threw
    `int(1)` (`0xe06d7363`) - `_exit(71)` from `w64/seh.c`, before `PostQuitMessage(0)` and `atexit(lp_dump)`.
@@ -63,7 +63,7 @@ idles in `GetMessage` instead of spinning. Commits `63035b6` (dirty vs pxdirty) 
    check its rect, its parent, and whether it paints.
 8. `[ ]` **Icons.** Toolbar buttons and list items draw no images (imagelist / `ImageList_Draw`).
 9. `[ ]` **Open an archive.** Drive the real thing: open a .7z, list its entries in the panel, sort a column.
-10. `[x]` **Exit cleanly.** (`HASH`) `SDL_VIDEODRIVER=offscreen DAISY_EVENTS="1500:close" DAISY_SHOT=/tmp/7zfm_s1.png
+10. `[x]` **Exit cleanly.** (`1590b13`) `SDL_VIDEODRIVER=offscreen DAISY_EVENTS="1500:close" DAISY_SHOT=/tmp/7zfm_s1.png
     build/linux/gui/gui-7zFM/gui-7zFM` now exits 0 with no `UNHANDLED exception` line and writes the 768x576 shot
     from `lp_dump` on the way out - the same fix as item 4 (parent notified before its children die).
 
