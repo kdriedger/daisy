@@ -810,6 +810,9 @@ static void key_ev(uint32_t vk, int down, int repeat) {
     if (vk < 512 && down && !repeat) { if (!g_lp_down[vk]) { g_lp_down[vk] = 1; } }
     if (vk < 512 && !down) g_lp_down[vk] = 0;
     lgwin *w = top_focus(); if (!w) return;
+    /* the menu owns the arrow keys and Escape once it is live (a popup is open): Windows sends
+     * the program no WM_KEYDOWN for them, and the menu moves instead */
+    if (down && w->mh > 0 && lg_menu_key(w, vk)) { lg_invalidate(w, 0, 0); return; }
     int64_t lp = 1 | ((int64_t)(vk < 512 ? 0 : 0) << 16) | ((int64_t)(repeat ? 1 : 0) << 30);
     lg_post((uint64_t)w, down ? 0x100 : 0x101, vk, lp);
 }

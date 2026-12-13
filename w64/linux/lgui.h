@@ -101,6 +101,7 @@ int  lg_menu_hit(lgwin *w, int x, int y); /* the menu bar item under a surface p
 int  lg_menu_click(lgwin *w, int x, int y); /* a click at a surface point: 1 if the menu took it */
 void lg_menu_pop_paint(lgwin *w);        /* draw the open popup over the bar */
 int  lg_menu_pop_hit(lgwin *w, int x, int y); /* the open popup's item under a surface point, or -1 */
+int  lg_menu_key(lgwin *w, uint32_t vk);  /* a keydown while the menu is live: 1 if the menu took it */
 void lg_active(lgwin *w, int on);
 uint64_t lg_now(void);
 void lg_timers(void);

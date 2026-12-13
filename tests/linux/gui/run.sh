@@ -61,7 +61,7 @@ if sel e8; then
     printf '%s\n' "$out" | grep -E '^e8 ' | tail -6
     if [ $rc -ne 0 ]; then bad "e8: exit $rc"
     elif ! printf '%s\n' "$out" | grep -qx 'e8 ok'; then bad "e8: the program reported failed checks"
-    elif ! printf '%s\n' "$out" | grep -qx 'e8 command 1 id 102'; then bad "e8: File > Open did not post WM_COMMAND 102"
+    elif ! printf '%s\n' "$out" | grep -qx 'e8 command 1 id 102 keys 0'; then bad "e8: File > Open did not post WM_COMMAND 102"
     elif ! printf '%s\n' "$out" | grep -q 'client before .* after '; then bad "e8: no client measurement"
     else
         $PY tests/linux/gui/pngcheck.py "$B/e8.png" 320x200 \
@@ -86,6 +86,28 @@ if sel e8; then
             ink:8,20,168,40,000000,10 \
             && ok "e8: the File popup is drawn below the bar with its item lit" \
             || bad "e8 popup: the captured frame does not show the popup"
+    fi
+    # keyboard alone: File's popup opened by the click, then Down (lit row wraps - one item),
+    # Return: the menu activates the lit row and the program sees WM_COMMAND 102, no WM_KEYDOWN.
+    out=$(gui_exe e8 tests/linux/gui/e8_menu.c "300:move:60,50 360:down:1 380:up:1 440:keydown:0x28 480:keydown:0x0d 520:close" 120); rc=$?
+    if [ $rc -ne 0 ]; then bad "e8 keys: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'e8 command 1 id 102 keys 0'; then
+        printf '%s\n' "$out" | grep -E '^e8 ' | tail -6; bad "e8 keys: Down + Return did not reach File > Open"
+    else ok "e8: Down + Return reaches File > Open by keyboard, and the menu swallows the keys"; fi
+    # Right walks the bar to Help and switches the open popup; Return takes its About (201).
+    out=$(gui_exe e8 tests/linux/gui/e8_menu.c "300:move:60,50 360:down:1 380:up:1 440:keydown:0x27 480:keydown:0x0d 520:close" 120); rc=$?
+    if [ $rc -ne 0 ]; then bad "e8 arrows: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'e8 command 1 id 201 keys 0'; then
+        printf '%s\n' "$out" | grep -E '^e8 ' | tail -6; bad "e8 arrows: Right did not switch to Help > About"
+    else ok "e8: Right switches the open popup to Help, Return takes About"; fi
+    # Escape closes the popup: the frame is the plain client again (no popup face below the bar).
+    out=$(gui_exe e8 tests/linux/gui/e8_menu.c "300:move:60,50 360:down:1 380:up:1 440:keydown:0x1b 560:close" 120); rc=$?
+    if [ $rc -ne 0 ]; then bad "e8 esc: exit $rc"
+    else
+        $PY tests/linux/gui/pngcheck.py "$B/e8.png" 320x200 \
+            solid:8,20,168,40,ffffff \
+            && ok "e8: Escape closes the popup" \
+            || bad "e8 esc: the popup is still painted after Escape"
     fi
 fi
 

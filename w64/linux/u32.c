@@ -1080,6 +1080,9 @@ int lg_menu_click(lgwin *w, int x, int y) {
     if (y < MENU_BAR_H) {                      /* the bar: toggle the clicked item's popup */
         int hit = lg_menu_hit(w, x, y);
         w->mopen = (hit >= 0 && hit == w->mopen) ? -1 : hit;
+        w->mpop = -1;
+        if (w->mopen >= 0) w->mpop = lg_menu_pop_hit(w, x, y);   /* a click on the bar's edge lights nothing */
+        if (w->mopen >= 0 && w->mpop < 0) w->mpop = 0;           /* opened by the keyboard, the first row is the start */
         w->pxdirty = 1;
         return 1;
     }
@@ -1091,6 +1094,52 @@ int lg_menu_click(lgwin *w, int x, int y) {
     menu_pop_close(w);
     if (p->i[i].id) lg_post((uint64_t)w, 0x0111, (uint64_t)p->i[i].id, 0);   /* WM_COMMAND */
     return 1;
+}
+/* ---- the keyboard on the menu ---------------------------------------------------------------
+ * Once a popup is open Windows hands the arrow keys and Escape to the menu, and the program gets
+ * no WM_KEYDOWN for them: Left/Right walk the bar (and switch which popup is open), Up/Down walk
+ * the open popup's rows, Escape closes everything, Return/Enter activates the lit row exactly as
+ * a click on it would (one path to WM_COMMAND, the same id). A bar closed by Escape keeps the
+ * focus, so the next Alt+letter or click starts from the bar again. */
+static void pop_move(lgwin *w, int step) {
+    hmenu *p = open_menu(w);
+    if (!p) return;
+    int i = w->mpop;
+    for (int k = 0; k < p->n; k++) {                 /* skip separators, wrap around */
+        i = (i + step + p->n) % p->n;
+        if (p->i[i].str || p->i[i].sub) break;
+    }
+    w->mpop = i; w->pxdirty = 1;
+}
+int lg_menu_key(lgwin *w, uint32_t vk) {
+    hmenu *m = win_menu(w);
+    if (!m || w->mh <= 0) return 0;
+    hmenu *p = open_menu(w);
+    switch (vk) {
+    case 0x1b:                                      /* Escape: close the popup, then leave the bar */
+        if (p) { menu_pop_close(w); return 1; }
+        if (w->mopen >= 0) { w->mopen = -1; w->pxdirty = 1; return 1; }
+        return 0;
+    case 0x27: case 0x25:                            /* Right / Left along the bar */
+        if (!p) return 0;
+        w->mopen = (w->mopen + (vk == 0x27 ? 1 : m->n - 1)) % m->n;
+        w->mpop = 0; w->mhot = w->mopen; w->pxdirty = 1;
+        return 1;
+    case 0x28: case 0x26:                            /* Down / Up inside the popup */
+        if (!p) return 0;
+        pop_move(w, vk == 0x28 ? 1 : -1);
+        return 1;
+    case 0x0d: {                                    /* Return: activate the lit row */
+        if (!p) return 0;
+        int i = w->mpop;
+        if (i < 0 || i >= p->n) return 0;
+        if (p->i[i].sub) return 1;                   /* nested popup: not this slice */
+        menu_pop_close(w);
+        if (p->i[i].id) lg_post((uint64_t)w, 0x0111, (uint64_t)p->i[i].id, 0);
+        return 1;
+    }
+    }
+    return 0;
 }
 U(GetMenuItemID, uint32_t, void *h, int pos) { hmenu *m = HM(h); if (!m || pos < 0 || pos >= m->n) return 0xffffffffu; return m->i[pos].sub ? 0xffffffffu : m->i[pos].id; }
 U(GetMenuState, uint32_t, void *h, uint32_t id, uint32_t flags) {
