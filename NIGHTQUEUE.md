@@ -112,7 +112,22 @@ idles in `GetMessage` instead of spinning. Commits `63035b6` (dirty vs pxdirty) 
    `0x468a2a`), and this layer always delivers keys to the top-level window (`key_ev` ->
    `top_focus()` walks up to the top) where Windows delivers them to the focused child. The menu
    path works, the key path is the gap.
-8. `[ ]` **Icons.** Toolbar buttons and list items draw no images (imagelist / `ImageList_Draw`).
+8. `[~]` **Icons.** (`2b80625`) The image-list plumbing is real now: `SysListView32` keeps one
+   image list per `LVSIL_*` slot (`LVM_SETIMAGELIST` answers the old handle, `LVM_GETIMAGELIST`
+   the current one), a row inserted with `I_IMAGECALLBACK` makes the control ask its program for
+   the image through `LVN_GETDISPINFOW` with `LVIF_IMAGE`, and column 0 draws it with
+   `ImageList_Draw`. `GetObjectW` reports a real `BITMAP`, so `ImageList_AddMasked` has geometry
+   to work with; a resource DIB keeps its colour table (`biClrUsed`, `{B,G,R}` order, 4-byte row
+   alignment); `LoadIconW`/`LoadImageW` read the program's own `RT_GROUP_ICON`/`RT_ICON`
+   resources; and `SHGetFileInfoW` answers with a **synthesized** system image list - four icons
+   drawn by this layer (folder, file, archive, drive) in a real comctl32 image list, never
+   Windows shell icons copied. Rung `e15` proves the image-list half.
+   STILL OPEN: `BitBlt` ignores the ROP for most operations (only `NOTSRCCOPY` and `SRCINVERT`
+   are special-cased), so `ImageList_Draw`'s mask passes (`SRCAND` then `SRCPAINT`) do not
+   composite - an icon draws but its transparent pixels are not preserved. A general ROP3
+   truth-table evaluator was written and passes its table checks, but it changed 397 px of the
+   toolbar logo against the baseline frame (bbox x1..22, y55..75) and broke the `e11` GDI rung,
+   so it was not committed; the toolbar logo is the frame to compare when it is redone.
 9. `[ ]` **Open an archive.** Drive the real thing: open a .7z, list its entries in the panel, sort a column.
 10. `[x]` **Exit cleanly.** (`1590b13`) `SDL_VIDEODRIVER=offscreen DAISY_EVENTS="1500:close" DAISY_SHOT=/tmp/7zfm_s1.png
     build/linux/gui/gui-7zFM/gui-7zFM` now exits 0 with no `UNHANDLED exception` line and writes the 768x576 shot
