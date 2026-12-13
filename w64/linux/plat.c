@@ -19,6 +19,7 @@ int g_lp_quit, g_lp_down[512], g_lp_mx = 100, g_lp_my = 100, g_lp_running;
 static int g_inited;
 static uint64_t g_t0;
 static lgwin *g_tops;               /* the top windows, in creation order (for lp_present_all/lp_dump) */
+static void lp_dump_windows(void);   /* DAISY_TRACE_WIN, defined with lp_dump at the bottom */
 static int g_ev_ready, g_ev_done;
 typedef struct { int at, kind, a, b; } lev;
 static lev g_ev[64]; static int g_nev, g_evi;
@@ -974,7 +975,8 @@ void lp_event_script(void) {
         case 4: script_move(e->a, e->b); break;
         case 5: script_btn(e->a ? e->a : SDL_BUTTON_LEFT, 1); break;
         case 6: script_btn(e->a ? e->a : SDL_BUTTON_LEFT, 0); break;
-        case 7: for (lgwin *w = g_tops; w; w = w->next) if (!w->dead) lg_post((uint64_t)w, 0x0010, 0, 0); break;
+        case 7: lp_dump_windows();   /* before the close: a program tears its windows down on the way out */
+                for (lgwin *w = g_tops; w; w = w->next) if (!w->dead) lg_post((uint64_t)w, 0x0010, 0, 0); break;
         case 8: { lgwin *w = top_focus(); if (w) resized(w, e->a, e->b); break; }
         case 9: wheel_at(e->a, g_lp_mx, g_lp_my); break;
         /* c-prefixed: the pointer is already in the client's space, which is the space SDL's own mouse
@@ -1035,6 +1037,20 @@ static int write_png(const char *path, const uint32_t *px, int W, int H) {
     return 1;
 }
 
+/* DAISY_TRACE_WIN=1 prints every live window - class, title, client size, proc, position - at the
+ * moment the program is asked to close, before it tears them down, and again at exit. A window
+ * that exists but never paints is invisible in a frame, and a pane missing from a composite is
+ * either never created or created and not painted: this is the trace that tells those apart. */
+static void lp_dump_windows(void) {
+    if (!getenv("DAISY_TRACE_WIN")) return;
+    char ca[64], ta[64];
+    for (lgwin *q = u_all_windows(); q; q = q->allnext) {
+        u16_to_a(ca, q->cls, 64); u16_to_a(ta, q->title, 64);
+        fprintf(stderr, "win: cls '%s' title '%s' hwnd=%p client=%d shown=%d proc=%p %dx%d at %d,%d parent=%p\n",
+                ca, ta, (void *)q, q->client, q->shown, (void *)q->proc, q->cw, q->ch, q->x, q->y, (void *)q->parent);
+    }
+}
+
 void lp_dump(void) {
     const char *p = getenv("DAISY_SHOT");
     if (!p || !*p || g_closing) return;
@@ -1047,7 +1063,8 @@ void lp_dump(void) {
         printf("shot %s %dx%d (frame %ld)\n", p, g_snapw, g_snaph, pin_frame());
         return;
     }
-    if (w && write_png(p, w->px, w->cw, surf_h(w))) { printf("shot %s %dx%d\n", p, w->cw, surf_h(w)); return; }
-    if (g_snap && write_png(p, g_snap, g_snapw, g_snaph)) { printf("shot %s %dx%d (last frame)\n", p, g_snapw, g_snaph); return; }
+    if (w && write_png(p, w->px, w->cw, surf_h(w))) { printf("shot %s %dx%d\n", p, w->cw, surf_h(w)); lp_dump_windows(); return; }
+    if (g_snap && write_png(p, g_snap, g_snapw, g_snaph)) { printf("shot %s %dx%d (last frame)\n", p, g_snapw, g_snaph); lp_dump_windows(); return; }
     lg_warn("DAISY_SHOT: no frame was ever presented");
+    lp_dump_windows();
 }

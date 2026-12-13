@@ -91,8 +91,12 @@ idles in `GetMessage` instead of spinning. Commits `63035b6` (dirty vs pxdirty) 
    `(-256,-194)` -> `(0,0)`; `7-Zip::Panel` `(0,1) 768x555` -> `(0,33) 768x523`; `SysListView32`
    `768x516` -> `768x482`; `ComboBoxEx32` destroyed itself -> `(26,0) 740x24` alive; the rebar's own
    toolbar `23x22` at `(0,0)` -> `(0,1)`. Proof: `tests/linux/gui/e13_geometry.c` (new rung, in `run.sh`).
-7. `[ ]` **Tree pane.** The left tree (`SysTreeView32`, from the real comctl32) is not visible in the frame -
-   check its rect, its parent, and whether it paints.
+7. `[x]` **Tree pane - closed as "there is no tree", proven by a window trace.** (`<HASH>`) 7zFM creates no
+   `SysTreeView32` at all (and `SysTreeView32` occurs nowhere in its binary); its left pane is a second
+   `SysListView32` in two-panel mode (F9). The proof is a new trace, `DAISY_TRACE_WIN=1` (`w64/linux/plat.c`,
+   printed when the close is posted and at exit): every live window with class, title, size, position and
+   proc. A 7zFM run lists exactly ten windows - the `FM` top window, the two toolbars, the rebar, the
+   ComboBoxEx path bar, `7-Zip::Panel`, one `SysListView32`, the edit, the status bar - and no tree.
 8. `[ ]` **Icons.** Toolbar buttons and list items draw no images (imagelist / `ImageList_Draw`).
 9. `[ ]` **Open an archive.** Drive the real thing: open a .7z, list its entries in the panel, sort a column.
 10. `[x]` **Exit cleanly.** (`1590b13`) `SDL_VIDEODRIVER=offscreen DAISY_EVENTS="1500:close" DAISY_SHOT=/tmp/7zfm_s1.png

@@ -85,6 +85,8 @@ lgwin *lg_top(void);                       /* the first top-level window: the de
 void lp_close(lgwin *w);                  /* destroy the SDL window and free its pixels */
 void lp_pump(int wait_ms);                /* translate SDL events into messages (0 = poll) */
 void lp_dump(void);                      /* DAISY_SHOT: write the first top window to a PNG */
+lgwin *u_all_windows(void);               /* u32.c: every live window, parents and children */
+void u16_to_a(char *o, const uint16_t *s, int n);   /* u32.c: a UTF-16 name as ASCII, for trace lines */
 void lp_event_script(void);               /* DAISY_EVENTS: apply due scripted input events */
 extern int g_lp_quit;                     /* set by SDL_EVENT_QUIT: windows get WM_CLOSE */
 extern int g_lp_down[512];                /* key state by virtual key (0/1) */

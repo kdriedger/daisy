@@ -135,6 +135,8 @@ static lcls g_cls[512];
 static int cls_find(const uint16_t *n) { for (int i = 0; i < 512; i++) if (g_cls[i].used && !wcscmp_l(n, g_cls[i].name)) return i; return -1; }
 static void u16copy(uint16_t *o, const uint16_t *s, int n) { int i = 0; for (; s && s[i] && i < n - 1; i++) o[i] = s[i]; o[i] = 0; }
 static void u16_from_a(uint16_t *o, const char *s, int n) { int i = 0; for (; s && s[i] && i < n - 1; i++) o[i] = (uint8_t)s[i]; o[i] = 0; }
+/* the reverse, for trace lines: a UTF-16 name as ASCII, non-ASCII as '?' */
+void u16_to_a(char *o, const uint16_t *s, int n) { int i = 0; for (; s && s[i] && i < n - 1; i++) o[i] = s[i] < 0x80 ? (char)s[i] : '?'; o[i] = 0; }
 static int u16_len(const uint16_t *s) { int n = 0; while (s && s[n]) n++; return n; }
 static int wcscmp_l(const uint16_t *a, const uint16_t *b) {
     /* Class and property names compare case-insensitively on Windows, and comctl32 registers
@@ -298,9 +300,9 @@ static int combo_w(lgwin *w) { return w && (wcsicmp_a(w->cls, "ComboBox") == 0 |
  * is what left 7zFM's toolbar empty. */
 static int lazy_reg(const uint16_t *c) {
     void *m = w64_module("comctl32.dll");
-    if (!m) return 0;
+    if (!m) { if (lg_trace()) fprintf(stderr, "lazy_reg: comctl32.dll is not loaded\n"); return 0; }
     int (WINAPI64 *rf)(const uint16_t *) = (int (WINAPI64 *)(const uint16_t *))w64_proc(m, "RegisterClassNameW");
-    if (!rf) return 0;
+    if (!rf) { if (lg_trace()) fprintf(stderr, "lazy_reg: comctl32.dll has no RegisterClassNameW\n"); return 0; }
     return rf(c) != 0;
 }
 static lgwin *create_win(uint32_t ex, const void *cls, const void *title, uint32_t style, int x, int y, int cw, int ch,
@@ -321,7 +323,8 @@ static lgwin *create_win(uint32_t ex, const void *cls, const void *title, uint32
     lgwin *w = mkwin(c, t, style, ex, x, y, cw, ch, p, menu, inst);
     if (!w) return 0;
     if (!p) lp_attach(w);
-    if (lg_trace()) fprintf(stderr, "u32: create %p %ls %dx%d style %x\n", (void *)w, w->title, w->cw, w->ch, style);
+    if (lg_trace()) { char ca[64], ta[64]; u16_to_a(ca, w->cls, 64); u16_to_a(ta, w->title, 64);
+        fprintf(stderr, "u32: create %p cls '%s' title '%s' %dx%d style %x proc %p\n", (void *)w, ca, ta, w->cw, w->ch, style, (void *)w->proc); }
     /* WM_NCCREATE comes first, with the CREATESTRUCT: a C++ window class (MFC, WTL) makes its
      * object there and answers 0 to refuse the window. Sent only WM_CREATE, 7-Zip's panel never
      * made its list view - the object the later messages are meant for did not exist. */
@@ -810,6 +813,9 @@ U(DefDlgProcW, int64_t, void *h, uint32_t m, uint64_t a, int64_t b) { return lg_
  * included) and plat.c queues that as WM_CHAR next to the WM_KEYDOWN, which is the same order a
  * Windows program sees. Translating again would deliver every character twice. */
 U(TranslateMessage, int, const msg64 *m) { (void)m; return 0; }
+
+/* Every live window, for diagnostics that must see children too (plat.c's DAISY_TRACE_WIN). */
+lgwin *u_all_windows(void) { return g_all; }
 
 /* the paint message Windows makes up when a window is invalid */
 static int paint_msg(msg64 *o, void *hwnd) {
