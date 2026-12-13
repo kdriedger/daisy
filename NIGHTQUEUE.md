@@ -91,8 +91,27 @@ idles in `GetMessage` instead of spinning. Commits `63035b6` (dirty vs pxdirty) 
    `(-256,-194)` -> `(0,0)`; `7-Zip::Panel` `(0,1) 768x555` -> `(0,33) 768x523`; `SysListView32`
    `768x516` -> `768x482`; `ComboBoxEx32` destroyed itself -> `(26,0) 740x24` alive; the rebar's own
    toolbar `23x22` at `(0,0)` -> `(0,1)`. Proof: `tests/linux/gui/e13_geometry.c` (new rung, in `run.sh`).
-7. `[ ]` **Tree pane.** The left tree (`SysTreeView32`, from the real comctl32) is not visible in the frame -
-   check its rect, its parent, and whether it paints.
+7. `[x]` **Tree pane -> no tree exists; the dual panel and the path bar are the real thing.** (`2ec73a3`)
+   **There is no tree pane in 7zFM, so there was nothing to make visible.** Evidence from
+   `/tmp/7zip/7zFM.exe` itself: `SysTreeView32` appears **0 times** as ASCII and **0 times** as UTF-16LE
+   (the same scan finds `SysListView32` 7 times, `ReBarWindow32`/`ToolbarWindow32`/`ComboBoxEx32` once
+   each, all UTF-16LE). The only "Tree" in the file is at offset `0xd0454`, inside the stream-property
+   name table: `...Deleted, Is Tree, SHA-1, SHA-256...` - a list-view column name, not a class.
+   What 7zFM actually has is **one or two `7-Zip::Panel`s** plus, inside each, a `ReBarWindow32` path
+   bar (Up `ToolbarWindow32` + `ComboBoxEx32`), a `SysListView32` and a status bar - and the dual-panel
+   mode is the menu command `&2 Panels\tF9` (menu 71, item id **732**, read out of the RT_MENU).
+   Proved by driving that command: `psz`/window trace shows one `7-Zip::Panel` `768x523` before and
+   **two** after (`768x523` -> `382x524` plus a new `382x524` at x=382), and the frame changes only in
+   the list band: the splitter is a 4-px column at x=382..385 present in 440 rows of the two-panel PNG
+   and in 0 rows of the single-panel one, and both halves carry identical ink (15326 px each).
+   Still open, and now the honest sub-item: **the F9 key itself does not toggle in this layer.**
+   `DAISY_EVENTS="...800:keydown:0x78 850:keyup:0x78..."` reaches the top window as
+   `msg 100 wp 78 lp 1` and changes **0 pixels** of the frame (byte-identical PNG against the same run
+   without the key). 7zFM's RT_ACCELERATOR 72 holds only two entries - F1 -> 960 and Alt+F12 -> 736,
+   both now firing (`2ec73a3`, rung `e14`) - so F9 is handled by 7zFM's own `WM_KEYDOWN` code (`cmp $0x78` at
+   `0x468a2a`), and this layer always delivers keys to the top-level window (`key_ev` ->
+   `top_focus()` walks up to the top) where Windows delivers them to the focused child. The menu
+   path works, the key path is the gap.
 8. `[ ]` **Icons.** Toolbar buttons and list items draw no images (imagelist / `ImageList_Draw`).
 9. `[ ]` **Open an archive.** Drive the real thing: open a .7z, list its entries in the panel, sort a column.
 10. `[x]` **Exit cleanly.** (`1590b13`) `SDL_VIDEODRIVER=offscreen DAISY_EVENTS="1500:close" DAISY_SHOT=/tmp/7zfm_s1.png
