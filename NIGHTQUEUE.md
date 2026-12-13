@@ -65,8 +65,9 @@ idles in `GetMessage` instead of spinning. Commits `63035b6` (dirty vs pxdirty) 
    Also closed here: `IsZoomed` (answered from ShowWindow's remembered state, tracked in `lgwin`) and
    `GetSysColor`'s table read through the USER32 export, plus the USER32 aliases for `DrawTextW/A`,
    `DrawTextExW/A`, `FrameRect`, `InvertRect` and `FreeResource`, which comctl32 imports from there.
-   `w64: MISSING` lines on a 7zFM run: 16 before, 3 after (only the two registry writers and one
-   `IsZoomed` line from a stale build remained; 7zfm.exe's missing imports 52 -> 38, comctl32 99 -> 86).
+   `w64: MISSING` lines on a 7zFM run: 16 before, 2 after - only `RegCreateKeyExW` and
+   `RegSetValueExW` remain (7zfm.exe's missing imports 52 -> 38, comctl32 99 -> 86). Follow-ups
+   committed as `1dcda24`.
    Note: `w64/linux/plat.c` in this tree called `nc_top`/`lg_nc_drag` without declaring them, so a link
    that takes plat.c alone failed (d3d9 g2 hit it); it was another session's uncommitted edit, not
    HEAD's file, and it was restored to HEAD's content - this session's own non-client drag experiment
