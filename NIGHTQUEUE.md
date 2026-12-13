@@ -14,7 +14,7 @@ idles in `GetMessage` instead of spinning. Commits `63035b6` (dirty vs pxdirty) 
 
 ## The queue
 
-1. `[x]` **Menu bar: draw it.** (commit pending) The Linux layer has no non-client area (`w->ww = w->cw` in `lp_attach`) and paints no
+1. `[x]` **Menu bar: draw it.** (`d55f488`: `mh`/`lp_menu_update`/`lg_menu_paint`, client origin at (0,mh), e8 proves it) The Linux layer has no non-client area (`w->ww = w->cw` in `lp_attach`) and paints no
    menu anywhere, so no program shows a menu bar. Add a menu strip at the top of the window surface, shift the client
    origin (children composite and the client DC's origin) below it, and paint the items with the highlight state.
    Prove it: `tests/linux/gui/sample_widgets.c` draws a File/Help bar - a frame check must find the item text.
