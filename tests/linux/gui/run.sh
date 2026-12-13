@@ -116,6 +116,13 @@ if sel e8; then
     elif ! printf '%s\n' "$out" | grep -qx 'e8 command 1 id 201 keys 0'; then
         printf '%s\n' "$out" | grep -E '^e8 ' | tail -6; bad "e8 arrows: Right did not switch to Help > About"
     else ok "e8: Right switches the open popup to Help, Return takes About"; fi
+    # Right on a submenu row opens the submenu (it does not walk the bar): File's popup, Down to
+    # Recent, Right opens Recent's child popup with its first row lit, Return takes One (301).
+    out=$(gui_exe e8 tests/linux/gui/e8_menu.c "300:move:60,50 360:down:1 380:up:1 440:keydown:0x28 480:keydown:0x27 520:keydown:0x0d 560:close" 120); rc=$?
+    if [ $rc -ne 0 ]; then bad "e8 right: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'e8 command 1 id 301 keys 0'; then
+        printf '%s\n' "$out" | grep -E '^e8 ' | tail -6; bad "e8 right: Right on the Recent row did not open the submenu"
+    else ok "e8: Right on a submenu row opens it, Return takes its item"; fi
     # Escape closes the popup: the frame is the plain client again (no popup face below the bar).
     out=$(gui_exe e8 tests/linux/gui/e8_menu.c "300:move:60,50 360:down:1 380:up:1 440:keydown:0x1b 560:close" 120); rc=$?
     if [ $rc -ne 0 ]; then bad "e8 esc: exit $rc"

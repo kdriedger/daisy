@@ -30,8 +30,9 @@ idles in `GetMessage` instead of spinning. Commits `63035b6` (dirty vs pxdirty) 
    submenu row opens its child popup on hover, click or Return, each child starts below the row that opened
    it and one indent right, rows on the path stay lit, Escape closes one level, Left/Right reset to the bar,
    Up/Down walk the deepest popup. e8 has File > Open plus a File > Recent > One submenu and proves the
-   keyboard descent (301), and a frame with both popups painted. Not done: keyboard switch into a submenu
-   by a Right on a submenu row (Right still walks the bar), and Alt+letter access.
+   keyboard descent (301), and a frame with both popups painted. Right on a submenu row now opens the
+   submenu (it used to walk the bar): `e8 right` proves Down to Recent, Right, Return -> 301. Not done:
+   Alt+letter access.
 3. `[x]` **List view subitem text.** (`54c6a40`) The runtime was not drawing subitem text short: the wide
    messages (`LVM_SETITEMW` = `LVM_FIRST+76`, `LVM_SETITEMTEXTW` = +74) store and paint the whole string.
    `sample_widgets.c` defined `LVM_SETITEMW` as `LVM_FIRST+6`, the ANSI message, which reads the

@@ -1202,8 +1202,13 @@ int lg_menu_key(lgwin *w, uint32_t vk) {
         if (w->md == 1) { menu_pop_close(w); return 1; }
         if (w->mopen >= 0) { w->mopen = -1; w->pxdirty = 1; return 1; }
         return 0;
-    case 0x27: case 0x25:                            /* Right / Left along the bar */
+    case 0x27: case 0x25:                            /* Right / Left */
         if (w->md <= 0) return 0;
+        if (vk == 0x27) {                           /* Right on a submenu row opens it, as on Windows */
+            hmenu *p = open_menu(w);
+            int i = w->mp[w->md];
+            if (p && i >= 0 && i < p->n && p->i[i].sub) { pop_activate(w); return 1; }
+        }
         w->mp[0] = (w->mp[0] + (vk == 0x27 ? 1 : m->n - 1)) % m->n;
         w->md = 1; w->mp[1] = 0; w->mhot = w->mp[0]; path_sync(w);
         return 1;
