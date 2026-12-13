@@ -18,10 +18,13 @@ idles in `GetMessage` instead of spinning. Commits `63035b6` (dirty vs pxdirty) 
    menu anywhere, so no program shows a menu bar. Add a menu strip at the top of the window surface, shift the client
    origin (children composite and the client DC's origin) below it, and paint the items with the highlight state.
    Prove it: `tests/linux/gui/sample_widgets.c` draws a File/Help bar - a frame check must find the item text.
-2. `[~]` **Menu bar: interact.** Done: the bar hit-tests and highlights (`mhot`, proved by e8's scripted pointer).
-   Left: open a popup on click, arrow-key navigation, and post `WM_COMMAND` with the item id.
-   arrow-key navigation, and post `WM_COMMAND` with the item id. Prove it: a fixture that clicks File > Open and
-   asserts it received `WM_COMMAND` id 102.
+2. `[~]` **Menu bar: interact.** Done (`b6b4fa3`): the bar hit-tests and highlights (`mhot`), a click on a bar item
+   opens its popup (`mopen`/`mpop`, `lg_menu_click`/`lg_menu_pop_paint`), the popup's row under the pointer is lit,
+   and clicking an item posts `WM_COMMAND` with the item id - e8's scripted pointer clicks File > Open and the
+   program prints `e8 command 1 id 102`, plus a frame-only run that asserts the popup in the PNG.
+   Left: arrow-key navigation (Left/Right between bar items, Up/Down in the popup, Escape closes), and nested
+   popups (a submenu item currently just stays open). Prove it: a keydown script in e8 that reaches the same id 102
+   by keyboard alone.
 3. `[ ]` **List view subitem text.** `sample_widgets.c` inserts "Archive"/"Folder"/... into subitems 1 and 2 and the
    frame shows only their first character. Find where the text is stored or drawn short (`lvtext`, `LVM_SETITEMW`
    at `w64/linux/u32.c:1340`) and fix it. Prove it: an assertion that the drawn subitem text is the full string.
