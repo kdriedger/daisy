@@ -53,10 +53,18 @@ idles in `GetMessage` instead of spinning. Commits `63035b6` (dirty vs pxdirty) 
    before `w->dead = 1` (it used to be dropped for every window, since `lg_send` refuses a dead one).
    `LVM_GETCOLUMNW` also writes `iOrder` for `LVCF_ORDER` now, and `lp_present` skips a `dying` window so the
    final frame is not overwritten with a half-destroyed one. e7 proves the order; 7zFM exits 0 with a shot.
-5. `[ ]` **The remaining missing imports 7zfm asks for:** `USER32 DrawEdge, GetPropW, SetPropW, RemovePropW,
-   InsertMenuItemW`; `GDI32 CreateBitmapIndirect`; `KERNEL32 FreeResource`; `ADVAPI32 OpenProcessToken`;
-   `ntdll NtQueryInformationProcess`; `ole32 OleInitialize, RegisterDragDrop`. Implement each properly (no fake
-   success) and log what each unblocks.
+5. `[~]` **The remaining missing imports 7zfm asks for:** done since: `DrawEdge` (g32, both bevels,
+   BF_MIDDLE/BF_ADJUST - e10), `GetPropW`/`SetPropW`/`RemovePropW` (+A, per-window list freed in
+   `destroy_win` - e10), `InsertMenuItemW` and the menu-info family (e10), `CreateBitmapIndirect`
+   (e11), `FreeResource` (KERNEL32 alias, e11), `CreateBitmap` + `GetObjectW` bitmap + a memory DC's
+   `SelectObject` answering the default bitmap instead of 0 (e11), `OleInitialize`/`RegisterDragDrop`
+   (E_NOTIMPL, 7zFM carries on), `OpenProcessToken` (ERROR_ACCESS_DENIED, 7zFM falls back),
+   `NtQueryInformationProcess`. Left: a fresh 7zFM run reports only
+   `RegCreateKeyExW`/`RegSetValueExW` (ADVAPI32 registry) - next step: check whether the registry
+   writes matter (settings persistence) or a no-op is honest.
+   Note: `w64/linux/plat.c` in this tree calls `nc_top`/`lg_nc_drag` without declaring them, so a link
+   that takes plat.c alone fails (d3d9 g2 hit it); it is not committed HEAD's file - another session
+   left it here - so it is left untouched. d3d9 g1/g2 also fail intermittently under concurrent load.
 6. `[ ]` **Toolbar.** 7zfm's toolbar (comctl32 Toolbar) does not appear in the frame. Check its window exists, its
    size, and whether its buttons paint.
 7. `[ ]` **Tree pane.** The left tree (`SysTreeView32`, from the real comctl32) is not visible in the frame -

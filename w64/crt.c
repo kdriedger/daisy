@@ -797,6 +797,22 @@ W64(msvcrt, __CxxFrameHandler, uint64_t, void *rec, uint64_t frame, void *ctx, v
 }
 W64(msvcrt, _CxxThrowException, void, void *obj, void *ti) {
     void (WINAPI64 *f)(void *, void *) = (void *)eh_proc("_CxxThrowException");
-    if (f) f(obj, ti);
+    if (getenv("W64_EXC")) {
+        const w64_mod *tm = w64_mod_at((uint64_t)ti); uint64_t b = tm ? tm->base : 0;
+        fprintf(stderr, "w64: C++ throw obj %p ti %p base %#llx", obj, ti, (unsigned long long)b);
+        if (ti && b) { const uint32_t *t = ti; const char *nm = "?";
+            if (t[3]) { const uint32_t *cta = (const uint32_t *)(b + t[3]);
+                if (cta[0] && cta[1]) { const uint32_t *ct = (const uint32_t *)(b + cta[1]); if (ct[1]) nm = (const char *)(b + ct[1] + 16); } }
+            fprintf(stderr, " type %s", nm); }
+        fputc('\n', stderr);
+    }
+    /* Tail call, not a call: the Windows EH runtime raises the exception from inside
+     * msvcrt_eh.dll and the unwinder then walks the stack outward.  A native frame between
+     * the throw and the program's catch frame has no Windows function table, so the walk
+     * stopped there and the exception died UNHANDLED.  musttail jumps with this
+     * function's own return address, so the chain is eh.dll -> the program, as on Windows. */
+    if (f) {
+        __attribute__((musttail)) return f(obj, ti);
+    }
     abort();                                            /* a throw that returned is not a throw */
 }
