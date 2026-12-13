@@ -1,0 +1,60 @@
+# 7zFM on DAISY: the road to "works perfectly"
+
+Goal: 7-Zip's file manager runs under the Linux window layer with a correct, interactive UI and exits cleanly.
+Every item is done only when a test proves it - a suite rung, an assertion in a fixture, or a frame check - and the
+work is committed locally.
+
+Status legend: `[ ]` open, `[x]` done (with the commit), `[~]` partially done (say what is left).
+
+## Where we are
+
+Already working (2026-12-12): 7zfm runs under `w64/linux` with a converted `comctl32.dll`, builds its main window
+(768x576) with toolbar/tree/list children, paints a report-mode list view with a header and rows, a status bar, and
+idles in `GetMessage` instead of spinning. Commits `63035b6` (dirty vs pxdirty) and `bb45029` (window/menu/GDI calls).
+
+## The queue
+
+1. `[ ]` **Menu bar: draw it.** The Linux layer has no non-client area (`w->ww = w->cw` in `lp_attach`) and paints no
+   menu anywhere, so no program shows a menu bar. Add a menu strip at the top of the window surface, shift the client
+   origin (children composite and the client DC's origin) below it, and paint the items with the highlight state.
+   Prove it: `tests/linux/gui/sample_widgets.c` draws a File/Help bar - a frame check must find the item text.
+2. `[ ]` **Menu bar: interact.** Hit-test clicks on the bar, open a popup drawn as an overlay above the client,
+   arrow-key navigation, and post `WM_COMMAND` with the item id. Prove it: a fixture that clicks File > Open and
+   asserts it received `WM_COMMAND` id 102.
+3. `[ ]` **List view subitem text.** `sample_widgets.c` inserts "Archive"/"Folder"/... into subitems 1 and 2 and the
+   frame shows only their first character. Find where the text is stored or drawn short (`lvtext`, `LVM_SETITEMW`
+   at `w64/linux/u32.c:1340`) and fix it. Prove it: an assertion that the drawn subitem text is the full string.
+4. `[ ]` **WM_CLOSE must end 7zfm.** Closing the window leaves the process alive, so no exit-time `DAISY_SHOT` and
+   no clean shutdown. Find whether 7zfm's own handler posts WM_QUIT or the runtime drops the message, and fix the
+   runtime side if it is the runtime's fault.
+5. `[ ]` **The remaining missing imports 7zfm asks for:** `USER32 DrawEdge, GetPropW, SetPropW, RemovePropW,
+   InsertMenuItemW`; `GDI32 CreateBitmapIndirect`; `KERNEL32 FreeResource`; `ADVAPI32 OpenProcessToken`;
+   `ntdll NtQueryInformationProcess`; `ole32 OleInitialize, RegisterDragDrop`. Implement each properly (no fake
+   success) and log what each unblocks.
+6. `[ ]` **Toolbar.** 7zfm's toolbar (comctl32 Toolbar) does not appear in the frame. Check its window exists, its
+   size, and whether its buttons paint.
+7. `[ ]` **Tree pane.** The left tree (`SysTreeView32`, from the real comctl32) is not visible in the frame -
+   check its rect, its parent, and whether it paints.
+8. `[ ]` **Icons.** Toolbar buttons and list items draw no images (imagelist / `ImageList_Draw`).
+9. `[ ]` **Open an archive.** Drive the real thing: open a .7z, list its entries in the panel, sort a column.
+10. `[ ]` **Exit cleanly.** Close the window, process ends with status 0, `DAISY_SHOT` written on the way out.
+
+## How to verify 7zfm
+
+```
+cd ~/src/daisy-linux
+DAISY_BUILD_ONLY=1 DAISY_PE_BASE=0x140000000 DAISY_DLLS="7z.dll 7-zip.dll" tools/gui_run.sh /tmp/7zip/7zFM.exe --offscreen
+SDL_VIDEODRIVER=offscreen DAISY_SHOT=/tmp/7zfm.png timeout -s KILL 40 build/linux/gui/gui-7zFM/gui-7zFM
+```
+
+The offscreen SDL driver never marks child windows shown, so the top window's frame is blank unless you compose it
+by hand in gdb: break on `lp_present`, set `shown = 1` on the kids, `call composite_kids(g_tops)`, then
+`dump binary memory` the top window's `px`. Convert with `/tmp/px2png.py <bin> <png> <w> <h>` (0x00RRGGBB, stride w).
+
+## Rules that always apply
+
+- Back up a file before editing it: `cp x.c x.c.bak-<date>`; never commit the `.bak` files.
+- Local commits only, never push: `git add -A -- . ':(exclude)*.bak-*'`, message into `.git/COMMIT_<name>.txt`,
+  `git commit -F`.
+- `bash tests/linux/gui/run.sh` must stay green (and the d3d9/d3d11/d3d12 lanes if you touch `plat.c`/`g32.c`).
+- No fabricated results: if something cannot be done, write down the exact error and what was tried.
