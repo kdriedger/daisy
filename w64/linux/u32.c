@@ -902,6 +902,99 @@ U(GetKeyState, int16_t, int vk) { return vk > 0 && vk < 512 && g_lp_down[vk] ? (
 U(GetKeyboardState, int, uint8_t *o) { for (int i = 0; i < 256; i++) o[i] = (uint8_t)(g_lp_down[i] ? 0x80 : 0); return 1; }
 U(GetKeyNameTextW, int, int32_t lp, uint16_t *o, int n) { if (n > 0) o[0] = 0; return 0; }
 U(GetCursorPos, int, int32_t *p) { if (p) { p[0] = g_lp_mx; p[1] = g_lp_my; } return 1; }
+/* ---- scroll bars ----
+ * The numbers a window keeps for SB_HORZ/SB_VERT. This layer draws no scroll bar (there is no
+ * non-client area), so nothing here is painted: what is faithful is the arithmetic and the
+ * answers. A SCROLLINFO is {cbSize, fMask, nMin, nMax, nPage, nPos, nTrackPos} of 7 ints, and
+ * fMask says which fields the caller owns: SIF_RANGE 1, SIF_PAGE 2, SIF_POS 4, SIF_DISABLENOSCROLL
+ * 8, SIF_TRACKPOS 16, SIF_ALL 23. SetScrollInfo returns the position, GetScrollInfo returns
+ * non-zero (and sets nTrackPos to the position, which is all this layer can honestly say: a drag
+ * has no thumb to track). SB_BOTH (3) is only a bar argument where Win32 documents it - SetScrollInfo,
+ * ShowScrollBar and EnableScrollBar - so the getters reject it like Windows does.
+ */
+static int sb_of(int b) { return b == 1 ? 1 : b == 0 ? 0 : -1; }
+static void sb_clamp(lgwin *w, int b) {
+    int mx = w->sb[b].max - (w->sb[b].page > 1 ? w->sb[b].page - 1 : 0);
+    if (w->sb[b].pos > mx) w->sb[b].pos = mx;
+    if (w->sb[b].pos < w->sb[b].min) w->sb[b].pos = w->sb[b].min;
+}
+static int sb_apply(lgwin *w, int b, const int32_t *si) {          /* one bar */
+    uint32_t f = (uint32_t)si[1];
+    if (f & 1) { w->sb[b].min = si[2]; w->sb[b].max = si[3]; }
+    if (f & 2) w->sb[b].page = si[4];
+    if (f & 4) w->sb[b].pos = si[5];
+    sb_clamp(w, b);
+    return w->sb[b].pos;
+}
+static int sb_setinfo(lgwin *w, int b, const int32_t *si) {
+    if (!w || !si) return 0;
+    if (b == 3) { sb_apply(w, 0, si); return sb_apply(w, 1, si); }  /* SB_BOTH: both, and the vertical position is the answer */
+    if (sb_of(b) < 0) return 0;
+    return sb_apply(w, b, si);
+}
+U(SetScrollInfo, int, void *h, int b, const int32_t *si, int redraw) { (void)redraw; return sb_setinfo(lg_win(h), b, si); }
+U(GetScrollInfo, int, void *h, int b, int32_t *si) {
+    lgwin *w = lg_win(h);
+    if (!w || !si || sb_of(b) < 0) return 0;
+    int k = sb_of(b); uint32_t f = (uint32_t)si[1];
+    if (f & 1) { si[2] = w->sb[k].min; si[3] = w->sb[k].max; }
+    if (f & 2) si[4] = w->sb[k].page;
+    if (f & 4) si[5] = w->sb[k].pos;
+    if (f & 16) si[6] = w->sb[k].pos;
+    return 1;
+}
+U(SetScrollPos, int, void *h, int b, int p, int redraw) {
+    (void)redraw; lgwin *w = lg_win(h);
+    if (!w || sb_of(b) < 0) return 0;
+    int o = w->sb[sb_of(b)].pos; w->sb[sb_of(b)].pos = p; sb_clamp(w, sb_of(b));
+    return o;
+}
+U(GetScrollPos, int, void *h, int b) { lgwin *w = lg_win(h); return w && sb_of(b) >= 0 ? w->sb[sb_of(b)].pos : 0; }
+U(SetScrollRange, int, void *h, int b, int lo, int hi, int redraw) {
+    lgwin *w = lg_win(h);
+    if (!w || sb_of(b) < 0) return 0;
+    int32_t si[7] = {28, 1, lo, hi};
+    (void)redraw; sb_setinfo(w, b, si); return 1;
+}
+U(GetScrollRange, int, void *h, int b, int32_t *lo, int32_t *hi) {
+    lgwin *w = lg_win(h);
+    if (!w || sb_of(b) < 0) return 0;
+    if (lo) *lo = w->sb[sb_of(b)].min;
+    if (hi) *hi = w->sb[sb_of(b)].max;
+    return 1;
+}
+U(ShowScrollBar, int, void *h, int b, int show) { (void)b; (void)show; return lg_win(h) ? 1 : 0; }
+U(EnableScrollBar, int, void *h, uint32_t b, uint32_t arrows) { (void)b; (void)arrows; return lg_win(h) ? 1 : 0; }
+/* ScrollWindowEx scrolls a window's own pixels and moves its children with the content, then
+ * invalidates the exposed band. Nothing else needs to know: the window owns its surface. */
+U(ScrollWindowEx, int, void *h, int dx, int dy, const int32_t *clip, const int32_t *upd, void *rgn, int32_t *upd_rgn, uint32_t flags) {
+    lgwin *w = lg_win(h);
+    if (!w || !w->px) return 0;
+    int W = w->cw, H = w->ch, oy = w->mh;
+    int cl = clip ? clip[0] : 0, ct = clip ? clip[1] : 0, cr = clip ? clip[2] : W, cb = clip ? clip[3] : H;
+    if (cl < 0) cl = 0; if (ct < 0) ct = 0; if (cr > W) cr = W; if (cb > H) cb = H;
+    if (dx || dy) {
+        for (int y = ct; y < cb; y++) for (int x = cl; x < cr; x++) {
+            int sx = x - dx, sy = y - dy;                 /* the source of this destination pixel */
+            uint32_t v = 0;
+            int have = sx >= cl && sx < cr && sy >= ct && sy < cb;
+            if (have) v = w->px[(size_t)(sy + oy) * W + sx];
+            w->px[(size_t)(y + oy) * W + x] = v;
+        }
+        /* SW_SCROLLCHILDREN (1) moves the child windows with the scrolled content; SW_INVALIDATE
+         * (2) is handled below by the exposed band, and SW_ERASE (4) only decides whether that
+         * band is erased as well, which this layer always does. */
+        if (flags & 0x0001) for (lgwin *k = w->kids; k; k = k->next) { k->x += dx; k->y += dy; }
+        w->pxdirty = 1;
+    }
+    int32_t band[4] = {0, 0, 0, 0};
+    if (dx > 0) { band[0] = cl; band[2] = cl + dx; } else if (dx < 0) { band[0] = cr + dx; band[2] = cr; }
+    if (dy > 0) { band[1] = ct; band[3] = ct + dy; } else if (dy < 0) { band[1] = cb + dy; band[3] = cb; }
+    if (band[2] > band[0]) lg_invalidate(w, band, 1); else if (band[3] > band[1]) lg_invalidate(w, band, 1);
+    if (upd_rgn && upd) { memcpy(upd_rgn, upd, 16); }
+    if (rgn && upd) { memcpy(rgn, upd, 16); return 1; }    /* ERROR (1) means the update region was not empty */
+    return 2;                                             /* NULLREGION (2) */
+}
 U(SetCursorPos, int, int x, int y) { g_lp_mx = x; g_lp_my = y; return 1; }
 U(GetCursorInfo, int, uint8_t *p) { return 0; }
 U(ShowCursor, int, int s) { g_hide += s ? 1 : -1; return g_hide; }
@@ -1690,21 +1783,67 @@ U(LoadAcceleratorsW, void *, void *inst, const uint16_t *name) {
     const uint8_t *p = rres(inst, 9, (uint32_t)(uintptr_t)name, &len);      /* RT_ACCELERATOR */
     return p ? (void *)p : 0;                     /* the table is read-only image data: the handle is the pointer */
 }
+static void *g_acc[64]; static int g_nacc;   /* the tables CreateAcceleratorTableW allocated */
+/* An accelerator table is an array of 8-byte entries - WORD fVirt, WORD key, WORD cmd, WORD pad -
+ * whose LAST entry has FLASTKEY (0x80) set; there is no zero sentinel. The modifier bits are
+ * FSHIFT 0x04, FCONTROL 0x08 and FALT 0x10 (FVIRTKEY 0x01 and FNOINVERT 0x02 are the others), and
+ * a key only matches when its modifiers match EXACTLY - a table entry for plain F1 must not fire on
+ * Ctrl+F1. Reading 6-byte entries walked every entry after the first out of alignment, which is
+ * how 7zFM's Alt+F12 ("Folders History") never arrived. */
+U(CreateAcceleratorTableW, void *, const uint8_t *p, int n) {
+    if (!p || n <= 0) return 0;
+    uint16_t *t = calloc((size_t)n * 4, 2);
+    if (!t) return 0;
+    for (int i = 0; i < n; i++) {                     /* ACCEL is 6 bytes: BYTE fVirt; WORD key, cmd */
+        t[i * 4 + 0] = (uint16_t)(p[i * 6] | (i == n - 1 ? 0x80 : 0));   /* the last one carries FLASTKEY */
+        memcpy(&t[i * 4 + 1], p + i * 6 + 2, 4);      /* key and cmd, the two WORDs */
+    }
+    if (g_nacc < 64) g_acc[g_nacc++] = t;
+    return t;
+}
+U(DestroyAcceleratorTable, int, void *acc) {
+    /* LoadAcceleratorsW answers the RT_ACCELERATOR image itself - the handle is read-only
+     * resource data - so there is nothing to free for it; a table from
+     * CreateAcceleratorTableW is freed. Both are the same kind of handle, so this can only
+     * tell them apart by remembering what it allocated. */
+    if (!acc) return 0;
+    for (int i = 0; i < g_nacc; i++) if (g_acc[i] == acc) { free(acc); g_acc[i] = g_acc[--g_nacc]; return 1; }
+    return 1;                                    /* a resource table: DestroyAcceleratorTable on Windows frees nothing else either */
+}
+U(CopyAcceleratorTableW, int, void *acc, uint8_t *o, int n) {
+    if (!acc || !o) return 0;
+    const uint16_t *t = acc; int k = 0;
+    for (;;) {
+        uint16_t f = t[k * 4];
+        if (k < n) { o[k * 6] = (uint8_t)(f & 0xff); memcpy(o + k * 6 + 2, &t[k * 4 + 1], 4); }
+        k++;
+        if (f & 0x80) break;
+    }
+    return k;
+}
+static int acc_mods_ok(uint16_t f) {
+    int shift = g_lp_down[0x10] != 0, ctrl = g_lp_down[0x11] != 0, alt = g_lp_down[0x12] != 0;
+    return shift == !!(f & 0x04) && ctrl == !!(f & 0x08) && alt == !!(f & 0x10);
+}
 U(TranslateAcceleratorW, int, void *h, void *acc, msg64 *msg) {
     lgwin *w = lg_win(h);
     if (!w || !acc || !msg) return 0;
-    const uint8_t *t = acc;
-    for (;;) {
-        uint16_t f = *(const uint16_t *)t, key = *(const uint16_t *)(t + 2), cmd = *(const uint16_t *)(t + 4);
-        if (!f && !key && !cmd) return 0;                              /* the table ends with a zero entry */
-        int hit = (f & 1) ? (msg->m == 0x0100 && (uint16_t)msg->w == key)   /* FVIRTKEY: WM_KEYDOWN of the vk */
-                          : (msg->m == 0x0102 && (uint16_t)msg->w == key); /* else WM_CHAR of the character */
+    const uint16_t *t = acc;
+    for (int k = 0;; k++) {
+        uint16_t f = t[k * 4], key = t[k * 4 + 1], cmd = t[k * 4 + 2];
+        int hit;
+        if (f & 1) hit = (msg->m == 0x0100 || msg->m == 0x0104) && (uint16_t)msg->w == key && acc_mods_ok(f);
+        else hit = (msg->m == 0x0102 || msg->m == 0x0106) && (uint16_t)msg->w == key && acc_mods_ok(f);
         if (hit) {
-            if (f & 8) lg_send(w, 0x0112, (uint64_t)cmd, 0);           /* FCONTROL/FSHIFT/FALT: WM_SYSCOMMAND */
-            else lg_send(w, 0x0111, (uint64_t)cmd | (1u << 16) | ((f & 4 ? 2u : f & 2 ? 4u : f & 8 ? 8u : 0u) << 16), 0);  /* WM_COMMAND */
+            /* An accelerator becomes WM_COMMAND with 1 - the accelerator notification - in the
+             * high word, exactly as the macOS runtime's TranslateAcceleratorW does it
+             * (w64/menu.h). Modifiers decide only whether the entry MATCHES, not which message
+             * the program gets: a Ctrl or Alt shortcut is still a command, not a system command. */
+            lg_send(w, 0x0111, (uint64_t)cmd | (1ull << 16), 0);
             return 1;
         }
-        t += 6;
+        if (f & 0x80) return 0;                       /* FLASTKEY: the table ends here */
+        if (k > 4096) return 0;                       /* a malformed table must not walk memory forever */
     }
 }
 

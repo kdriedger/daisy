@@ -64,6 +64,11 @@ typedef struct lgwin {
     int dying;                           /* WM_DESTROY is being delivered: no re-entry */
     int zoomed, iconic;                  /* the last ShowWindow's request, for IsZoomed/IsIconic */
     struct lgprop *props;                 /* SetPropW list: a window's named values, freed with it */
+    /* Per-window scroll bar state, SB_HORZ 0 / SB_VERT 1: what SetScrollInfo and the
+     * SetScrollRange/SetScrollPos family keep. Nothing draws it (this layer has no non-client
+     * scroll bars), but comctl32 reads it back for its own scrolling, and a program that
+     * saves and restores a scroll position must get its own numbers back. */
+    struct { int min, max, page, pos; } sb[2];
 } lgwin;
 
 /* ---- plat.c: the platform layer ---- */
