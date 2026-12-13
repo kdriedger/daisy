@@ -97,7 +97,7 @@ idles in `GetMessage` instead of spinning. Commits `63035b6` (dirty vs pxdirty) 
    printed when the close is posted and at exit): every live window with class, title, size, position and
    proc. A 7zFM run lists exactly ten windows - the `FM` top window, the two toolbars, the rebar, the
    ComboBoxEx path bar, `7-Zip::Panel`, one `SysListView32`, the edit, the status bar - and no tree.
-8. `[~]` **Icons.** List items draw their image list entry in report mode (large list else small, `limdraw`), and `ImageList_Create/Add/GetImageCount/Destroy` now exist in the Linux u32 layer so a program reaching them through `GetProcAddress("comctl32.dll")` gets a real list; LVM_GET/SETIMAGELIST index by LVSIL (0 normal, 1 small) as Windows does. Left: `ImageList_Draw` itself, toolbar `TB_ADDBITMAP` buttons, and non-32bpp mask handling beyond the alpha-or-mask path.
+8. `[~]` (commit 9e06b20) **Icons.** List items draw their image list entry in report mode (large list else small, `limdraw`), and `ImageList_Create/Add/GetImageCount/Destroy` now exist in the Linux u32 layer so a program reaching them through `GetProcAddress("comctl32.dll")` gets a real list; LVM_GET/SETIMAGELIST index by LVSIL (0 normal, 1 small) as Windows does. Left: `ImageList_Draw` itself, toolbar `TB_ADDBITMAP` buttons, and non-32bpp mask handling beyond the alpha-or-mask path.
 9. `[ ]` **Open an archive.** Drive the real thing: open a .7z, list its entries in the panel, sort a column.
 10. `[x]` **Exit cleanly.** (`1590b13`) `SDL_VIDEODRIVER=offscreen DAISY_EVENTS="1500:close" DAISY_SHOT=/tmp/7zfm_s1.png
     build/linux/gui/gui-7zFM/gui-7zFM` now exits 0 with no `UNHANDLED exception` line and writes the 768x576 shot
