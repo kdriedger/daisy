@@ -42,6 +42,8 @@ typedef struct lgwin {
      * origin - what WM_* lParam points and GetClientRect start from - is (0, mh), and children
      * composite below it. mh is 0 for a window without a menu. */
     int mh, mhot;
+    int mopen;                           /* index of the bar item whose popup is open, -1 when none */
+    int mpop;                            /* hot item inside the open popup, -1 when none */
     uint32_t style, ex;
     uint16_t cls[128], title[512];
     wndproc proc; void *inst; void *menu;
@@ -63,6 +65,7 @@ void lp_attach(lgwin *w);                 /* create the SDL window/renderer/text
 void lp_resize(lgwin *w);                 /* (re)allocate the client pixel buffer after a size change */
 void lp_title(lgwin *w);
 void lp_menu_update(lgwin *w);           /* SetMenu/DrawMenuBar: reconcile the menu strip with w->menu */
+void menu_hover(lgwin *t, int x, int y); /* the bar/popup hot item follows a client-space pointer */
 void lp_show(lgwin *w, int show);
 void lp_sync(lgwin *w);                   /* move/resize/focus the SDL window from w->x/y/ww/wh */
 void lp_present(lgwin *w);                /* upload pixels and present, if dirty */
@@ -95,6 +98,9 @@ int  lg_client_size(lgwin *w, int *cw, int *ch);
 int  lg_menu_height(lgwin *w);            /* the menu bar's height in pixels: 0 when there is no menu */
 void lg_menu_paint(lgwin *w);             /* draw the menu bar into the top of w's surface */
 int  lg_menu_hit(lgwin *w, int x, int y); /* the menu bar item under a surface point, or -1 */
+int  lg_menu_click(lgwin *w, int x, int y); /* a click at a surface point: 1 if the menu took it */
+void lg_menu_pop_paint(lgwin *w);        /* draw the open popup over the bar */
+int  lg_menu_pop_hit(lgwin *w, int x, int y); /* the open popup's item under a surface point, or -1 */
 void lg_active(lgwin *w, int on);
 uint64_t lg_now(void);
 void lg_timers(void);

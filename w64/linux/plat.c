@@ -442,7 +442,7 @@ void lp_present(lgwin *w) {
         /* the non-client strip is drawn last, over whatever the client painted under it: the
          * program's own paint never touches rows 0..mh, because its DC starts at mh */
         composite_kids(w);
-        if (w->mh > 0) lg_menu_paint(w);
+        if (w->mh > 0) { lg_menu_paint(w); lg_menu_pop_paint(w); }
     }
     if (!SDL_UpdateTexture(w->tx, NULL, w->px, w->cw * 4)) { w->pxdirty = 0; return; }
     if (w->ren) {
@@ -672,6 +672,11 @@ static int any_button_down(void) { for (int i = 0; i < 8; i++) if (g_btn[i]) ret
 /* one button message, in the client space of the top window it belongs to */
 static void btn_at(int btn, int down, lgwin *t, int x, int y) {
     cursor_to(t, x, y);
+    /* a left click on the menu bar (or on an open popup) is the menu's: it opens the popup or
+     * posts WM_COMMAND, and the client never sees it - as on Windows, the bar is non-client.
+     * (x,y) is the top window's client point, so the bar is y in [-mh,-1] and the surface point
+     * the menu paints at is y+mh. */
+    if (down && btn == SDL_BUTTON_LEFT && t && t->mh > 0 && y + t->mh >= 0 && lg_menu_click(t, x, y + t->mh)) return;
     int cx, cy;
     lgwin *w = pointer_target(t, x, y, &cx, &cy);
     if (!w) return;
@@ -698,10 +703,18 @@ static void btn_at(int btn, int down, lgwin *t, int x, int y) {
 /* the menu bar's hot item follows the pointer: the bar is at surface rows 0..mh, the client point
  * is measured from mh down, so a client y of -mh..-1 is over the bar. Only the highlight state
  * changes here - what a click does is the program's business (WM_COMMAND), not the platform's. */
-static void menu_hover(lgwin *t, int x, int y) {
+void menu_hover(lgwin *t, int x, int y) {
     if (!t || t->mh <= 0) return;
     int hit = lg_menu_hit(t, x, y + t->mh);
-    if (hit != t->mhot) { t->mhot = hit; t->pxdirty = 1; }
+    /* with a popup open, moving along the bar switches which one is open (Windows does this),
+     * and moving into the popup lights the row under the pointer */
+    if (hit != t->mhot) {
+        t->mhot = hit;
+        if (t->mopen >= 0 && hit >= 0) t->mopen = hit;
+        t->pxdirty = 1;
+    }
+    int pop = t->mopen >= 0 ? lg_menu_pop_hit(t, x, y + t->mh) : -1;
+    if (t->mopen >= 0 && t->mpop != pop) { t->mpop = pop; t->pxdirty = 1; }
 }
 
 /* one motion message, in the client space of the top window it belongs to */

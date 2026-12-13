@@ -55,10 +55,13 @@ fi
 # frame proves the hit test (that item lit, Help not) as well as the paint.
 if sel e8; then
     echo "== e8 menu bar"
-    out=$(gui_exe e8 tests/linux/gui/e8_menu.c "300:move:60,50 420:close" 120); rc=$?
+    # click File at desktop (60,50) - the bar - then the popup's first row: the popup drops from
+    # the bar's bottom (surface y 20), so its first row is surface y 20..39, i.e. desktop y 60+30.
+    out=$(gui_exe e8 tests/linux/gui/e8_menu.c "300:move:60,50 360:down:1 380:up:1 440:move:60,70 460:down:1 480:up:1 520:move:60,50 560:close" 120); rc=$?
     printf '%s\n' "$out" | grep -E '^e8 ' | tail -6
     if [ $rc -ne 0 ]; then bad "e8: exit $rc"
     elif ! printf '%s\n' "$out" | grep -qx 'e8 ok'; then bad "e8: the program reported failed checks"
+    elif ! printf '%s\n' "$out" | grep -qx 'e8 command 1 id 102'; then bad "e8: File > Open did not post WM_COMMAND 102"
     elif ! printf '%s\n' "$out" | grep -q 'client before .* after '; then bad "e8: no client measurement"
     else
         $PY tests/linux/gui/pngcheck.py "$B/e8.png" 320x200 \
@@ -70,6 +73,19 @@ if sel e8; then
             absent:120,0,320,20,000000 \
             && ok "e8: the menu strip is painted, the File item is hot, and the client starts below it" \
             || bad "e8: the captured frame does not show the menu bar"
+    fi
+    # and the popup itself: a second run clicks File and leaves it open for the capture. Its
+    # rectangle starts at the File item (8,20) and is 160 wide, 1 row tall for one item; the
+    # frame must show the face, the border and the item text inside it.
+    out=$(gui_exe e8 tests/linux/gui/e8_menu.c "300:move:60,50 360:down:1 380:up:1 440:move:60,70 560:close" 120); rc=$?
+    if [ $rc -ne 0 ]; then bad "e8 popup: exit $rc"
+    else
+        $PY tests/linux/gui/pngcheck.py "$B/e8.png" 320x200 \
+            count:8,20,168,40,d4d0c8,20 \
+            count:8,20,168,40,0a246a,100 \
+            ink:8,20,168,40,000000,10 \
+            && ok "e8: the File popup is drawn below the bar with its item lit" \
+            || bad "e8 popup: the captured frame does not show the popup"
     fi
 fi
 

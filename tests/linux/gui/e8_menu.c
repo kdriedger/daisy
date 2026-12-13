@@ -23,10 +23,10 @@ static const wchar16 TITLE[] = {'d','a','i','s','y',' ','e','8',0};
 static const wchar16 FILE_[] = {'F','i','l','e',0};
 static const wchar16 HELP_[] = {'H','e','l','p',0};
 static const wchar16 OPEN_[] = {'O','p','e','n','.','.','.',0};
-static int g_cmd = 0;
+static int g_cmd = 0, g_cmd_id = 0;
 
 static LRESULT __stdcall wndproc(HWND h, u32 m, WPARAM wp, LPARAM lp) {
-    if (m == WM_COMMAND) { g_cmd++; return 0; }
+    if (m == WM_COMMAND) { g_cmd++; g_cmd_id = (int)(wp & 0xffff); return 0; }
     if (m == WM_CLOSE) { DestroyWindow(h); return 0; }
     if (m == WM_DESTROY) { PostQuitMessage(0); return 0; }
     return DefWindowProcW(h, m, wp, lp);
@@ -66,7 +66,13 @@ int main(void) {
     UpdateWindow(h);
 
 
+    /* interaction: run.sh clicks File (bar item 0) and then Open (popup row 0), and closes the
+     * window after; the program must receive WM_COMMAND with the item's id, 102 before it exits */
     while (GetMessageW(&msg, 0, 0, 0)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
+    printf("e8 command %d id %d\n", g_cmd, g_cmd_id);
+    /* a run that clicked nothing is a frame-only run (the popup is left open for the capture);
+     * a run that clicked must have got the item's id, which run.sh also greps for */
+    if (g_cmd && g_cmd_id != 102) { printf("e8 FAIL no WM_COMMAND 102 from File > Open\n"); return 1; }
     printf("e8 ok\n");
     return 0;
 }

@@ -936,7 +936,7 @@ U(LoadBitmapW, void *, void *inst, const uint16_t *name) {
     return dib ? dib(p, len, 0) : 0;
 }
 U(GetMenu, void *, void *h) { lgwin *w = lg_win(h); return w ? w->menu : 0; }
-U(SetMenu, int, void *h, void *m) { lgwin *w = lg_win(h); if (!w) return 0; w->menu = m; w->ncdirty = 1; lp_menu_update(w); return 1; }
+U(SetMenu, int, void *h, void *m) { lgwin *w = lg_win(h); if (!w) return 0; w->menu = m; w->ncdirty = 1; w->mopen = -1; lp_menu_update(w); return 1; }
 U(DestroyMenu, int, void *h) {
     hmenu *m = HM(h);
     if (!m) return 0;
@@ -1021,6 +1021,76 @@ void lg_menu_paint(lgwin *w) {
         lg_text(d, x0 + 8, (MENU_BAR_H - sz[1]) / 2, m->i[i].str, u16_len(m->i[i].str));
     }
     lg_dc_free(d);
+}
+/* ---- an open popup ------------------------------------------------------------------------
+ * Clicking a bar item drops its submenu below the item, which is Windows' behaviour for a menu
+ * in a normal window (not the alt-key system menu). The popup is drawn on the window surface
+ * like the bar: columns start at the item's left edge, one row per item, and a separator (a
+ * non-string item with no submenu) draws as a two-line rule. w->mopen is the bar item whose
+ * popup is open (-1 = none); clicking an item inside it posts WM_COMMAND with the item's id, the
+ * same message an accelerator sends, so a program has one path to its commands. */
+#define MENU_POP_H 20
+static hmenu *open_menu(lgwin *w) { hmenu *m = win_menu(w); return m && w->mopen >= 0 && w->mopen < m->n ? HM(m->i[w->mopen].sub) : 0; }
+static int pop_x0(lgwin *w) { hmenu *m = win_menu(w); int x0 = 8, x1;
+    if (m && w->mopen >= 0 && menu_item_rect(m, w->mopen, &x0, &x1)) ;
+    return x0; }
+/* the popup's item under a surface point, or -1: rows run from the bar's height down */
+int lg_menu_pop_hit(lgwin *w, int x, int y) {
+    hmenu *p = open_menu(w);
+    if (!p || y < MENU_BAR_H) return -1;
+    int i = (y - MENU_BAR_H) / MENU_POP_H;
+    if (i < 0 || i >= p->n) return -1;
+    int x0 = pop_x0(w);
+    return x >= x0 && x < x0 + 160 ? i : -1;
+}
+void lg_menu_pop_paint(lgwin *w) {
+    hmenu *p = open_menu(w);
+    if (!p || !w->px) return;
+    gdc *d = lg_dc_window(w); if (!d) return;
+    int x0 = pop_x0(w), pw = 160, ph = p->n * MENU_POP_H;
+    lg_fill_rect(d, x0, MENU_BAR_H, pw, ph, 0xd4d0c8);
+    /* the drop shadow's edge, then the raised border: light top/left, dark bottom/right */
+    lg_fill_rect(d, x0 + pw, MENU_BAR_H + 2, 2, ph, 0x404040);
+    lg_fill_rect(d, x0 + 2, MENU_BAR_H + ph, pw, 2, 0x404040);
+    lg_fill_rect(d, x0, MENU_BAR_H, pw, 1, 0xffffff); lg_fill_rect(d, x0, MENU_BAR_H, 1, ph, 0xffffff);
+    lg_fill_rect(d, x0, MENU_BAR_H + ph - 1, pw, 1, 0x808080); lg_fill_rect(d, x0 + pw - 1, MENU_BAR_H, 1, ph, 0x808080);
+    for (int i = 0; i < p->n; i++) {
+        int y = MENU_BAR_H + i * MENU_POP_H;
+        if (!p->i[i].str && !p->i[i].sub) { lg_fill_rect(d, x0 + 4, y + 9, pw - 8, 1, 0x808080); continue; }
+        if (i == w->mpop) lg_fill_rect(d, x0 + 2, y + 1, pw - 4, MENU_POP_H - 2, 0x0a246a);
+        if (p->i[i].str) {
+            lg_text_colors(d, i == w->mpop ? 0xffffff : 0x000000, 0);
+            int32_t sz[2] = {0, 0}; lg_text_size(d, p->i[i].str, u16_len(p->i[i].str), sz);
+            lg_text(d, x0 + 24, y + (MENU_POP_H - sz[1]) / 2, p->i[i].str, u16_len(p->i[i].str));
+        }
+    }
+    lg_dc_free(d);
+}
+/* closing the popup repaints what it covered: the popup was drawn into the window surface over
+ * the client, so the client has to be asked for those pixels again, not just the bar redrawn */
+static void menu_pop_close(lgwin *w) {
+    w->mopen = -1; w->mpop = -1; w->pxdirty = 1;
+    lg_invalidate(w, 0, 0);
+}
+/* a click on the bar or on an open popup.  Returns 1 when the click was the menu's (the program
+ * gets WM_COMMAND for an item, or nothing for the bar itself), 0 when it belongs to the client. */
+int lg_menu_click(lgwin *w, int x, int y) {
+    hmenu *m = win_menu(w);
+    if (!m || w->mh <= 0) return 0;
+    if (y < MENU_BAR_H) {                      /* the bar: toggle the clicked item's popup */
+        int hit = lg_menu_hit(w, x, y);
+        w->mopen = (hit >= 0 && hit == w->mopen) ? -1 : hit;
+        w->pxdirty = 1;
+        return 1;
+    }
+    hmenu *p = open_menu(w);
+    if (!p) return 0;
+    int i = lg_menu_pop_hit(w, x, y);
+    if (i < 0) { menu_pop_close(w); return 0; }  /* a click outside closes it */
+    if (p->i[i].sub) return 1;                  /* a nested popup: not this run's slice */
+    menu_pop_close(w);
+    if (p->i[i].id) lg_post((uint64_t)w, 0x0111, (uint64_t)p->i[i].id, 0);   /* WM_COMMAND */
+    return 1;
 }
 U(GetMenuItemID, uint32_t, void *h, int pos) { hmenu *m = HM(h); if (!m || pos < 0 || pos >= m->n) return 0xffffffffu; return m->i[pos].sub ? 0xffffffffu : m->i[pos].id; }
 U(GetMenuState, uint32_t, void *h, uint32_t id, uint32_t flags) {
