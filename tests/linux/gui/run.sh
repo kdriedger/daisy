@@ -138,8 +138,9 @@ if sel e7; then
     else
         $PY tests/linux/gui/pngcheck.py "$B/e7.png" 240x160 \
             ink:0,18,240,36,ffffff,100 \
-            && ok "e7: the list view asked for callback text and painted it" \
-            || bad "e7: the captured frame has no list text"
+            ink:150,18,180,36,ffffff,60 \
+            && ok "e7: the list view asked for callback text and painted it, and a stored subitem reads whole" \
+            || bad "e7: the captured frame has no list text, or the stored subitem drew short"
     fi
 fi
 

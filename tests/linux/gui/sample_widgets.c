@@ -15,7 +15,7 @@ DECL(user32, int, DrawMenuBar, HWND);
 #define MF_STRING 0x0
 #define MF_POPUP 0x10
 #define MF_SEPARATOR 0x800
-#define LVM_SETITEMW (LVM_FIRST + 6)
+#define LVM_SETITEMW (LVM_FIRST + 76)
 
 /* PAINTSTRUCT as Windows lays it out: hdc, fErase, rcPaint, fRestore, fIncUpdate, rgbReserved[32] */
 typedef struct { HDC hdc; BOOL fErase; RECT rcPaint; BOOL fRestore, fIncUpdate; u8 rgb[32]; } PAINTSTRUCT;

@@ -10,6 +10,10 @@ static const wchar16 TITLE[] = {'d','a','i','s','y',' ','e','7',0};
 static const wchar16 LVCLASS[] = {'S','y','s','L','i','s','t','V','i','e','w','3','2',0};
 static const wchar16 COL0[] = {'N','a','m','e',0}, COL1[] = {'S','i','z','e',0};
 static const wchar16 N0[] = {'a','l','p','h','a',0}, N1[] = {'b','e','t','a',0};
+/* a stored subitem: LVM_SETITEMW is the wide message (LVM_FIRST + 76); the ANSI one at +6 reads
+ * pszText as char*, so a LVITEMW handed to it stores only the first character. */
+#define LVM_SETITEMW_W (LVM_FIRST + 76)
+static const wchar16 SUB1[] = {'b','e','t','a','-','l','o','n','g',0};
 static HWND g_lv;
 
 static LRESULT __stdcall wndproc(HWND h, u32 m, WPARAM wp, LPARAM lp) {
@@ -63,6 +67,13 @@ int main(void) {
         it.lParam = k;
         SendMessageW(g_lv, LVM_INSERTITEMW, k, (LPARAM)&it);
     }
+    LVITEMW si;
+    memset(&si, 0, sizeof si);
+    si.mask = LVIF_TEXT;
+    si.iItem = 0;
+    si.iSubItem = 1;
+    si.pszText = (wchar16 *)SUB1;
+    SendMessageW(g_lv, LVM_SETITEMW_W, 0, (LPARAM)&si);
     ShowWindow(h, 5);
     UpdateWindow(h);
     InvalidateRect(g_lv, 0, 1);
