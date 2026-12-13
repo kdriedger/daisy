@@ -1001,6 +1001,99 @@ U(GetKeyState, int16_t, int vk) { return vk > 0 && vk < 512 && g_lp_down[vk] ? (
 U(GetKeyboardState, int, uint8_t *o) { for (int i = 0; i < 256; i++) o[i] = (uint8_t)(g_lp_down[i] ? 0x80 : 0); return 1; }
 U(GetKeyNameTextW, int, int32_t lp, uint16_t *o, int n) { if (n > 0) o[0] = 0; return 0; }
 U(GetCursorPos, int, int32_t *p) { if (p) { p[0] = g_lp_mx; p[1] = g_lp_my; } return 1; }
+/* ---- scroll bars ----
+ * The numbers a window keeps for SB_HORZ/SB_VERT. This layer draws no scroll bar (there is no
+ * non-client area), so nothing here is painted: what is faithful is the arithmetic and the
+ * answers. A SCROLLINFO is {cbSize, fMask, nMin, nMax, nPage, nPos, nTrackPos} of 7 ints, and
+ * fMask says which fields the caller owns: SIF_RANGE 1, SIF_PAGE 2, SIF_POS 4, SIF_DISABLENOSCROLL
+ * 8, SIF_TRACKPOS 16, SIF_ALL 23. SetScrollInfo returns the position, GetScrollInfo returns
+ * non-zero (and sets nTrackPos to the position, which is all this layer can honestly say: a drag
+ * has no thumb to track). SB_BOTH (3) is only a bar argument where Win32 documents it - SetScrollInfo,
+ * ShowScrollBar and EnableScrollBar - so the getters reject it like Windows does.
+ */
+static int sb_of(int b) { return b == 1 ? 1 : b == 0 ? 0 : -1; }
+static void sb_clamp(lgwin *w, int b) {
+    int mx = w->sb[b].max - (w->sb[b].page > 1 ? w->sb[b].page - 1 : 0);
+    if (w->sb[b].pos > mx) w->sb[b].pos = mx;
+    if (w->sb[b].pos < w->sb[b].min) w->sb[b].pos = w->sb[b].min;
+}
+static int sb_apply(lgwin *w, int b, const int32_t *si) {          /* one bar */
+    uint32_t f = (uint32_t)si[1];
+    if (f & 1) { w->sb[b].min = si[2]; w->sb[b].max = si[3]; }
+    if (f & 2) w->sb[b].page = si[4];
+    if (f & 4) w->sb[b].pos = si[5];
+    sb_clamp(w, b);
+    return w->sb[b].pos;
+}
+static int sb_setinfo(lgwin *w, int b, const int32_t *si) {
+    if (!w || !si) return 0;
+    if (b == 3) { sb_apply(w, 0, si); return sb_apply(w, 1, si); }  /* SB_BOTH: both, and the vertical position is the answer */
+    if (sb_of(b) < 0) return 0;
+    return sb_apply(w, b, si);
+}
+U(SetScrollInfo, int, void *h, int b, const int32_t *si, int redraw) { (void)redraw; return sb_setinfo(lg_win(h), b, si); }
+U(GetScrollInfo, int, void *h, int b, int32_t *si) {
+    lgwin *w = lg_win(h);
+    if (!w || !si || sb_of(b) < 0) return 0;
+    int k = sb_of(b); uint32_t f = (uint32_t)si[1];
+    if (f & 1) { si[2] = w->sb[k].min; si[3] = w->sb[k].max; }
+    if (f & 2) si[4] = w->sb[k].page;
+    if (f & 4) si[5] = w->sb[k].pos;
+    if (f & 16) si[6] = w->sb[k].pos;
+    return 1;
+}
+U(SetScrollPos, int, void *h, int b, int p, int redraw) {
+    (void)redraw; lgwin *w = lg_win(h);
+    if (!w || sb_of(b) < 0) return 0;
+    int o = w->sb[sb_of(b)].pos; w->sb[sb_of(b)].pos = p; sb_clamp(w, sb_of(b));
+    return o;
+}
+U(GetScrollPos, int, void *h, int b) { lgwin *w = lg_win(h); return w && sb_of(b) >= 0 ? w->sb[sb_of(b)].pos : 0; }
+U(SetScrollRange, int, void *h, int b, int lo, int hi, int redraw) {
+    lgwin *w = lg_win(h);
+    if (!w || sb_of(b) < 0) return 0;
+    int32_t si[7] = {28, 1, lo, hi};
+    (void)redraw; sb_setinfo(w, b, si); return 1;
+}
+U(GetScrollRange, int, void *h, int b, int32_t *lo, int32_t *hi) {
+    lgwin *w = lg_win(h);
+    if (!w || sb_of(b) < 0) return 0;
+    if (lo) *lo = w->sb[sb_of(b)].min;
+    if (hi) *hi = w->sb[sb_of(b)].max;
+    return 1;
+}
+U(ShowScrollBar, int, void *h, int b, int show) { (void)b; (void)show; return lg_win(h) ? 1 : 0; }
+U(EnableScrollBar, int, void *h, uint32_t b, uint32_t arrows) { (void)b; (void)arrows; return lg_win(h) ? 1 : 0; }
+/* ScrollWindowEx scrolls a window's own pixels and moves its children with the content, then
+ * invalidates the exposed band. Nothing else needs to know: the window owns its surface. */
+U(ScrollWindowEx, int, void *h, int dx, int dy, const int32_t *clip, const int32_t *upd, void *rgn, int32_t *upd_rgn, uint32_t flags) {
+    lgwin *w = lg_win(h);
+    if (!w || !w->px) return 0;
+    int W = w->cw, H = w->ch, oy = w->mh;
+    int cl = clip ? clip[0] : 0, ct = clip ? clip[1] : 0, cr = clip ? clip[2] : W, cb = clip ? clip[3] : H;
+    if (cl < 0) cl = 0; if (ct < 0) ct = 0; if (cr > W) cr = W; if (cb > H) cb = H;
+    if (dx || dy) {
+        for (int y = ct; y < cb; y++) for (int x = cl; x < cr; x++) {
+            int sx = x - dx, sy = y - dy;                 /* the source of this destination pixel */
+            uint32_t v = 0;
+            int have = sx >= cl && sx < cr && sy >= ct && sy < cb;
+            if (have) v = w->px[(size_t)(sy + oy) * W + sx];
+            w->px[(size_t)(y + oy) * W + x] = v;
+        }
+        /* SW_SCROLLCHILDREN (1) moves the child windows with the scrolled content; SW_INVALIDATE
+         * (2) is handled below by the exposed band, and SW_ERASE (4) only decides whether that
+         * band is erased as well, which this layer always does. */
+        if (flags & 0x0001) for (lgwin *k = w->kids; k; k = k->next) { k->x += dx; k->y += dy; }
+        w->pxdirty = 1;
+    }
+    int32_t band[4] = {0, 0, 0, 0};
+    if (dx > 0) { band[0] = cl; band[2] = cl + dx; } else if (dx < 0) { band[0] = cr + dx; band[2] = cr; }
+    if (dy > 0) { band[1] = ct; band[3] = ct + dy; } else if (dy < 0) { band[1] = cb + dy; band[3] = cb; }
+    if (band[2] > band[0]) lg_invalidate(w, band, 1); else if (band[3] > band[1]) lg_invalidate(w, band, 1);
+    if (upd_rgn && upd) { memcpy(upd_rgn, upd, 16); }
+    if (rgn && upd) { memcpy(rgn, upd, 16); return 1; }    /* ERROR (1) means the update region was not empty */
+    return 2;                                             /* NULLREGION (2) */
+}
 U(SetCursorPos, int, int x, int y) { g_lp_mx = x; g_lp_my = y; return 1; }
 U(GetCursorInfo, int, uint8_t *p) { return 0; }
 U(ShowCursor, int, int s) { g_hide += s ? 1 : -1; return g_hide; }
@@ -1008,11 +1101,8 @@ U(SetCursor, void *, void *c) { return c; }
 U(GetCursor, void *, void) { return (void *)32512; }
 U(LoadCursorW, void *, void *inst, const uint16_t *n) { return (void *)(0x7f00 + (uintptr_t)n); }
 U(LoadCursorA, void *, void *inst, const char *n) { return (void *)(0x7f00 + (uintptr_t)n); }
-U(LoadIconW, void *, void *inst, const uint16_t *n) { return (void *)(0x7e00 + (uintptr_t)n); }
-U(LoadIconA, void *, void *inst, const char *n) { return (void *)(0x7e00 + (uintptr_t)n); }
-U(LoadImageW, void *, void *i, const uint16_t *n, uint32_t t, int cx, int cy, uint32_t f) { return 0; }
-U(CreateIconIndirect, void *, const void *p) { return 0; }
-U(DestroyIcon, int, void *i) { return 1; }
+/* LoadIconW / LoadIconA / LoadImageW / LoadImageA / CreateIconIndirect / DestroyIcon are further
+ * down, where the resource directory and the bitmap objects are in reach. */
 U(SetCursorPosRaw, int, int x, int y) { g_lp_mx = x; g_lp_my = y; return 1; }
 U(ClipCursor, int, const int32_t *r) { return 1; }
 U(SetCapture2, void *, void) { return 0; }
@@ -1267,6 +1357,126 @@ U(LoadBitmapW, void *, void *inst, const uint16_t *name) {
     void *(*dib)(const uint8_t *, uint32_t, uint32_t) = w64_native_fn("GDI32.dll", "CreateDIBitmapFromResource");
     return dib ? dib(p, len, 0) : 0;
 }
+/* ---- icons
+ * An icon is a bitmap plus a mask, and the resource formats are two levels deep: RT_GROUP_ICON
+ * (type 14) is a directory of GRPICONDIRENTRYs pointing at RT_ICON (type 3) images, each of which
+ * is a BITMAPINFOHEADER whose height is DOUBLE the icon's because the AND mask is stored under
+ * the XOR image.  RT_BITMAP (type 2) is a bare DIB.  Both come out of this layer as a GDI bitmap
+ * handle, which is what BitBlt, DrawIconEx and ImageList_AddMasked all read.
+ *
+ * The bitmap object itself is g32.c's private type, so its geometry is read through GetObjectW
+ * into a BITMAP and its pixels through GetDIBits - the same public route a Windows program takes.
+ *
+ * Every function here answers from the program's OWN resources and returns a real Win32 failure
+ * otherwise - never a fake success.  There are no Windows shell icons in this: what 7zFM asks
+ * SHGetFileInfoW for is synthesized, not copied from Windows. */
+typedef struct { int32_t type, w, h, stride; uint16_t planes, bpp; void *bits; } wbitmap;
+static int bmp_geom(void *h, wbitmap *bm) {
+    int (*gobj_)(void *, int, void *) = w64_native_fn("GDI32.dll", "GetObjectW");
+    memset(bm, 0, sizeof *bm);
+    return gobj_ && h && gobj_(h, (int)sizeof *bm, bm) == (int)sizeof *bm;
+}
+/* Creates a GDI bitmap from a DIB and hands back its pixels as a fresh 32bpp array with alpha:
+ * 0xff where the AND mask is clear, 0 where it is set.  A resource icon's colour image is
+ * followed by its mask, which is why the height is halved first. */
+static void *icon_from_dib(const uint8_t *p, uint32_t n, int *ow, int *oh, uint32_t **opx) {
+    if (!p || n < 40) return 0;
+    int32_t w = 0, h = 0; uint16_t bpp = 0;
+    memcpy(&w, p + 4, 4); memcpy(&h, p + 8, 4); memcpy(&bpp, p + 14, 2);
+    int iw = w, ih = h > 0 ? h / 2 : -h / 2;         /* the mask is the other half */
+    if (iw <= 0 || ih <= 0) return 0;
+    uint8_t *tmp = malloc(n);
+    if (!tmp) return 0;
+    memcpy(tmp, p, n);
+    int32_t half = ih;
+    memcpy(tmp + 8, &half, 4);                       /* height: just the colour half */
+    void *(*dib)(const uint8_t *, uint32_t, uint32_t) = w64_native_fn("GDI32.dll", "CreateDIBitmapFromResource");
+    void *o = dib ? dib(tmp, n, 0) : 0;
+    free(tmp);
+    if (!o) return 0;
+    wbitmap bm;
+    if (!bmp_geom(o, &bm)) return 0;
+    uint32_t *px = calloc((size_t)(bm.w ? bm.w : 1) * (bm.h ? bm.h : 1), 4);
+    if (!px) return 0;
+    for (int y = 0; y < bm.h; y++) for (int x = 0; x < bm.w; x++) px[(size_t)y * bm.w + x] = 0xff000000u | ((uint32_t *)bm.bits)[(size_t)y * bm.w + x] & 0xffffff;
+    /* the AND mask sits right after the colour rows; a 1 there means transparent */
+    int npal = bpp <= 8 ? 1 << bpp : 0;
+    size_t xrw = (size_t)(((iw * (int)bpp + 31) / 32) * 4);
+    const uint8_t *m = p + 40 + 4 * npal + xrw * (size_t)ih;
+    size_t mrw = (size_t)(((iw + 31) / 32) * 4);
+    for (int y = 0; y < ih && y < bm.h; y++) for (int x = 0; x < iw && x < bm.w; x++)
+        if ((m[(size_t)y * mrw + x / 8] >> (7 - (x & 7))) & 1) px[(size_t)y * bm.w + x] = 0;
+    *ow = bm.w; *oh = bm.h; *opx = px;
+    return o;
+}
+/* the best RT_ICON of an RT_GROUP_ICON for the requested size */
+static void *icon_from_group(void *inst, const uint16_t *name, int cx, int *ow, int *oh, uint32_t **opx) {
+    uint32_t n = 0;
+    const uint8_t *g = rres(inst, 14, (uint32_t)(uintptr_t)name, &n);        /* RT_GROUP_ICON */
+    if (!g || n < 6) return 0;
+    int cnt = *(const uint16_t *)(g + 4), best = -1, bs = -1;
+    for (int i = 0; i < cnt && 6 + 14 * (i + 1) <= (int)n; i++) {
+        const uint8_t *e = g + 6 + 14 * i;
+        int w = e[0] ? e[0] : 256, bpp = *(const uint16_t *)(e + 6);
+        /* prefer the size asked for, then the largest - an icon scales badly up */
+        int sc = (cx && w == cx ? 1000000 : cx && w > cx ? 500000 - w : w) + bpp;
+        if (sc > bs) { bs = sc; best = i; }
+    }
+    if (best < 0) return 0;
+    uint32_t id = *(const uint16_t *)(g + 6 + 14 * best + 12), len = 0;
+    const uint8_t *p = rres(inst, 3, id, &len);                              /* RT_ICON */
+    return p ? icon_from_dib(p, len, ow, oh, opx) : 0;
+}
+U(LoadIconW, void *, void *inst, const uint16_t *name) {
+    int w = 0, h = 0; uint32_t *px = 0;
+    if ((uintptr_t)name < 0x10000) {                 /* a resource id: OIC_* have no resource */
+        void *o = icon_from_group(inst, name, 32, &w, &h, &px);
+        free(px);
+        if (o) return o;
+    }
+    return 0;                                       /* a real failure, not a made-up handle */
+}
+U(LoadIconA, void *, void *inst, const char *name) {
+    if ((uintptr_t)name >= 0x10000) return 0;        /* string names are not supported */
+    return w_user32_LoadIconW(inst, (const uint16_t *)(uintptr_t)name);
+}
+/* LoadImageW: IMAGE_BITMAP 0, IMAGE_ICON 1, IMAGE_CURSOR 2.  LR_LOADFROMFILE (0x10) is not
+ * implemented - there is no file-backed resource loader in this layer - so it fails honestly. */
+U(LoadImageW, void *, void *inst, const uint16_t *name, uint32_t type, int cx, int cy, uint32_t flags) {
+    if (flags & 0x10) return 0;                      /* LR_LOADFROMFILE */
+    if (type == 0) {                                /* IMAGE_BITMAP */
+        void *o = w_user32_LoadBitmapW(inst, name);
+        if (o && cx && cy) {
+            wbitmap bm;
+            if (bmp_geom(o, &bm) && (bm.w != cx || bm.h != cy)) {
+                void *(*cp)(void *, uint32_t, int, int, uint32_t) = w64_native_fn("USER32.dll", "CopyImage");
+                if (cp) o = cp(o, 0, cx, cy, 0);
+            }
+        }
+        return o;
+    }
+    if (type == 1) {
+        int w = 0, h = 0; uint32_t *px = 0;
+        void *o = icon_from_group(inst, name, cx ? cx : (flags & 0x40 ? 32 : 0), &w, &h, &px);
+        free(px);
+        return o;
+    }
+    return 0;                                       /* IMAGE_CURSOR: no cursor resources here */
+}
+U(LoadImageA, void *, void *inst, const char *name, uint32_t type, int cx, int cy, uint32_t flags) {
+    if ((uintptr_t)name >= 0x10000) return 0;
+    return w_user32_LoadImageW(inst, (const uint16_t *)(uintptr_t)name, type, cx, cy, flags);
+}
+/* CreateIconIndirect: ICONINFO is {fIcon, xHotspot, yHotspot, hbmMask, hbmColor}.  The colour
+ * bitmap is the icon; the mask only matters where the colour image has no alpha, and a colour
+ * bitmap here always carries it, so the colour bitmap is the answer. */
+U(CreateIconIndirect, void *, const uint8_t *p) {
+    if (!p) return 0;
+    void *color = 0;
+    memcpy(&color, p + 24, 8);
+    return color;
+}
+U(DestroyIcon, int, void *i) { (void)i; return 1; }  /* icons are resource-derived bitmaps here */
 U(GetMenu, void *, void *h) { lgwin *w = lg_win(h); return w ? w->menu : 0; }
 U(SetMenu, int, void *h, void *m) { lgwin *w = lg_win(h); if (!w) return 0; w->menu = m; w->ncdirty = 1; w->mopen = -1; lp_menu_update(w); return 1; }
 U(DestroyMenu, int, void *h) {
@@ -1789,21 +1999,67 @@ U(LoadAcceleratorsW, void *, void *inst, const uint16_t *name) {
     const uint8_t *p = rres(inst, 9, (uint32_t)(uintptr_t)name, &len);      /* RT_ACCELERATOR */
     return p ? (void *)p : 0;                     /* the table is read-only image data: the handle is the pointer */
 }
+static void *g_acc[64]; static int g_nacc;   /* the tables CreateAcceleratorTableW allocated */
+/* An accelerator table is an array of 8-byte entries - WORD fVirt, WORD key, WORD cmd, WORD pad -
+ * whose LAST entry has FLASTKEY (0x80) set; there is no zero sentinel. The modifier bits are
+ * FSHIFT 0x04, FCONTROL 0x08 and FALT 0x10 (FVIRTKEY 0x01 and FNOINVERT 0x02 are the others), and
+ * a key only matches when its modifiers match EXACTLY - a table entry for plain F1 must not fire on
+ * Ctrl+F1. Reading 6-byte entries walked every entry after the first out of alignment, which is
+ * how 7zFM's Alt+F12 ("Folders History") never arrived. */
+U(CreateAcceleratorTableW, void *, const uint8_t *p, int n) {
+    if (!p || n <= 0) return 0;
+    uint16_t *t = calloc((size_t)n * 4, 2);
+    if (!t) return 0;
+    for (int i = 0; i < n; i++) {                     /* ACCEL is 6 bytes: BYTE fVirt; WORD key, cmd */
+        t[i * 4 + 0] = (uint16_t)(p[i * 6] | (i == n - 1 ? 0x80 : 0));   /* the last one carries FLASTKEY */
+        memcpy(&t[i * 4 + 1], p + i * 6 + 2, 4);      /* key and cmd, the two WORDs */
+    }
+    if (g_nacc < 64) g_acc[g_nacc++] = t;
+    return t;
+}
+U(DestroyAcceleratorTable, int, void *acc) {
+    /* LoadAcceleratorsW answers the RT_ACCELERATOR image itself - the handle is read-only
+     * resource data - so there is nothing to free for it; a table from
+     * CreateAcceleratorTableW is freed. Both are the same kind of handle, so this can only
+     * tell them apart by remembering what it allocated. */
+    if (!acc) return 0;
+    for (int i = 0; i < g_nacc; i++) if (g_acc[i] == acc) { free(acc); g_acc[i] = g_acc[--g_nacc]; return 1; }
+    return 1;                                    /* a resource table: DestroyAcceleratorTable on Windows frees nothing else either */
+}
+U(CopyAcceleratorTableW, int, void *acc, uint8_t *o, int n) {
+    if (!acc || !o) return 0;
+    const uint16_t *t = acc; int k = 0;
+    for (;;) {
+        uint16_t f = t[k * 4];
+        if (k < n) { o[k * 6] = (uint8_t)(f & 0xff); memcpy(o + k * 6 + 2, &t[k * 4 + 1], 4); }
+        k++;
+        if (f & 0x80) break;
+    }
+    return k;
+}
+static int acc_mods_ok(uint16_t f) {
+    int shift = g_lp_down[0x10] != 0, ctrl = g_lp_down[0x11] != 0, alt = g_lp_down[0x12] != 0;
+    return shift == !!(f & 0x04) && ctrl == !!(f & 0x08) && alt == !!(f & 0x10);
+}
 U(TranslateAcceleratorW, int, void *h, void *acc, msg64 *msg) {
     lgwin *w = lg_win(h);
     if (!w || !acc || !msg) return 0;
-    const uint8_t *t = acc;
-    for (;;) {
-        uint16_t f = *(const uint16_t *)t, key = *(const uint16_t *)(t + 2), cmd = *(const uint16_t *)(t + 4);
-        if (!f && !key && !cmd) return 0;                              /* the table ends with a zero entry */
-        int hit = (f & 1) ? (msg->m == 0x0100 && (uint16_t)msg->w == key)   /* FVIRTKEY: WM_KEYDOWN of the vk */
-                          : (msg->m == 0x0102 && (uint16_t)msg->w == key); /* else WM_CHAR of the character */
+    const uint16_t *t = acc;
+    for (int k = 0;; k++) {
+        uint16_t f = t[k * 4], key = t[k * 4 + 1], cmd = t[k * 4 + 2];
+        int hit;
+        if (f & 1) hit = (msg->m == 0x0100 || msg->m == 0x0104) && (uint16_t)msg->w == key && acc_mods_ok(f);
+        else hit = (msg->m == 0x0102 || msg->m == 0x0106) && (uint16_t)msg->w == key && acc_mods_ok(f);
         if (hit) {
-            if (f & 8) lg_send(w, 0x0112, (uint64_t)cmd, 0);           /* FCONTROL/FSHIFT/FALT: WM_SYSCOMMAND */
-            else lg_send(w, 0x0111, (uint64_t)cmd | (1u << 16) | ((f & 4 ? 2u : f & 2 ? 4u : f & 8 ? 8u : 0u) << 16), 0);  /* WM_COMMAND */
+            /* An accelerator becomes WM_COMMAND with 1 - the accelerator notification - in the
+             * high word, exactly as the macOS runtime's TranslateAcceleratorW does it
+             * (w64/menu.h). Modifiers decide only whether the entry MATCHES, not which message
+             * the program gets: a Ctrl or Alt shortcut is still a command, not a system command. */
+            lg_send(w, 0x0111, (uint64_t)cmd | (1ull << 16), 0);
             return 1;
         }
-        t += 6;
+        if (f & 0x80) return 0;                       /* FLASTKEY: the table ends here */
+        if (k > 4096) return 0;                       /* a malformed table must not walk memory forever */
     }
 }
 
@@ -2090,7 +2346,8 @@ W64(shell32, ShellExecuteW, int64_t, void *w, const uint16_t *op, const uint16_t
  * the GDI drawing. Image lists, scrollbars and drag are not here yet. */
 typedef struct { uint16_t **s; int *cb; int img, st; int64_t lp; } lvi;
 typedef struct { uint16_t *s; int w, fmt; } lvc;
-typedef struct { lvi *i; int n, cap, top, ih, focus, mark; lvc c[64]; int nc; uint32_t bk, fg, exs; void *il, *lil; } lview;
+typedef struct { lvi *i; int n, cap, top, ih, focus, mark; lvc c[64]; int nc; uint32_t bk, fg, exs;
+                 void *il_normal, *il_small, *il_state; int ilhdr; } lview;
 static uint32_t l32(const void *p, int o) { uint32_t v = 0; if (p) memcpy(&v, (const char *)p + o, 4); return v; }
 static uint64_t l64(const void *p, int o) { uint64_t v = 0; if (p) memcpy(&v, (const char *)p + o, 8); return v; }
 static int imax_(int a, int b) { return a > b ? a : b; }
@@ -2122,6 +2379,42 @@ static uint16_t *lvtext(lgwin *w, int i, int sub, uint16_t *buf, int n) {
     lvntf(w, -177, b);                                          /* LVN_GETDISPINFOW */
     uint16_t *o = (uint16_t *)(uintptr_t)*(uint64_t *)(b + 48);
     return o ? o : (n > 0 ? buf : 0);
+}
+/* An item's icon: its own index, or - when it was set to I_IMAGECALLBACK (-1) - whatever the
+ * program answers to LVN_GETDISPINFOW with LVIF_IMAGE (2).  The callback is the normal case for a
+ * file panel, which does not know a row's icon until the row is painted. */
+static int lvimg(lgwin *w, int i) {
+    lview *t = w->ctl;
+    if (!t || i < 0 || i >= t->n) return -1;
+    if (t->i[i].img >= 0) return t->i[i].img;
+    if (t->i[i].img != -1) return -1;
+    uint8_t b[128] = {0};
+    *(uint32_t *)(b + 24) = 2;                                  /* LVIF_IMAGE */
+    *(int *)(b + 28) = i; *(int *)(b + 32) = 0;
+    *(uint32_t *)(b + 36) = (uint32_t)t->i[i].st;
+    *(int *)(b + 60) = t->i[i].img;
+    *(int64_t *)(b + 64) = t->i[i].lp;
+    lvntf(w, -177, b);                                          /* LVN_GETDISPINFOW */
+    return *(int *)(b + 60);
+}
+/* The small icon list, drawn at (x, y) into the DC.  ImageList_Draw is comctl32's, so it is
+ * reached by name; when it is absent nothing is drawn and the caller keeps its text position. */
+static int lvdrawimg(lgwin *w, gdc *d, void *il, int idx, int x, int y) {
+    if (!il || idx < 0) return 0;
+    int (*draw)(void *, int, void *, int, int, uint32_t) = w64_native_fn("COMCTL32.dll", "ImageList_Draw");
+    if (!draw) return 0;
+    return draw(il, idx, d, x, y, 0) != 0;                      /* ILD_NORMAL */
+}
+/* The item's icon from the list a report-mode row uses, drawn at (x, y).  Windows draws LVSIL_NORMAL
+ * (the large list) when one is set, else LVSIL_SMALL - a row is one line tall, so a 32x32 icon is
+ * clipped to the row exactly as Windows clips it.  Returns the width the text must move right by,
+ * 0 when nothing was drawn, so the caller keeps its text position. */
+static int lvicon(lgwin *w, gdc *d, void *il, int idx, int x, int y) {
+    if (!il || idx < 0) return 0;
+    liml *l = il;
+    if (l->kind < 0 || l->cx <= 0) return 0;
+    if (!lvdrawimg(w, d, il, idx, x, y)) return 0;
+    return l->cx + 2;
 }
 static void lvneed(lview *t, int n) {
     if (n > t->cap) { int o = t->cap; t->cap = n * 2 + 16; t->i = realloc(t->i, sizeof(lvi) * t->cap); memset(t->i + o, 0, sizeof(lvi) * (size_t)(t->cap - o)); }
@@ -2184,11 +2477,31 @@ static int64_t WINAPI64 lv_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
     case 0x1001: t->bk = (uint32_t)lp; lg_invalidate(w, 0, 1); return 1;
     case 0x1024: t->fg = (uint32_t)lp; lg_invalidate(w, 0, 1); return 1;  /* LVM_SETTEXTCOLOR */
     case 0x1023: return t->fg;
-    /* LVM_GET/SETIMAGELIST: il is LVSIL_NORMAL (0, the large list), lil LVSIL_SMALL (1) and state (2) */
-    case 0x1002: return (int64_t)(wp == 0 ? t->il : t->lil);
-    case 0x1003: { void **q = wp == 0 ? &t->il : &t->lil, *o = *q;
-                   *q = (void *)(uintptr_t)lp;
-                   lg_invalidate(w, 0, 1); return (int64_t)o; }
+    case 0x1002: {                                                      /* LVM_GETIMAGELIST */
+        /* LVSIL_NORMAL 0 is the large list, LVSIL_SMALL 1 the one small icons and report rows
+         * use, LVSIL_STATE 2 the state overlay. A program sets the small one and then draws its
+         * rows with LVM_GETIMAGELIST(LVSIL_SMALL), so both directions have to answer the handle
+         * it gave. */
+        switch ((int)wp) {
+        case 0: return (int64_t)t->il_normal;
+        case 1: return (int64_t)t->il_small;
+        case 2: return (int64_t)t->il_state;
+        case 3: return (int64_t)t->ilhdr;
+        default: return 0;
+        }
+    }
+    case 0x1003: {                                                      /* LVM_SETIMAGELIST */
+        void *o = 0;
+        switch ((int)wp) {
+        case 0: o = t->il_normal; t->il_normal = (void *)lp; break;
+        case 1: o = t->il_small; t->il_small = (void *)lp; break;
+        case 2: o = t->il_state; t->il_state = (void *)lp; break;
+        case 3: o = (void *)t->ilhdr; t->ilhdr = (int)lp; break;
+        default: return 0;
+        }
+        lg_invalidate(w, 0, 1);
+        return (int64_t)o;
+    }
     case 0x1036: { uint32_t o = t->exs; t->exs = wp ? (o & ~(uint32_t)wp) | ((uint32_t)lp & (uint32_t)wp) : (uint32_t)lp;
                    lg_invalidate(w, 0, 1); return o; }                    /* LVM_SETEXTENDEDLISTVIEWSTYLE */
     case 0x1037: return t->exs;
@@ -2338,15 +2651,16 @@ static int64_t WINAPI64 lv_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
             if (on) { lg_fill_rect(d, 0, y, W, t->ih, 0x0078d7); lg_text_colors(d, 0xffffff, 0x0078d7); }
             else lg_text_colors(d, t->fg, t->bk);
             int X = 0;
+            int img = lvimg(w, i), drew = 0;
             for (int k = 0; k < t->nc; k++) {
                 uint16_t tb[512];
                 uint16_t *s = lvtext(w, i, k, tb, 512);
                 int x = X + 4;
-                /* the item's own image, from the large list (LVSIL_NORMAL) when it has one, else the
+                /* the item's image, from the large list (LVSIL_NORMAL) when it has one, else the
                    small one: a row in report mode is one line tall, so a 32x32 icon is clipped to
-                   the row exactly as Windows clips it */
-                void *il = k ? 0 : (t->il ? t->il : t->lil);
-                int img = t->i[i].img;
+                   the row exactly as Windows clips it. The index came from lvimg, so an item
+                   inserted with I_IMAGECALLBACK uses what the program answered. */
+                void *il = k ? 0 : (t->il_normal ? t->il_normal : t->il_small);
                 if (il && (uint64_t)il > 0x10000 && img >= 0) { int icy = ((liml *)il)->cy; limdraw(il, img, d, x, y + (t->ih - icy) / 2); x += ((liml *)il)->cx + 2; }
                 if (s) lg_text(d, x, y + 1, s, -1);
                 X += t->c[k].w;

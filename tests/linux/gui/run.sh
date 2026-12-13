@@ -10,7 +10,7 @@ set -u
 cd "$(dirname "$0")/../../.." || exit 1
 B=build/linux/gui; X=build/win; PY="python3 -I"
 mkdir -p $B $X
-IMPL="e1 e2 e3 e4 e5 e6 e7 e8 e10 e11 e12 e13"             # a milestone is only green when its section below exists
+IMPL="e1 e2 e3 e4 e5 e6 e7 e8 e10 e11 e12 e13 e14 e15"             # a milestone is only green when its section below exists
 want="${*:-$IMPL}"
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
@@ -371,6 +371,43 @@ if sel e13; then
             solid:21,121,92,124,ffffff solid:1,121,19,137,000000 sample:95,130,d4d0c8,0 \
             && ok "e13: chain-exact window/client geometry, MapWindowPoints round-trips, the combobox class creates and paints" \
             || bad "e13: the captured frame does not show the combo box"
+    fi
+fi
+
+# ---- e14: accelerator tables and scroll bar numbers -------------------------------------------
+# An RT_ACCELERATOR table ends with FLASTKEY, not a zero entry, and its entries are 8 bytes
+# internally while CreateAcceleratorTableW takes 6-byte ACCELs.  Reading with the wrong stride
+# loses every entry after the first - 7zFM's Alt+F12 ("Folders History") is entry 1 of exactly two.
+# The scripted keys are Ctrl down, F1 down/up (a modifier MISMATCH: the table's plain-F1 entry must
+# not fire), Ctrl up, then Ctrl+X: two commands, in that order, ids 100 then 101.
+if sel e14; then
+    echo "== e14 accelerators and scroll bars"
+    out=$(gui_exe e14 tests/linux/gui/e14_accel.c \
+        "300:keydown:0x11 340:keydown:0x70 360:keyup:0x70 380:keyup:0x11 420:keydown:0x70 440:keyup:0x70 480:keydown:0x11 500:keydown:0x58 520:keyup:0x58 540:keyup:0x11 600:close" 120); rc=$?
+    printf '%s\n' "$out" | grep -E '^e14 ' | tail -8
+    if [ $rc -ne 0 ]; then bad "e14: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'e14 ok'; then bad "e14: the program reported failed checks"
+    elif printf '%s\n' "$out" | grep -q 'MISSING'; then bad "e14: a function it imports is still a stub"
+    elif ! printf '%s\n' "$out" | grep -qx 'e14 order 101 100'; then bad "e14: the two accelerator entries did not fire as expected"
+    elif ! printf '%s\n' "$out" | grep -qx 'e14 scroll clamped 91'; then bad "e14: the scroll position was not clamped to max - (page - 1)"
+    else ok "e14: 8-byte accelerator stride with FLASTKEY, exact modifier matching, WM_COMMAND routing, and per-window scroll bar state"
+    fi
+fi
+
+# ---- e15: icons and image lists ---------------------------------------------------------------
+# The image-list half of the icon path: the list view must keep one image list per LVSIL_* slot
+# (SET answers the old handle, GET the current one) and must ask its program for a row's image
+# through LVN_GETDISPINFOW when the row was inserted with I_IMAGECALLBACK.
+if sel e15; then
+    echo "== e15 icons and image lists"
+    out=$(gui_exe e15 tests/linux/gui/e15_icons.c "500:close" 120); rc=$?
+    printf '%s\n' "$out" | grep -E '^e15 ' | tail -8
+    if [ $rc -ne 0 ]; then bad "e15: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'e15 ok'; then bad "e15: the program reported failed checks"
+    elif printf '%s\n' "$out" | grep -q 'MISSING'; then bad "e15: a function it imports is still a stub"
+    elif ! printf '%s\n' "$out" | grep -qx 'e15 imagelist prev 0000000000000000 get 0000000000001234'; then bad "e15: LVM_SET/GETIMAGELIST did not round-trip the small image list"
+    elif ! printf '%s\n' "$out" | grep -qE '^e15 callback asked [1-9]'; then bad "e15: LVN_GETDISPINFOW was never asked for a callback image"
+    else ok "e15: per-slot image lists and the LVN_GETDISPINFOW image callback"
     fi
 fi
 

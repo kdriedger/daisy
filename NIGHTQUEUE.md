@@ -91,13 +91,62 @@ idles in `GetMessage` instead of spinning. Commits `63035b6` (dirty vs pxdirty) 
    `(-256,-194)` -> `(0,0)`; `7-Zip::Panel` `(0,1) 768x555` -> `(0,33) 768x523`; `SysListView32`
    `768x516` -> `768x482`; `ComboBoxEx32` destroyed itself -> `(26,0) 740x24` alive; the rebar's own
    toolbar `23x22` at `(0,0)` -> `(0,1)`. Proof: `tests/linux/gui/e13_geometry.c` (new rung, in `run.sh`).
-7. `[x]` **Tree pane - closed as "there is no tree", proven by a window trace.** (`<HASH>`) 7zFM creates no
-   `SysTreeView32` at all (and `SysTreeView32` occurs nowhere in its binary); its left pane is a second
-   `SysListView32` in two-panel mode (F9). The proof is a new trace, `DAISY_TRACE_WIN=1` (`w64/linux/plat.c`,
-   printed when the close is posted and at exit): every live window with class, title, size, position and
-   proc. A 7zFM run lists exactly ten windows - the `FM` top window, the two toolbars, the rebar, the
-   ComboBoxEx path bar, `7-Zip::Panel`, one `SysListView32`, the edit, the status bar - and no tree.
-8. `[~]` (commits `9e06b20`, `286b025`, `3920717`) **Icons.** List items draw their image list entry in report mode (large list else small, `limdraw`), and `ImageList_Create/Add/GetImageCount/Destroy` now exist in the Linux u32 layer so a program reaching them through `GetProcAddress("comctl32.dll")` gets a real list; LVM_GET/SETIMAGELIST index by LVSIL (0 normal, 1 small) as Windows does. `ImageList_Draw` (ILD_NORMAL; fStyle ignored) now blends a cell into any DC, read through the DC's leading layout: e7 draws cell 0 and 1 into a memory DC over solid blue and reads them back with `GetPixel` (red, green; a missing index draws nothing and returns 0), and the pre-fix tree fails that check with no `ImageList_Draw` export at all. Left: toolbar `TB_ADDBITMAP` buttons, `ImageList_Draw`'s mask/focus/selected styles, and non-32bpp mask handling beyond the alpha-or-mask path.
+7. `[x]` **Tree pane -> no tree exists; the dual panel and the path bar are the real thing.**
+   (`a820405`, `2ec73a3`)
+   **There is no tree pane in 7zFM, so there was nothing to make visible.** Proved first by a window
+   trace, then by the binary itself and by driving the panel command.
+   The trace is `DAISY_TRACE_WIN=1` (`w64/linux/plat.c`, printed when the close is
+   posted and again at exit): every live window with class, title, size, position and proc. A 7zFM run
+   lists exactly ten windows - the `FM` top window, the two toolbars, the rebar, the ComboBoxEx path bar,
+   `7-Zip::Panel`, one `SysListView32`, the edit, the status bar - and no tree.
+   Evidence from
+   `/tmp/7zip/7zFM.exe` itself: `SysTreeView32` appears **0 times** as ASCII and **0 times** as UTF-16LE
+   (the same scan finds `SysListView32` 7 times, `ReBarWindow32`/`ToolbarWindow32`/`ComboBoxEx32` once
+   each, all UTF-16LE). The only "Tree" in the file is at offset `0xd0454`, inside the stream-property
+   name table: `...Deleted, Is Tree, SHA-1, SHA-256...` - a list-view column name, not a class.
+   What 7zFM actually has is **one or two `7-Zip::Panel`s** plus, inside each, a `ReBarWindow32` path
+   bar (Up `ToolbarWindow32` + `ComboBoxEx32`), a `SysListView32` and a status bar - and the dual-panel
+   mode is the menu command `&2 Panels\tF9` (menu 71, item id **732**, read out of the RT_MENU).
+   Proved by driving that command: `psz`/window trace shows one `7-Zip::Panel` `768x523` before and
+   **two** after (`768x523` -> `382x524` plus a new `382x524` at x=382), and the frame changes only in
+   the list band: the splitter is a 4-px column at x=382..385 present in 440 rows of the two-panel PNG
+   and in 0 rows of the single-panel one, and both halves carry identical ink (15326 px each).
+   Still open, and now the honest sub-item: **the F9 key itself does not toggle in this layer.**
+   `DAISY_EVENTS="...800:keydown:0x78 850:keyup:0x78..."` reaches the top window as
+   `msg 100 wp 78 lp 1` and changes **0 pixels** of the frame (byte-identical PNG against the same run
+   without the key). 7zFM's RT_ACCELERATOR 72 holds only two entries - F1 -> 960 and Alt+F12 -> 736,
+   both now firing (`2ec73a3`, rung `e14`) - so F9 is handled by 7zFM's own `WM_KEYDOWN` code (`cmp $0x78` at
+   `0x468a2a`), and this layer always delivers keys to the top-level window (`key_ev` ->
+   `top_focus()` walks up to the top) where Windows delivers them to the focused child. The menu
+   path works, the key path is the gap.
+8. `[~]` **Icons.** (`9e06b20`, `286b025`, `3920717`, `8168fdd`, `2b80625`)
+   The image-list plumbing is real: `SysListView32` keeps one image list per `LVSIL_*` slot
+   (`LVM_SETIMAGELIST` answers the old handle, `LVM_GETIMAGELIST` the current one, slots 0 normal,
+   1 small, 2 state, 3 header), a row inserted with `I_IMAGECALLBACK` makes the control ask its
+   program for the image through `LVN_GETDISPINFOW` with `LVIF_IMAGE`, and column 0 draws it in
+   report mode (large list else small). `ImageList_Create/Add/GetImageCount/Destroy` exist in the
+   Linux u32 layer so a program reaching them through `GetProcAddress("comctl32.dll")` gets a real
+   list. `GetObjectW` reports a real `BITMAP`, so `ImageList_AddMasked` has geometry to work with;
+   a resource DIB keeps its colour table (`biClrUsed`, `{B,G,R}` order, 4-byte row alignment);
+   `LoadIconW`/`LoadImageW` read the program's own `RT_GROUP_ICON`/`RT_ICON` resources; and
+   `SHGetFileInfoW` answers with a **synthesized** system image list - four icons drawn by this
+   layer (folder, file, archive, drive) in a real comctl32 image list, never Windows shell icons
+   copied.
+   `ImageList_Draw` (ILD_NORMAL; fStyle ignored) blends a cell into any DC, read through the DC's
+   leading layout: `e7` draws cell 0 and 1 into a memory DC over solid blue and reads them back
+   with `GetPixel` (red, green; a missing index draws nothing and returns 0), and the pre-fix tree
+   fails that check with no `ImageList_Draw` export at all. Rungs `e7` and `e15` prove the two
+   halves - the draw/read-back path and the per-slot callback path.
+   STILL OPEN: `BitBlt` ignores the ROP for most operations (only `NOTSRCCOPY` and `SRCINVERT`
+   are special-cased), so `ImageList_Draw`'s mask passes (`SRCAND` then `SRCPAINT`) do not
+   composite - an icon draws but its transparent pixels are not preserved. A general ROP3
+   truth-table evaluator was written and passes its table checks, but it changed 397 px of the
+   toolbar logo against the baseline frame (bbox x1..22, y55..75) and broke the `e11` GDI rung,
+   so it was not committed; the toolbar logo is the frame to compare when it is redone - and the
+   baseline frame itself is not a stable reference between runs, so a diff against it has to be
+   re-taken on the day, not trusted from an old PNG.
+   Left: toolbar `TB_ADDBITMAP` buttons, `ImageList_Draw`'s mask/focus/selected styles, and
+   non-32bpp mask handling beyond the alpha-or-mask path.
 9. `[ ]` **Open an archive.** Drive the real thing: open a .7z, list its entries in the panel, sort a column.
 10. `[x]` **Exit cleanly.** (`1590b13`) `SDL_VIDEODRIVER=offscreen DAISY_EVENTS="1500:close" DAISY_SHOT=/tmp/7zfm_s1.png
     build/linux/gui/gui-7zFM/gui-7zFM` now exits 0 with no `UNHANDLED exception` line and writes the 768x576 shot
