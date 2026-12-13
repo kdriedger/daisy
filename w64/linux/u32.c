@@ -2398,10 +2398,12 @@ static int lvimg(lgwin *w, int i) {
     return *(int *)(b + 60);
 }
 /* The small icon list, drawn at (x, y) into the DC.  ImageList_Draw is comctl32's, so it is
- * reached by name; when it is absent nothing is drawn and the caller keeps its text position. */
+ * reached by name; when it is absent nothing is drawn and the caller keeps its text position.
+ * The pointer MUST be ms_abi (WINAPI64): every W64 export is, and calling it as SysV passes the
+ * arguments in the wrong registers - the handle arrived as 4 and the draw read past it. */
 static int lvdrawimg(lgwin *w, gdc *d, void *il, int idx, int x, int y) {
     if (!il || idx < 0) return 0;
-    int (*draw)(void *, int, void *, int, int, uint32_t) = w64_native_fn("COMCTL32.dll", "ImageList_Draw");
+    int (WINAPI64 *draw)(void *, int, void *, int, int, uint32_t) = w64_native_fn("COMCTL32.dll", "ImageList_Draw");
     if (!draw) return 0;
     return draw(il, idx, d, x, y, 0) != 0;                      /* ILD_NORMAL */
 }
@@ -2651,7 +2653,7 @@ static int64_t WINAPI64 lv_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
             if (on) { lg_fill_rect(d, 0, y, W, t->ih, 0x0078d7); lg_text_colors(d, 0xffffff, 0x0078d7); }
             else lg_text_colors(d, t->fg, t->bk);
             int X = 0;
-            int img = lvimg(w, i), drew = 0;
+            int img = lvimg(w, i);
             for (int k = 0; k < t->nc; k++) {
                 uint16_t tb[512];
                 uint16_t *s = lvtext(w, i, k, tb, 512);
@@ -2661,7 +2663,7 @@ static int64_t WINAPI64 lv_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
                    the row exactly as Windows clips it. The index came from lvimg, so an item
                    inserted with I_IMAGECALLBACK uses what the program answered. */
                 void *il = k ? 0 : (t->il_normal ? t->il_normal : t->il_small);
-                if (il && (uint64_t)il > 0x10000 && img >= 0) { int icy = ((liml *)il)->cy; limdraw(il, img, d, x, y + (t->ih - icy) / 2); x += ((liml *)il)->cx + 2; }
+                if (il && (uint64_t)il > 0x10000 && img >= 0) x += lvicon(w, d, il, img, x, y + 1);
                 if (s) lg_text(d, x, y + 1, s, -1);
                 X += t->c[k].w;
             }
