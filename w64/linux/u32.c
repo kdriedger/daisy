@@ -334,6 +334,33 @@ static int combo_w(lgwin *w) { return w && (wcsicmp_a(w->cls, "ComboBox") == 0 |
 typedef struct { int kind, w, h, bpp, stride; uint32_t *px; } lbmp;   /* gobj's leading fields (g32.c) */
 typedef struct { int kind, cx, cy, n, cap; lbmp **im; uint32_t bk; } limg;
 static int imadd_cell(limg *l, lbmp *o) { if (l->n == l->cap) l->im = realloc(l->im, sizeof *l->im * (l->cap = l->cap * 2 + 8)); l->im[l->n] = o; return l->n++; }
+/* ImageList_Draw is the same blend the list view's limdraw does, but on any DC: read the target
+ * through the layout a DC has at its head (g32.c's gdc) instead of touching it as a gdc, because
+ * this file links no gdi32 header. fStyle is ignored - ILD_NORMAL is what a program that just
+ * wants its icon on a surface asks for; a mask/focus/selected style is a later slice. */
+typedef struct { int magic; lgwin *w; simg *bmp; uint32_t *px; int W, H, stride, ox, oy; } ddc;
+static void ilblend(ddc *d, simg *o, int x, int y) {
+    for (int Y = 0; Y < o->h; Y++) for (int X = 0; X < o->w; X++) {
+        int tx = x + X, ty = y + Y;
+        if (tx < 0 || ty < 0 || tx >= d->W || ty >= d->H) continue;
+        uint32_t c = o->px[(size_t)Y * o->w + X], a = c >> 24;
+        if (!a) continue;
+        uint32_t *t = &d->px[(size_t)ty * d->W + tx], b = *t;
+        uint32_t r = ((c >> 16 & 255) * a + (b >> 16 & 255) * (255 - a)) / 255;
+        uint32_t g = ((c >> 8 & 255) * a + (b >> 8 & 255) * (255 - a)) / 255;
+        uint32_t bl = ((c & 255) * a + (b & 255) * (255 - a)) / 255;
+        *t = r << 16 | g << 8 | bl;
+    }
+}
+W64(comctl32, ImageList_Draw, int, limg *l, int i, ddc *d, int x, int y, uint32_t f) {
+    (void)f;
+    if (!l || l->kind != 11 || i < 0 || i >= l->n) return 0;
+    if (!d || d->magic != 0x44433121u || !d->px) return 0;
+    simg *o = (simg *)l->im[i];
+    if ((uint64_t)o < 0x10000 || !o->px) return 0;
+    ilblend(d, o, x, y);
+    return 1;
+}
 W64(comctl32, ImageList_Create, void *, int cx, int cy, uint32_t f, int n, int g) {
     (void)f; (void)n; (void)g; limg *l = calloc(1, sizeof *l); l->kind = 11; l->cx = cx > 0 ? cx : 16; l->cy = cy > 0 ? cy : 16; return l; }
 W64(comctl32, ImageList_Destroy, int, limg *l) {

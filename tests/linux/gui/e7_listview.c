@@ -27,9 +27,16 @@ static const wchar16 N0[] = {'a','l','p','h','a',0}, N1[] = {'b','e','t','a',0};
  * half and are tested through the list view itself. */
 typedef void *(__stdcall *pfn_ilc)(int, int, u32, int, int);
 typedef int (__stdcall *pfn_ila)(void *, HBITMAP, HBITMAP);
+typedef int (__stdcall *pfn_ild)(void *, int, HDC, int, int, u32);
 DECL(kernel32, void *, GetModuleHandleW, const wchar16 *);
 DECL(kernel32, void *, GetProcAddress, void *, const char *);
 DECL(gdi32, HBITMAP, CreateBitmap, int, int, u32, u32, const void *);
+DECL(gdi32, HDC, CreateCompatibleDC, HDC);
+DECL(gdi32, HBITMAP, CreateCompatibleBitmap, HDC, int, int);
+DECL(gdi32, void *, SelectObject, HDC, void *);
+DECL(gdi32, u32, SetPixel, HDC, int, int, u32);
+DECL(gdi32, u32, GetPixel, HDC, int, int);
+DECL(gdi32, int, DeleteDC, HDC);
 static const wchar16 SUB1[] = {'b','e','t','a','-','l','o','n','g',0};
 static HWND g_lv, g_kid;
 /* the teardown ledger: a sequence number per WM_NCDESTROY, so the order is checkable, not just
@@ -125,10 +132,13 @@ int main(void) {
     SendMessageW(g_lv, LVM_SETITEMW_W, 0, (LPARAM)&si);
     /* an image list with two 16x16 cells: cell 0 solid red, cell 1 solid green. A 32bpp
      * CreateBitmap source is BGRA, rows top-down, so red is bytes 00 00 ff 00. */
-    static u8 img[2][16][64];
-    for (int k = 0; k < 2; k++) for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
-        u8 *q = &img[k][y][x * 4];
-        q[0] = k ? 0 : 0; q[1] = k ? 255 : 0; q[2] = k ? 0 : 255;
+    /* CreateBitmap reads a row at the bitmap's own stride (((32 * 32 + 15) / 16) * 2 = 128 bytes),
+     * so the source must be laid out 128 bytes per row - a 64-byte row made row y read the next
+     * half-row and both cells came back green. */
+    static u8 img[16][128];
+    for (int y = 0; y < 16; y++) for (int x = 0; x < 32; x++) {
+        u8 *q = &img[y][x * 4]; int k = x / 16;
+        q[0] = 0; q[1] = k ? 255 : 0; q[2] = k ? 0 : 255;
     }
     HBITMAP bm = CreateBitmap(32, 16, 1, 32, img);
     static const wchar16 C32[] = {'c','o','m','c','t','l','3','2','.','d','l','l',0};
@@ -138,6 +148,23 @@ int main(void) {
     void *il = bm && ilc ? ilc(16, 16, 0, 2, 2) : 0;
     if (!il || !ila) { printf("e7 FAIL no image list functions: cm %p ilc %p ila %p il %p\n", cm, ilc, ila, il); return 1; }
     if (ila(il, bm, 0) != 0) { printf("e7 FAIL the image list never took its bitmap: bm %p add %d\n", bm, ila(il, bm, 0)); return 1; }
+    /* ImageList_Draw is what a program that hands the list to no control calls itself: draw both
+     * cells into a memory DC and read them back with GetPixel, the way the program sees them. The
+     * DC starts solid blue so a skipped pixel shows as the background, not as black. */
+    pfn_ild ild = cm ? (pfn_ild)GetProcAddress(cm, "ImageList_Draw") : 0;
+    HDC mdc = CreateCompatibleDC(0);
+    HBITMAP mbm = CreateCompatibleBitmap(mdc, 64, 16);
+    if (!ild || !mdc || !mbm) { printf("e7 FAIL no ImageList_Draw: ild %p mdc %p mbm %p\n", ild, mdc, mbm); return 1; }
+    SelectObject(mdc, mbm);
+    for (int y = 0; y < 16; y++) for (int x = 0; x < 64; x++) SetPixel(mdc, x, y, 0x0000ff);
+    int d0 = ild(il, 0, mdc, 0, 0, 0), d1 = ild(il, 1, mdc, 32, 0, 0), d9 = ild(il, 9, mdc, 48, 0, 0);
+    u32 p0 = GetPixel(mdc, 8, 8), p1 = GetPixel(mdc, 40, 8), p9 = GetPixel(mdc, 56, 8);
+    printf("e7 ild %d %d %d px %06x %06x %06x\n", d0, d1, d9, p0, p1, p9);
+    if (!d0 || !d1) { printf("e7 FAIL ImageList_Draw refused a live cell\n"); return 1; }
+    if (d9) { printf("e7 FAIL ImageList_Draw drew a cell that does not exist\n"); return 1; }
+    if (p0 != 0x0000ff) { printf("e7 FAIL cell 0 is not red in the DC: %06x\n", p0); return 1; }
+    if (p1 != 0x00ff00) { printf("e7 FAIL cell 1 is not green in the DC: %06x\n", p1); return 1; }
+    if (p9 != 0x0000ff) { printf("e7 FAIL a missing cell touched the DC: %06x\n", p9); return 1; }
     void *old_il = (void *)SendMessageW(g_lv, LVM_SETIMAGELIST, LVSIL_SMALL, (LPARAM)il);
     if (old_il) { printf("e7 FAIL LVM_SETIMAGELIST returned %p, wanted 0\n", old_il); return 1; }
     if ((void *)SendMessageW(g_lv, LVM_GETIMAGELIST, LVSIL_SMALL, 0) != il) { printf("e7 FAIL LVM_GETIMAGELIST does not return what was set\n"); return 1; }
