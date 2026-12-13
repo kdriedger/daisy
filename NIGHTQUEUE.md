@@ -32,9 +32,14 @@ idles in `GetMessage` instead of spinning. Commits `63035b6` (dirty vs pxdirty) 
    Up/Down walk the deepest popup. e8 has File > Open plus a File > Recent > One submenu and proves the
    keyboard descent (301), and a frame with both popups painted. Not done: keyboard switch into a submenu
    by a Right on a submenu row (Right still walks the bar), and Alt+letter access.
-3. `[ ]` **List view subitem text.** `sample_widgets.c` inserts "Archive"/"Folder"/... into subitems 1 and 2 and the
-   frame shows only their first character. Find where the text is stored or drawn short (`lvtext`, `LVM_SETITEMW`
-   at `w64/linux/u32.c:1340`) and fix it. Prove it: an assertion that the drawn subitem text is the full string.
+3. `[x]` **List view subitem text.** (`54c6a40`) The runtime was not drawing subitem text short: the wide
+   messages (`LVM_SETITEMW` = `LVM_FIRST+76`, `LVM_SETITEMTEXTW` = +74) store and paint the whole string.
+   `sample_widgets.c` defined `LVM_SETITEMW` as `LVM_FIRST+6`, the ANSI message, which reads the
+   `LVITEMW`'s `wchar16*` as `char*` and stores one character - that is where "A" from "Archive" came
+   from. The sample now sends the wide message, and e7 sets a stored subitem ("beta-long") with an
+   assertion on the second half of its column (`ink:150,18,180,36,...,60`; FAILs 0 before, 121 after).
+   Still open if wanted: the ANSI `LVM_SETITEM` path could convert a byte string properly for a program
+   that really sends ANSI.
 4. `[ ]` **WM_CLOSE must end 7zfm.** Closing the window leaves the process alive, so no exit-time `DAISY_SHOT` and
    no clean shutdown. Find whether 7zfm's own handler posts WM_QUIT or the runtime drops the message, and fix the
    runtime side if it is the runtime's fault.
