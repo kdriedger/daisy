@@ -157,6 +157,9 @@ fi
 # ---- e7: the list view's callback text, and the teardown order --------------------------------
 if sel e7; then
     echo "== e7 list view"
+    # comctl32.dll is the library the image list lives in (ImageList_Create is a native of ours) and the
+    # fixture carries no copy: GetModuleHandleW answers the runtime's native handle for the name and
+    # GetProcAddress resolves the export through it, exactly as a program without 7-Zip's file sees it.
     out=$(gui_exe e7 tests/linux/gui/e7_listview.c "600:close" 120); rc=$?
     printf '%s\n' "$out" | tail -4
     if [ $rc -ne 0 ]; then bad "e7: exit $rc"
@@ -171,8 +174,9 @@ if sel e7; then
         $PY tests/linux/gui/pngcheck.py "$B/e7.png" 240x160 \
             ink:0,18,240,36,ffffff,100 \
             ink:150,18,180,36,ffffff,60 \
-            && ok "e7: the list view asked for callback text and painted it, and a stored subitem reads whole" \
-            || bad "e7: the captured frame has no list text, or the stored subitem drew short"
+            count:4,18,20,36,00ff00,20 \
+            && ok "e7: the list view asked for callback text and painted it, a stored subitem reads whole, and an item image draws from its image list" \
+            || bad "e7: the captured frame has no list text, no item image, or the stored subitem drew short"
     fi
 fi
 

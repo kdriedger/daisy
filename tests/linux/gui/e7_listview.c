@@ -18,6 +18,18 @@ static const wchar16 N0[] = {'a','l','p','h','a',0}, N1[] = {'b','e','t','a',0};
 /* a stored subitem: LVM_SETITEMW is the wide message (LVM_FIRST + 76); the ANSI one at +6 reads
  * pszText as char*, so a LVITEMW handed to it stores only the first character. */
 #define LVM_SETITEMW_W (LVM_FIRST + 76)
+#define LVM_SETIMAGELIST (LVM_FIRST + 3)
+#define LVM_GETIMAGELIST (LVM_FIRST + 2)
+#define LVSIL_SMALL 1
+#define LVIF_IMAGE 0x2
+/* the image list comes from the runtime by address: this fixture carries no comctl32.dll, so an
+ * import of ImageList_* would bind to nothing. LVM_SETIMAGELIST/GETIMAGELIST are the program-visible
+ * half and are tested through the list view itself. */
+typedef void *(__stdcall *pfn_ilc)(int, int, u32, int, int);
+typedef int (__stdcall *pfn_ila)(void *, HBITMAP, HBITMAP);
+DECL(kernel32, void *, GetModuleHandleW, const wchar16 *);
+DECL(kernel32, void *, GetProcAddress, void *, const char *);
+DECL(gdi32, HBITMAP, CreateBitmap, int, int, u32, u32, const void *);
 static const wchar16 SUB1[] = {'b','e','t','a','-','l','o','n','g',0};
 static HWND g_lv, g_kid;
 /* the teardown ledger: a sequence number per WM_NCDESTROY, so the order is checkable, not just
@@ -111,6 +123,30 @@ int main(void) {
     si.iSubItem = 1;
     si.pszText = (wchar16 *)SUB1;
     SendMessageW(g_lv, LVM_SETITEMW_W, 0, (LPARAM)&si);
+    /* an image list with two 16x16 cells: cell 0 solid red, cell 1 solid green. A 32bpp
+     * CreateBitmap source is BGRA, rows top-down, so red is bytes 00 00 ff 00. */
+    static u8 img[2][16][64];
+    for (int k = 0; k < 2; k++) for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
+        u8 *q = &img[k][y][x * 4];
+        q[0] = k ? 0 : 0; q[1] = k ? 255 : 0; q[2] = k ? 0 : 255;
+    }
+    HBITMAP bm = CreateBitmap(32, 16, 1, 32, img);
+    static const wchar16 C32[] = {'c','o','m','c','t','l','3','2','.','d','l','l',0};
+    void *cm = GetModuleHandleW(C32);
+    pfn_ilc ilc = cm ? (pfn_ilc)GetProcAddress(cm, "ImageList_Create") : 0;
+    pfn_ila ila = cm ? (pfn_ila)GetProcAddress(cm, "ImageList_Add") : 0;
+    void *il = bm && ilc ? ilc(16, 16, 0, 2, 2) : 0;
+    if (!il || !ila) { printf("e7 FAIL no image list functions: cm %p ilc %p ila %p il %p\n", cm, ilc, ila, il); return 1; }
+    if (ila(il, bm, 0) != 0) { printf("e7 FAIL the image list never took its bitmap: bm %p add %d\n", bm, ila(il, bm, 0)); return 1; }
+    void *old_il = (void *)SendMessageW(g_lv, LVM_SETIMAGELIST, LVSIL_SMALL, (LPARAM)il);
+    if (old_il) { printf("e7 FAIL LVM_SETIMAGELIST returned %p, wanted 0\n", old_il); return 1; }
+    if ((void *)SendMessageW(g_lv, LVM_GETIMAGELIST, LVSIL_SMALL, 0) != il) { printf("e7 FAIL LVM_GETIMAGELIST does not return what was set\n"); return 1; }
+    LVITEMW ii;
+    memset(&ii, 0, sizeof ii);
+    ii.mask = LVIF_IMAGE;
+    ii.iItem = 0;
+    ii.iImage = 1;                                       /* the green cell */
+    SendMessageW(g_lv, LVM_SETITEMW_W, 0, (LPARAM)&ii);
     ShowWindow(h, 5);
     UpdateWindow(h);
     InvalidateRect(g_lv, 0, 1);

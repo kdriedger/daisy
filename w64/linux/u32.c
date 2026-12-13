@@ -292,7 +292,73 @@ static int wcsicmp_a(const uint16_t *s, const char *a) {
         if (!x || !y || x != y) return (int)x - (int)y;
     }
 }
+/* iml here is an ImageList handle: its body is comctl32's (w64/ctl.h, W64(comctl32, ImageList_*)), and this
+ * file only stores and draws it. A handle is opaque, so the fields are read through a copy of the layout that
+ * iml has there - kind 11 marks a live list, im[] are its ARGB bitmaps - and every check is repeated here so a
+ * stale or foreign pointer draws nothing instead of reading past an allocation. */
+typedef struct { int kind, w, h, bpp, stride; uint32_t *px; } simg;   /* gobj's leading fields (g32.c) */
+typedef struct { int kind, cx, cy, n, cap; simg **im; uint32_t bk; } liml;
+typedef struct { int magic; lgwin *w; simg *bmp; uint32_t *px; int W, H, stride, ox, oy; } sdc;  /* gdc's leading fields */
+static void limdraw(void *hl, int i, gdc *gd, int x, int y) {
+    liml *l = hl; sdc *d = (sdc *)gd;
+    if ((uint64_t)hl < 0x10000 || l->kind != 11 || i < 0 || i >= l->n) return;
+    if (!d || d->magic != 0x44433121u || !d->px) return;
+    simg **im = l->im;
+    if ((uint64_t)im < 0x10000 || !(uint64_t)im[i]) return;
+    simg *o = im[i]; if (!o->px) return;
+    x += d->ox; y += d->oy;
+    for (int Y = 0; Y < o->h; Y++) for (int X = 0; X < o->w; X++) {
+        int tx = x + X, ty = y + Y;
+        if (tx < 0 || ty < 0 || tx >= d->W || ty >= d->H) continue;
+        uint32_t c = o->px[(size_t)Y * o->w + X], a = c >> 24;
+        if (!a) continue;
+        uint32_t *t = &d->px[(size_t)ty * d->W + tx], b = *t;
+        uint32_t r = ((c >> 16 & 255) * a + (b >> 16 & 255) * (255 - a)) / 255;
+        uint32_t g = ((c >> 8 & 255) * a + (b >> 8 & 255) * (255 - a)) / 255;
+        uint32_t bl = ((c & 255) * a + (b & 255) * (255 - a)) / 255;
+        *t = r << 16 | g << 8 | bl;
+    }
+}
 static int combo_w(lgwin *w) { return w && (wcsicmp_a(w->cls, "ComboBox") == 0 || wcsicmp_a(w->cls, "ComboBoxEx32") == 0); }
+/* ---- image lists ---------------------------------------------------------------------------------
+ * The list view stores an image list handle and draws from it, and the handle's body is comctl32's
+ * (w64/ctl.h, W64(comctl32, ImageList_*)) - but this layer links no ctl.h, so on a Linux build the
+ * ImageList_* exports do not exist in the w64nat table at all, and a program that makes its list
+ * through GetProcAddress("comctl32.dll") gets 0. These are the four functions that path needs,
+ * published under the same DLL and names, with the layout the macOS body uses (iml: kind 11, size,
+ * count, gobj** images).
+ * ImageList_Add must copy the bitmap: the caller usually deletes it at once, and a list that kept
+ * the pointer drew freed memory. A 32bpp bitmap masks on its own alpha only when its pixels carry
+ * some (a CreateBitmap source has none and is opaque); otherwise the mask bitmap decides, 1 meaning
+ * transparent, as Windows does. */
+typedef struct { int kind, w, h, bpp, stride; uint32_t *px; } lbmp;   /* gobj's leading fields (g32.c) */
+typedef struct { int kind, cx, cy, n, cap; lbmp **im; uint32_t bk; } limg;
+static int imadd_cell(limg *l, lbmp *o) { if (l->n == l->cap) l->im = realloc(l->im, sizeof *l->im * (l->cap = l->cap * 2 + 8)); l->im[l->n] = o; return l->n++; }
+W64(comctl32, ImageList_Create, void *, int cx, int cy, uint32_t f, int n, int g) {
+    (void)f; (void)n; (void)g; limg *l = calloc(1, sizeof *l); l->kind = 11; l->cx = cx > 0 ? cx : 16; l->cy = cy > 0 ? cy : 16; return l; }
+W64(comctl32, ImageList_Destroy, int, limg *l) {
+    if (!l || l->kind != 11) return 0;
+    for (int i = 0; i < l->n; i++) { free(l->im[i]->px); free(l->im[i]); }
+    free(l->im); free(l); return 1; }
+W64(comctl32, ImageList_GetImageCount, int, limg *l) { return l && l->kind == 11 ? l->n : 0; }
+W64(comctl32, ImageList_Add, int, limg *l, lbmp *b, lbmp *mask) {
+    if (!l || l->kind != 11 || (uint64_t)b < 0x10000 || b->kind != 1 || !b->px) return -1;
+    int first = l->n, cells = b->w / l->cx; if (cells < 1) cells = 1, b->w = l->cx;
+    int alpha = 0;
+    if (b->bpp == 32) for (int y = 0; y < b->h && !alpha; y++) for (int x = 0; x < b->w; x++) if (b->px[(size_t)y * b->w + x] >> 24) { alpha = 1; break; }
+    for (int k = 0; k < cells; k++) {
+        lbmp *o = calloc(1, sizeof *o); o->kind = 8; o->w = l->cx; o->h = l->cy;
+        o->px = calloc((size_t)l->cx * l->cy, 4);
+        for (int y = 0; y < l->cy && y < b->h; y++) for (int x = 0; x < l->cx; x++) {
+            uint32_t c = b->px[(size_t)y * b->w + k * l->cx + x];
+            int hide = alpha ? !(c >> 24) : mask && (uint64_t)mask > 0x10000 && mask->px ? (mask->px[(size_t)y * mask->w + k * l->cx + x] & 0xffffff) != 0 : 0;
+            o->px[(size_t)y * l->cx + x] = hide ? 0 : alpha ? c : c | 0xff000000;
+        }
+        imadd_cell(l, o);
+    }
+    return first;
+}
+
 /* comctl32.dll registers its own control classes on demand, the way Windows user32 does: a
  * program that asks for "ToolbarWindow32" before InitCommonControlsEx has run gets the class
  * from the library's own RegisterClassNameW. Without this the window is created with no window
@@ -1997,7 +2063,7 @@ W64(shell32, ShellExecuteW, int64_t, void *w, const uint16_t *op, const uint16_t
  * the GDI drawing. Image lists, scrollbars and drag are not here yet. */
 typedef struct { uint16_t **s; int *cb; int img, st; int64_t lp; } lvi;
 typedef struct { uint16_t *s; int w, fmt; } lvc;
-typedef struct { lvi *i; int n, cap, top, ih, focus, mark; lvc c[64]; int nc; uint32_t bk, fg, exs; } lview;
+typedef struct { lvi *i; int n, cap, top, ih, focus, mark; lvc c[64]; int nc; uint32_t bk, fg, exs; void *il, *lil; } lview;
 static uint32_t l32(const void *p, int o) { uint32_t v = 0; if (p) memcpy(&v, (const char *)p + o, 4); return v; }
 static uint64_t l64(const void *p, int o) { uint64_t v = 0; if (p) memcpy(&v, (const char *)p + o, 8); return v; }
 static int imax_(int a, int b) { return a > b ? a : b; }
@@ -2091,8 +2157,11 @@ static int64_t WINAPI64 lv_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
     case 0x1001: t->bk = (uint32_t)lp; lg_invalidate(w, 0, 1); return 1;
     case 0x1024: t->fg = (uint32_t)lp; lg_invalidate(w, 0, 1); return 1;  /* LVM_SETTEXTCOLOR */
     case 0x1023: return t->fg;
-    case 0x1002: return 0;                                              /* LVM_GETIMAGELIST */
-    case 0x1003: return 0;                                              /* LVM_SETIMAGELIST */
+    /* LVM_GET/SETIMAGELIST: il is LVSIL_NORMAL (0, the large list), lil LVSIL_SMALL (1) and state (2) */
+    case 0x1002: return (int64_t)(wp == 0 ? t->il : t->lil);
+    case 0x1003: { void **q = wp == 0 ? &t->il : &t->lil, *o = *q;
+                   *q = (void *)(uintptr_t)lp;
+                   lg_invalidate(w, 0, 1); return (int64_t)o; }
     case 0x1036: { uint32_t o = t->exs; t->exs = wp ? (o & ~(uint32_t)wp) | ((uint32_t)lp & (uint32_t)wp) : (uint32_t)lp;
                    lg_invalidate(w, 0, 1); return o; }                    /* LVM_SETEXTENDEDLISTVIEWSTYLE */
     case 0x1037: return t->exs;
@@ -2245,7 +2314,14 @@ static int64_t WINAPI64 lv_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
             for (int k = 0; k < t->nc; k++) {
                 uint16_t tb[512];
                 uint16_t *s = lvtext(w, i, k, tb, 512);
-                if (s) lg_text(d, X + 4, y + 1, s, -1);
+                int x = X + 4;
+                /* the item's own image, from the large list (LVSIL_NORMAL) when it has one, else the
+                   small one: a row in report mode is one line tall, so a 32x32 icon is clipped to
+                   the row exactly as Windows clips it */
+                void *il = k ? 0 : (t->il ? t->il : t->lil);
+                int img = t->i[i].img;
+                if (il && (uint64_t)il > 0x10000 && img >= 0) { int icy = ((liml *)il)->cy; limdraw(il, img, d, x, y + (t->ih - icy) / 2); x += ((liml *)il)->cx + 2; }
+                if (s) lg_text(d, x, y + 1, s, -1);
                 X += t->c[k].w;
             }
             lg_fill_rect(d, 0, y + t->ih - 1, W, 1, 0xe8e8e8);
