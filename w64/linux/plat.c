@@ -412,21 +412,30 @@ void lp_sync(lgwin *w) {
  * window: the top's. So before the top is uploaded, its children - and theirs - are copied into it
  * at their client-relative origins, clipped to it. Without this every child window was drawn and
  * then never seen. */
+static void composite_kids(lgwin *w);
+/* mkwin PREPENDS each child to parent->kids, so the list runs newest -> oldest and its head is
+ * GW_HWNDFIRST - the TOPMOST window. Painting is bottom-up: the oldest sibling has to be in the
+ * buffer before a newer one can cover it. Walking head-to-tail painted the oldest LAST, so a
+ * window created earlier (the list view) was drawn over the ones created after it (the rebar and
+ * its toolbar) and the toolbar vanished under the list. Recurse to the end of the list and paint
+ * on the way back, which is the reverse order. */
+static void composite_one(lgwin *w, lgwin *k, int top, int sh) {
+    if (!k) return;                                     /* end of the sibling list */
+    composite_one(w, k->next, top, sh);                 /* older siblings first */
+    if (k->dead || !k->shown || !k->px) return;
+    composite_kids(k);
+    int ox = k->x, oy = k->y + top;
+    int y0 = oy < top ? top - oy : 0, y1 = k->ch; if (oy + y1 > sh) y1 = sh - oy;
+    int x0 = ox < 0 ? -ox : 0, x1 = k->cw; if (ox + x1 > w->cw) x1 = w->cw - ox;
+    for (int y = y0; y < y1; y++)
+        if (x1 > x0) memcpy(w->px + (size_t)(oy + y) * w->cw + ox + x0,
+                            k->px + (size_t)y * k->cw + x0, (size_t)(x1 - x0) * 4);
+}
 static void composite_kids(lgwin *w) {
     if (!w->px) return;
     /* the client area starts below this window's menu bar, so a child at client y composites at
      * surface y + mh: a child never covers the bar, exactly as it cannot on Windows */
-    int top = w->mh, sh = surf_h(w);
-    for (lgwin *k = w->kids; k; k = k->next) {
-        if (k->dead || !k->shown || !k->px) continue;
-        composite_kids(k);
-        int ox = k->x, oy = k->y + top;
-        int y0 = oy < top ? top - oy : 0, y1 = k->ch; if (oy + y1 > sh) y1 = sh - oy;
-        int x0 = ox < 0 ? -ox : 0, x1 = k->cw; if (ox + x1 > w->cw) x1 = w->cw - ox;
-        for (int y = y0; y < y1; y++)
-            if (x1 > x0) memcpy(w->px + (size_t)(oy + y) * w->cw + ox + x0,
-                                k->px + (size_t)y * k->cw + x0, (size_t)(x1 - x0) * 4);
-    }
+    composite_one(w, w->kids, w->mh, surf_h(w));
 }
 
 /* Re-entrant by construction: painting the frame uses a DC on the window, and freeing a DC

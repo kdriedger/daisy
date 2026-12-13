@@ -6,6 +6,20 @@
 #include "w64.h"
 #include "linux/lgui.h"
 #include <SDL3/SDL.h>
+/* A control's metrics that more than one part of this file needs. A combo box is one item tall
+ * when closed: the height it is created with describes the DROPPED list, not the window. */
+#define CB_ITEM_H 18
+#define CB_CLOSED_H (CB_ITEM_H + 6)   /* one item plus the border */
+/* A combo box is one row tall when it is closed - the height it is created with is the size of
+ * the DROPPED list, not of the window. comctl32's ComboBoxEx32 is a frame around a combo and has
+ * no proc of ours, so the rule is enforced here, in the window layer, for both classes. It
+ * matters beyond looks: 7zFM reads the control's height when it inserts the rebar band, so a
+ * 520-tall ComboBoxEx32 made the band 520, the rebar 520, and the file panel's list view 768x1.
+ * A shown drop-down is the one case that may be taller, which g_cb_drop tracks. */
+static int g_cb_drop;
+static int combo_cls(const char *cn) { return cn && (!strcmp(cn, "ComboBox") || !strcmp(cn, "ComboBoxEx32")); }
+static int combo_h(int ch) { return (!g_cb_drop && ch > CB_CLOSED_H) ? CB_CLOSED_H : ch; }
+
 #include <stdarg.h>
 #include <ctype.h>
 #include <time.h>
@@ -268,6 +282,15 @@ static const uint16_t *cls_name(const void *cls, uint16_t *tmp, int n) {
     if ((uintptr_t)cls < 0x10000) { int i = (int)(uintptr_t)cls - 0xc000; if (i >= 0 && i < 512 && g_cls[i].used) return g_cls[i].name; tmp[0] = 0; return tmp; }
     return cls;
 }
+/* A class name against an ASCII literal, case-insensitively (Windows class names are). */
+static int wcsicmp_a(const uint16_t *s, const char *a) {
+    for (int i = 0; ; i++) {
+        uint16_t x = s ? s[i] : 0, y = (uint16_t)(unsigned char)a[i];
+        if (x >= 'A' && x <= 'Z') x += 32; if (y >= 'A' && y <= 'Z') y += 32;
+        if (!x || !y || x != y) return (int)x - (int)y;
+    }
+}
+static int combo_w(lgwin *w) { return w && (wcsicmp_a(w->cls, "ComboBox") == 0 || wcsicmp_a(w->cls, "ComboBoxEx32") == 0); }
 /* comctl32.dll registers its own control classes on demand, the way Windows user32 does: a
  * program that asks for "ToolbarWindow32" before InitCommonControlsEx has run gets the class
  * from the library's own RegisterClassNameW. Without this the window is created with no window
@@ -288,6 +311,13 @@ static lgwin *create_win(uint32_t ex, const void *cls, const void *title, uint32
     cx_utf16(cls_name(cls, ct, 128), c, 128, ansi); cx_utf16(title && (uintptr_t)title > 0x10000 ? title : (const uint16_t *)L"", t, 512, ansi);
     if (cls_find(c) < 0) lazy_reg(c);
     lgwin *p = lg_win(parent);
+    /* A combo box is created with the height of its DROPPED list and then keeps one item's
+     * height: clamp before the window exists, or the first layout reads the requested height as
+     * the control's own (the rebar band grew to 520 and squeezed the file panel to 768x1). */
+    uint16_t cbcls[8];
+    cls_name(cls, cbcls, 8);
+    char cba[8]; for (int i = 0; i < 8; i++) { cba[i] = (char)cbcls[i]; if (!cbcls[i]) break; }
+    if (combo_cls(cba)) { if (ch > CB_CLOSED_H) ch = CB_CLOSED_H; }
     lgwin *w = mkwin(c, t, style, ex, x, y, cw, ch, p, menu, inst);
     if (!w) return 0;
     if (!p) lp_attach(w);
@@ -513,6 +543,71 @@ U(RemovePropA, void *, void *h, const char *n) { uint16_t b[256]; if (!n) return
 
 U(UpdateWindow, int, void *h) { lgwin *w = lg_win(h); if (!w) return 0; if (w->dirty) lg_send(w, 0x000f, 0, 0); lp_present(w); return 1; }
 U(InvalidateRect, int, void *h, const int32_t *r, int erase) { lgwin *w = lg_win(h); if (w) lg_invalidate(w, r, erase); return 1; }
+/* RedrawWindow is InvalidateRect plus the "do it now" flags: RDW_INVALIDATE marks the window
+ * dirty, RDW_UPDATENOW delivers the WM_PAINT immediately, RDW_ERASE asks for the background
+ * first. A control that repaints its band after a layout change calls this with
+ * RDW_INVALIDATE|RDW_UPDATENOW|RDW_ERASE|RDW_ALLCHILDREN, so dropping the children walk would
+ * leave the toolbar's buttons unpainted after every resize. */
+U(RedrawWindow, int, void *h, const int32_t *r, void *rgn, uint32_t f) {
+    lgwin *w = lg_win(h); if (!w) return 0;
+    if (f & 0x0001) lg_invalidate(w, r, (f & 0x0004) != 0);   /* RDW_INVALIDATE | RDW_ERASE */
+    if (f & 0x0080) w_user32_UpdateWindow(h);                  /* RDW_UPDATENOW */
+    if (f & 0x0400) { for (lgwin *k = w->kids; k; k = k->next) w_user32_RedrawWindow(k, r, rgn, f); }   /* RDW_ALLCHILDREN */
+    (void)rgn;
+    return 1;
+}
+/* AdjustWindowRect grows a client rectangle into a window rectangle by the non-client area.
+ * This layer has no border or caption - the window rect IS the client rect plus the menu bar
+ * strip - so the only adjustment is the menu bar, and only when the caller says there is one.
+ * comctl32 asks for it when it sizes a toolbar to fit its buttons. */
+U(AdjustWindowRect, int, int32_t *r, uint32_t style, int menu) {
+    if (!r) return 0;
+    if (menu) r[3] += 20;   /* MENU_BAR_H: the menu strip this layer draws at the top of the surface */
+    (void)style;
+    return 1;
+}
+U(AdjustWindowRectEx, int, int32_t *r, uint32_t style, int menu, uint32_t ex) { (void)ex; return w_user32_AdjustWindowRect(r, style, menu); }
+/* EnableWindow: WS_DISABLED lives in the window's style, and a disabled window drops its input.
+ * The style bit is the whole state - IsWindowEnabled reads it back, which is what a toolbar
+ * checks before it grays a button. */
+U(EnableWindow, int, void *h, int en) {
+    lgwin *w = lg_win(h); if (!w) return 0;
+    int was = !(w->style & 0x08000000);
+    if (en) w->style &= ~0x08000000u; else w->style |= 0x08000000u;
+    if (was && !en && lg_focus_get() == w) lg_focus_set(0);
+    return was;
+}
+U(IsWindowEnabled, int, void *h) { lgwin *w = lg_win(h); return w && !(w->style & 0x08000000); }
+U(GetDoubleClickTime, uint32_t, void) { return 500; }
+/* EnumChildWindows walks the child list depth-first, and a callback that returns 0 stops the
+ * walk. The list is newest-first, which is the Z order Windows enumerates in. */
+U(EnumChildWindows, int, void *parent, int (WINAPI64 *fn)(void *, int64_t), int64_t param) {
+    lgwin *p = lg_win(parent); if (!p || !fn) return 0;
+    for (lgwin *k = p->kids; k; k = k->next) {
+        if (!fn(k, param)) return 0;
+        if (!w_user32_EnumChildWindows(k, fn, param)) return 0;
+    }
+    return 1;
+}
+/* SubtractRect(r, a, b) = a minus b, and it only succeeds when b takes a whole edge off a -
+ * the intersection must span a's full width or its full height. Otherwise a is left alone and
+ * the call reports failure, exactly as Windows documents. */
+U(SubtractRect, int, int32_t *out, const int32_t *a, const int32_t *b) {
+    if (!out || !a || !b) return 0;
+    int32_t x0 = a[0] > b[0] ? a[0] : b[0], y0 = a[1] > b[1] ? a[1] : b[1];
+    int32_t x1 = a[2] < b[2] ? a[2] : b[2], y1 = a[3] < b[3] ? a[3] : b[3];
+    if (x0 >= x1 || y0 >= y1) { memcpy(out, a, 16); return 0; }          /* no overlap: nothing removed */
+    if (y0 <= a[1] && y1 >= a[3]) {                                       /* b takes a full-height band */
+        if (x0 <= a[0]) { out[0] = x1; out[1] = a[1]; out[2] = a[2]; out[3] = a[3]; return 1; }
+        if (x1 >= a[2]) { out[0] = a[0]; out[1] = a[1]; out[2] = x0; out[3] = a[3]; return 1; }
+    }
+    if (x0 <= a[0] && x1 >= a[2]) {                                       /* b takes a full-width band */
+        if (y0 <= a[1]) { out[0] = a[0]; out[1] = y1; out[2] = a[2]; out[3] = a[3]; return 1; }
+        if (y1 >= a[3]) { out[0] = a[0]; out[1] = a[1]; out[2] = a[2]; out[3] = y0; return 1; }
+    }
+    memcpy(out, a, 16);
+    return 0;
+}
 U(InvalidateRgn, int, void *h, void *r, int e) { lgwin *w = lg_win(h); if (w) lg_invalidate(w, 0, e); return 1; }
 U(ValidateRect, int, void *h, const int32_t *r) { lgwin *w = lg_win(h); if (w) { w->dirty = 0; w->erase = 0; } return 1; }
 U(ValidateRgn, int, void *h, void *r) { return w_user32_ValidateRect(h, 0); }
@@ -570,25 +665,44 @@ U(GetMonitorInfoW, int, void *m, int32_t *mi) {
  * GetWindowRect -> MapWindowPoints, drifted by the whole panel origin. */
 U(GetWindowRect, int, void *h, int32_t *r) {
     lgwin *w = lg_win(h); memset(r, 0, 16); if (!w) return 1;
+    /* r[0] below already adds w->x, so the parent's client origin is the whole offset for a child
+     * and nothing at all for a top-level window - setting it to w->x doubled the position. */
     int ox = 0, oy = 0;
     if (w->parent) win_client_origin(w->parent, &ox, &oy);
-    else { ox = w->x; oy = w->y; }
     r[0] = ox + w->x; r[1] = oy + w->y; r[2] = r[0] + w->ww; r[3] = r[1] + w->wh;
     return 1;
 }
 U(ClientToScreen, int, void *h, int32_t *p) { lgwin *w = lg_win(h); if (w) { int ox, oy; win_client_origin(w, &ox, &oy); p[0] += ox; p[1] += oy; } return 1; }
 U(ScreenToClient, int, void *h, int32_t *p) { lgwin *w = lg_win(h); if (w) { int ox, oy; win_client_origin(w, &ox, &oy); p[0] -= ox; p[1] -= oy; } return 1; }
 
+/* A move or resize is a message exchange, not just a field write: comctl32's ReBar and Toolbar
+ * constrain their own height in WM_WINDOWPOSCHANGING and lay their bands out in
+ * WM_WINDOWPOSCHANGED, so a SetWindowPos that only set w->x/w->ww left them at their default
+ * size with nothing inside. WINDOWPOS is 5 pointers/ints: hwnd, after, x, y, cx, cy, flags -
+ * the program may rewrite it in the CHANGING message, so read it back before applying. */
 U(SetWindowPos, int, void *h, void *after, int x, int y, int cw, int ch, uint32_t f) {
     lgwin *w = lg_win(h); if (!w) return 0;
+    if (!(f & 1) && combo_w(w)) ch = combo_h(ch);
+    struct { void *hwnd, *after; int32_t x, y, cx, cy; uint32_t flags; } wp =
+        { h, after, x, y, cw, ch, f };
+    if (!(f & 0x0400)) lg_send(w, 0x0046, 0, (int64_t)(uintptr_t)&wp);   /* WM_WINDOWPOSCHANGING */
+    x = wp.x; y = wp.y; cw = wp.cx; ch = wp.cy; f = wp.flags;
+    int ow = w->ww, oh = w->wh;
     if (!(f & 2)) { w->x = x; w->y = y; }
-    if (!(f & 1)) { int ow = w->ww, oh = w->wh; w->ww = w->cw = cw > 0 ? cw : 1; w->wh = ch > 0 ? ch : 1;
+    if (!(f & 1)) {
+        w->ww = w->cw = cw > 0 ? cw : 1; w->wh = ch > 0 ? ch : 1;
         w->ch = w->wh - w->mh; if (w->ch < 1) w->ch = 1;
         if (w->client) { free(w->px); w->px = calloc((size_t)w->cw * w->ch, 4); } else lp_resize(w);
-        if (ow != w->cw || oh != w->ch) lg_send(w, 0x0005, 0, (int64_t)(uint32_t)w->ch << 16 | (uint32_t)w->cw); }
+    }
+    /* Compare against the WINDOW size, not the client height: for a window with a menu bar
+     * ch is always wh - mh, so "oh != w->ch" was true on every call and every position change
+     * looked like a resize. */
+    if (ow != w->ww || oh != w->wh) lg_send(w, 0x0005, 0, (int64_t)(uint32_t)w->ch << 16 | (uint32_t)w->cw);
     if (!w->client) lp_sync(w);
     if (f & 0x40) w_user32_ShowWindow(h, 5); else if (f & 0x80) w_user32_ShowWindow(h, 0);
-    lg_invalidate(w, 0, 1); return 1;
+    lg_invalidate(w, 0, 1);
+    if (!(wp.flags & 0x0400)) lg_send(w, 0x0047, 0, (int64_t)(uintptr_t)&wp);   /* WM_WINDOWPOSCHANGED */
+    return 1;
 }
 U(MoveWindow, int, void *h, int x, int y, int cw, int ch, int repaint) { return w_user32_SetWindowPos(h, 0, x, y, cw, ch, repaint ? 0x14 : 0x04); }
 /* A batch of SetWindowPos calls, applied when the batch ends: a program that lays out a dialog's
@@ -2134,11 +2248,255 @@ static int64_t WINAPI64 lv_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
     }
     return m >= 0x400 ? 0 : lg_defp(w, m, wp, lp);
 }
+/* ---- the system control classes comctl32 asks user32 for ----
+ * ComboBoxEx32 creates a "combobox" (lowercase) child, and the combo creates an edit child for a
+ * CBS_DROPDOWN.  These are user32's own classes on Windows, so comctl32 expects user32 to have
+ * registered them; without them the combo's CreateWindowExW failed and ComboBoxEx32 tore itself
+ * down (WM_CREATE answered -1), taking 7zFM's path bar with it.  Each keeps one state struct in
+ * w->ctl and paints its own client area, the same shape lv_proc has. */
+typedef struct { uint16_t **it; int n, cap, cur, drop, drop_h, shown_drop; uint16_t *text; } cmb_st;
+typedef struct { uint16_t *t; int cap, a, b, scroll; } edt_st;
+
+static int u16starts(const uint16_t *s, const uint16_t *pre) {
+    for (int i = 0; pre[i]; i++) if (!s[i] || (s[i] | 32) != (pre[i] | 32)) return 0;
+    return 1;
+}
+
+static int64_t WINAPI64 combo_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
+    lgwin *w = hw;
+    cmb_st *c = w->ctl;
+    if (!c) {
+        if (m == 0x81) {                                              /* WM_CREATE */
+            c = w->ctl = calloc(1, sizeof *c);
+            c->cur = -1; c->cap = 8; c->it = calloc((size_t)c->cap, sizeof(void *));
+            /* The window text a combo is created with is its initial edit content. */
+            if (w->title[0]) { c->text = u16dup(w->title); }
+            return 1;
+        }
+        return lg_defp(w, m, wp, lp);
+    }
+    switch (m) {
+    case 0x82:                                                        /* WM_NCDESTROY */
+        for (int i = 0; i < c->n; i++) free(c->it[i]);
+        free(c->it); free(c->text); free(c); return 0;
+    case 0x14: return 1;                                               /* WM_ERASEBKGND */
+    /* A combo box is not as tall as you ask it to be: cy is the height of the DROPPED list, and
+     * the window itself stays one item high. Without this a ComboBoxEx32 in a rebar band grew to
+     * the band's whole height (740x520), the rebar then reported that as RB_GETBARHEIGHT, and
+     * 7zFM sized its file panel from it - the list view was squeezed to 768x1. */
+    case 0x46: {                                                      /* WM_WINDOWPOSCHANGING */
+        uint8_t *wpos = (uint8_t *)(uintptr_t)lp;                      /* WINDOWPOS: hwnd, after, x, y, cx, cy, flags */
+        int32_t req = *(int32_t *)(wpos + 28);                          /* cy as asked */
+        if (req > 0) c->drop_h = req;
+        *(int32_t *)(wpos + 28) = CB_CLOSED_H;                          /* the closed height: one item plus the border */
+        return 0; }
+    case 0xc:                                                          /* WM_SETTEXT */
+        /* setting the text replaces what the combo shows, so the selection no longer stands:
+         * WM_GETTEXT answers with the selected item first, and would ignore this otherwise */
+        free(c->text); c->text = u16dup((const uint16_t *)(uintptr_t)lp);
+        c->cur = -1;
+        lg_invalidate(w, 0, 1); return 1;
+    case 0xd: {                                                        /* WM_GETTEXT */
+        const uint16_t *s = c->cur >= 0 && c->cur < c->n ? c->it[c->cur] : c->text;
+        int n = (int)wp, k = u16_len(s);
+        if (n <= 0) return 0;
+        if (k > n - 1) k = n - 1;
+        if (k) memcpy((void *)(uintptr_t)lp, s, (size_t)k * 2);
+        ((uint16_t *)(uintptr_t)lp)[k] = 0;
+        return k;
+    }
+    case 0xe: {                                                        /* WM_GETTEXTLENGTH */
+        const uint16_t *s = c->cur >= 0 && c->cur < c->n ? c->it[c->cur] : c->text;
+        return u16_len(s);
+    }
+    case 0x143: {                                                      /* CB_ADDSTRING */
+        if (c->n == c->cap) { c->cap = c->cap * 2 + 8; c->it = realloc(c->it, sizeof(void *) * (size_t)c->cap); }
+        c->it[c->n] = u16dup((const uint16_t *)(uintptr_t)lp);
+        lg_invalidate(w, 0, 1);
+        return c->n++;
+    }
+    case 0x144: {                                                      /* CB_DELETESTRING */
+        int i = (int)wp;
+        if (i < 0 || i >= c->n) return -1;
+        free(c->it[i]);
+        memmove(c->it + i, c->it + i + 1, sizeof(void *) * (size_t)(c->n - i - 1));
+        c->n--;
+        if (c->cur == i) c->cur = -1; else if (c->cur > i) c->cur--;
+        lg_invalidate(w, 0, 1);
+        return c->n;
+    }
+    case 0x146: case 0x14b:                                            /* CB_RESETCONTENT, CB_SETCURSEL */
+        if (m == 0x146) {
+            for (int i = 0; i < c->n; i++) free(c->it[i]);
+            c->n = 0; c->cur = -1;
+        } else c->cur = (int)wp < c->n ? (int)wp : -1;
+        lg_invalidate(w, 0, 1);
+        return m == 0x14b && c->cur >= 0 ? c->cur : 0;
+    case 0x147: return c->cur;                                         /* CB_GETCURSEL */
+    case 0x148: return c->n;                                           /* CB_GETCOUNT */
+    case 0x149: {                                                     /* CB_GETLBTEXT */
+        int i = (int)wp;
+        if (i < 0 || i >= c->n || !lp) return 0;
+        int k = u16_len(c->it[i]);
+        memcpy((void *)(uintptr_t)lp, c->it[i], (size_t)(k + 1) * 2);
+        return k;
+    }
+    case 0x14a: return wp < (uint64_t)c->n ? u16_len(c->it[wp]) : 0;    /* CB_GETLBTEXTLEN */
+    case 0x156: return c->shown_drop;                                  /* CB_GETDROPPEDSTATE */
+    case 0x157: c->shown_drop = (int)wp; lg_invalidate(w, 0, 1); return 0;   /* CB_SHOWDROPDOWN */
+    case 0x14f: return c->shown_drop ? 1 : 0;                          /* CB_GETDROPPEDCONTROLRECT-ex */
+    case 0x168: return 0;                                              /* CB_GETDROPPEDWIDTH */
+    case 0x169: return (int64_t)wp;                                    /* CB_SETDROPPEDWIDTH */
+    case 0x15f: return c->drop;                                        /* CB_GETMINVISIBLE */
+    case 0x160: c->drop = (int)wp; return 1;                           /* CB_SETMINVISIBLE */
+    case 0x158: return 0;                                              /* CB_SETITEMHEIGHT */
+    case 0x159: return CB_ITEM_H;                                      /* CB_GETITEMHEIGHT */
+    case 0x170: case 0x171: return 0;                                  /* CB_SET/GETEXTENDEDUI */
+    case 0x152: return 0;                                              /* CB_GETEDITCONTROL: no separate edit */
+    case 0x153: return -1;                                             /* CB_GETCOMBOBOXINFO: nothing to report */
+    case 0x201: case 0x203: {                                          /* WM_LBUTTONDOWN/UP: pick a row */
+        int i = (int)((lp & 0xffff0000) >> 16) / CB_ITEM_H;             /* rows are CB_ITEM_H high, what CB_GETITEMHEIGHT reports */
+        if (i >= 0 && i < c->n) {
+            c->cur = i;
+            if (w->parent) lg_send(w->parent, 0x111, (uint64_t)(m == 0x201 ? 1 : 9) << 16 | ((uint64_t)(uint16_t)w_user32_GetDlgCtrlID(w) & 0xffff), (int64_t)w);
+        } else if (c->n > 0 && !c->shown_drop) c->shown_drop = 1;
+        lg_invalidate(w, 0, 1);
+        return 0; }
+    case 0x100: {                                                     /* WM_KEYDOWN */
+        int k = (int)wp, n = c->n;
+        if (k == 0x28 && n) c->cur = (c->cur + 1) % n;                  /* VK_DOWN */
+        else if (k == 0x26 && n) c->cur = c->cur <= 0 ? n - 1 : c->cur - 1;   /* VK_UP */
+        else if (k == 0x0d && c->shown_drop) c->shown_drop = 0;         /* VK_RETURN */
+        else return lg_defp(w, m, wp, lp);
+        lg_invalidate(w, 0, 1);
+        return 0; }
+    case 0xf: {                                                       /* WM_PAINT */
+        uint8_t ps[72]; gdc *d = w_user32_BeginPaint(w, ps);
+        if (!d) return 0;
+        lg_dc_font(d, lg_font(-12, 400, 0, 0));
+        int32_t cr[4]; w_user32_GetClientRect(w, cr);
+        int W = cr[2], H = cr[3], bh = CB_ITEM_H;
+        lg_fill_rect(d, 0, 0, W, bh, 0xffffff);
+        lg_fill_rect(d, 0, 0, W, 1, 0x808080); lg_fill_rect(d, 0, bh - 1, W, 1, 0x808080);
+        lg_fill_rect(d, 0, 1, 1, bh - 2, 0x808080); lg_fill_rect(d, W - 1, 1, 1, bh - 2, 0x808080);
+        lg_text_colors(d, 0, 0xffffff);
+        const uint16_t *s = c->cur >= 0 && c->cur < c->n ? c->it[c->cur] : c->text;
+        if (s) lg_text(d, 4, 2, s, -1);
+        /* the drop button: a bevel with a triangle, so a combo is recognizable in a frame */
+        lg_fill_rect(d, W - 17, 1, 16, bh - 2, 0xd4d0c8);
+        lg_fill_rect(d, W - 17, 1, 1, bh - 2, 0xffffff);
+        { int cx = W - 9, cy = bh / 2;
+          for (int i = 0; i < 4; i++) lg_fill_rect(d, cx - i, cy - 2 + i, 1 + 2 * i, 1, 0); }
+        if (c->shown_drop) {
+            int y = bh, rows = c->n < (c->drop > 0 ? c->drop : 8) ? c->n : (c->drop > 0 ? c->drop : 8);
+            int h = rows * bh + 2;
+            lg_fill_rect(d, 0, y, W, h, 0xffffff);
+            lg_fill_rect(d, 0, y, W, 1, 0x808080); lg_fill_rect(d, 0, y + h - 1, W, 1, 0x808080);
+            for (int i = 0; i < rows; i++) {
+                int ry = y + 1 + i * bh;
+                if (i == c->cur) { lg_fill_rect(d, 1, ry, W - 2, bh, 0x0078d7); lg_text_colors(d, 0xffffff, 0x0078d7); }
+                else lg_text_colors(d, 0, 0xffffff);
+                if (c->it[i]) lg_text(d, 4, ry + 2, c->it[i], -1);
+            }
+        }
+        w_user32_EndPaint(w, ps);
+        return 0; }
+    }
+    return m >= 0x400 ? 0 : lg_defp(w, m, wp, lp);
+}
+
+static int64_t WINAPI64 edit_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
+    lgwin *w = hw;
+    edt_st *e = w->ctl;
+    if (!e) {
+        if (m == 0x81) {
+            e = w->ctl = calloc(1, sizeof *e);
+            e->cap = 64; e->t = calloc((size_t)e->cap, 2);
+            if (w->title[0]) { e->t = u16dup(w->title); e->cap = u16_len(w->title) + 1; e->b = u16_len(w->title); }
+            return 1;
+        }
+        return lg_defp(w, m, wp, lp);
+    }
+    switch (m) {
+    case 0x82: free(e->t); free(e); return 0;                           /* WM_NCDESTROY */
+    case 0x14: return 1;                                               /* WM_ERASEBKGND */
+    case 0xc: {                                                       /* WM_SETTEXT */
+        free(e->t); e->t = u16dup((const uint16_t *)(uintptr_t)lp);
+        e->cap = u16_len(e->t) + 1; e->a = e->b = u16_len(e->t); e->scroll = 0;
+        lg_invalidate(w, 0, 1); return 1; }
+    case 0xd: {                                                       /* WM_GETTEXT */
+        int n = (int)wp, k = u16_len(e->t);
+        if (n <= 0) return 0;
+        if (k > n - 1) k = n - 1;
+        if (k) memcpy((void *)(uintptr_t)lp, e->t, (size_t)k * 2);
+        ((uint16_t *)(uintptr_t)lp)[k] = 0;
+        return k; }
+    case 0xe: return u16_len(e->t);                                    /* WM_GETTEXTLENGTH */
+    case 0xb1: { int n = (int)wp - 1, k = u16_len(e->t);              /* EM_SETSEL */
+        if (n < 0 || n > k) n = k;
+        e->a = n; e->b = lp < 0 ? k : ((int)lp > k ? k : (int)lp);
+        if (e->b < e->a) { int t = e->a; e->a = e->b; e->b = t; }
+        lg_invalidate(w, 0, 1); return 0; }
+    case 0xb0: { int32_t *r = (int32_t *)(uintptr_t)lp;                /* EM_GETSEL */
+        if (r) { r[0] = e->a; r[1] = e->b; }
+        return (int)((e->a & 0xffff) | (e->b << 16)); }
+    case 0xc5: { int k = u16_len(e->t);                                /* EM_REPLACESEL */
+        const uint16_t *s = (const uint16_t *)(uintptr_t)lp;
+        int sn = u16_len(s), keep = k - (e->b - e->a) + sn + 1;
+        uint16_t *nt = calloc((size_t)keep, 2);
+        memcpy(nt, e->t, (size_t)e->a * 2);
+        memcpy(nt + e->a, s, (size_t)sn * 2);
+        memcpy(nt + e->a + sn, e->t + e->b, (size_t)(k - e->b) * 2);
+        free(e->t); e->t = nt; e->cap = keep; e->a = e->b = e->a + sn;
+        lg_invalidate(w, 0, 1); return 0; }
+    case 0x185: e->cap = (int)wp; return 1;                            /* EM_SETLIMITTEXT */
+    case 0x182: return 0;                                             /* EM_SETREADONLY */
+    case 0x30: return 0;                                              /* WM_SETFONT */
+    case 0x100: {                                                     /* WM_KEYDOWN */
+        int k = u16_len(e->t);
+        if (wp == 8 && e->a > 0) {                                     /* VK_BACK */
+            memmove(e->t + e->a - 1, e->t + e->a, (size_t)(k - e->a + 1) * 2);
+            e->a--; e->b = e->a; lg_invalidate(w, 0, 1); return 0;
+        }
+        if (wp == 0x25) { if (e->a > 0) e->a--; e->b = e->a; lg_invalidate(w, 0, 1); return 0; }   /* VK_LEFT */
+        if (wp == 0x27) { if (e->a < k) e->a++; e->b = e->a; lg_invalidate(w, 0, 1); return 0; }   /* VK_RIGHT */
+        return lg_defp(w, m, wp, lp); }
+    case 0x102: {                                                     /* WM_CHAR */
+        int ch = (int)wp, k = u16_len(e->t);
+        if (ch == 8) return lg_send(w, 0x100, 8, 0);
+        if (ch < 32) return lg_defp(w, m, wp, lp);
+        if (k + 2 > e->cap) { e->cap = (k + 2) * 2; e->t = realloc(e->t, (size_t)e->cap * 2); }
+        memmove(e->t + e->a + 1, e->t + e->a, (size_t)(k - e->a + 1) * 2);
+        e->t[e->a++] = (uint16_t)ch; e->b = e->a;
+        lg_invalidate(w, 0, 1);
+        return 0; }
+    case 0xf: {                                                       /* WM_PAINT */
+        uint8_t ps[72]; gdc *d = w_user32_BeginPaint(w, ps);
+        if (!d) return 0;
+        lg_dc_font(d, lg_font(-12, 400, 0, 0));
+        int32_t cr[4]; w_user32_GetClientRect(w, cr);
+        int W = cr[2], H = cr[3];
+        lg_fill_rect(d, 0, 0, W, H, 0xffffff);
+        lg_text_colors(d, 0, 0xffffff);
+        if (e->t) lg_text(d, 2 - e->scroll, 2, e->t, -1);
+        if ((int64_t)(lg_now() / 500) % 2 == 0) {                      /* the caret, blinking at half a second */
+            int cx = 2 - e->scroll;
+            for (int i = 0; i < e->a && e->t && e->t[i]; i++) { int32_t sz[2] = {0, 0}; lg_text_size(d, e->t + i, 1, sz); cx += sz[0]; }
+            lg_fill_rect(d, cx, 2, 1, H - 4, 0);
+        }
+        w_user32_EndPaint(w, ps);
+        return 0; }
+    }
+    return m >= 0x400 ? 0 : lg_defp(w, m, wp, lp);
+}
+
 static void sys_classes(void) {
     static int once; if (once) return; once = 1;
     uint16_t n[32];
     u16_from_a(n, "SysListView32", 32); reg_cls(n, lv_proc, 8, 0, 0, 0, 0, 0, 0, 0, 1);
     u16_from_a(n, "SysHeader32", 32); reg_cls(n, lv_proc, 8, 0, 0, 0, 0, 0, 0, 0, 1);
+    u16_from_a(n, "ComboBox", 32); reg_cls(n, combo_proc, 0, 0, 0, 0, 0, 0, 0, 0, 1);
+    u16_from_a(n, "Edit", 32); reg_cls(n, edit_proc, 8, 0, 0, 0, 0, 0, 0, 0, 1);
 }
 
 /* InitCommonControlsEx only asks for the control classes; the Linux window layer registers them
