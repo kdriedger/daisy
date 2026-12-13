@@ -11,6 +11,8 @@
 #include FT_FREETYPE_H
 #include <math.h>
 
+void *w64_native_fn(const char *, const char *);   /* another DLL's export by name, bridged by the loader */
+
 #define GK_BMP 1
 #define GK_BRUSH 2
 #define GK_PEN 3
@@ -327,7 +329,13 @@ G(SelectObject, void *, gdc *d, void *h) {
     }
     gobj *o = obj_of(h); if (!o) return 0;
     switch (o->kind) {
-    case GK_BMP: { gobj *p = d->bmp; d->bmp = o; use_bmp(d); return p; }
+    /* A DC is created holding a 1x1 monochrome bitmap, so selecting one into a fresh memory DC
+     * hands back that default - never 0, which a caller reads as SelectObject having failed and
+     * 7zFM does.  The default is only the answer, not the DC's surface: the caller's bitmap is
+     * what the DC draws into. */
+    case GK_BMP: { gobj *p = d->bmp; d->bmp = o; use_bmp(d);
+        if (!p) { static gobj *def; if (!def) { def = obj_new(GK_BMP); def->w = def->h = 1; def->bpp = 1; def->stride = 4; def->px = calloc(1, 4); } return def; }
+        return p; }
     case GK_FONT: { gobj *p = d->font; d->font = o; return p; }
     default: return 0;
     }
@@ -398,6 +406,13 @@ G(DrawTextA, int, gdc *d, const char *s, int n, int32_t *r, uint32_t f) {
 }
 G(DrawTextExW, int, gdc *d, const uint16_t *s, int n, int32_t *r, uint32_t f, void *p) { return w_gdi32_DrawTextW(d, s, n, r, f); }
 G(DrawTextExA, int, gdc *d, const char *s, int n, int32_t *r, uint32_t f, void *p) { return w_gdi32_DrawTextA(d, s, n, r, f); }
+/* DrawText and its Ex form are USER32's exports (gdi32 has never had them), and a program that
+ * imports them from there - comctl32's status bar, toolbar and rebar all do - reaches these only
+ * if they are published under that name too */
+W64ALIAS(gdi32, user32, DrawTextW)
+W64ALIAS(gdi32, user32, DrawTextA)
+W64ALIAS(gdi32, user32, DrawTextExW)
+W64ALIAS(gdi32, user32, DrawTextExA)
 G(SetTextCharacterExtra, int, gdc *d, int n) { return 0; }
 
 G(FillRect, int, gdc *d, const int32_t *r, void *b) {
@@ -431,6 +446,59 @@ G(RectVisible, int, gdc *d, const int32_t *r) {
     }
     return r[0] < cl[2] && r[2] > cl[0] && r[1] < cl[3] && r[3] > cl[1];
 }
+/* DrawEdge: the 3D border a button, a field or a panel is drawn with.  `edge` is the *style* - a
+ * combination of BDR_RAISEDOUTER 0x1, BDR_SUNKENOUTER 0x2, BDR_RAISEDINNER 0x4, BDR_SUNKENINNER 0x8
+ * (and BDR_RAISED/BDR_SUNKEN as their sums) - and `flags` says which *sides* to draw: BF_LEFT 1,
+ * BF_TOP 2, BF_RIGHT 4, BF_BOTTOM 8, BF_RECT the four, BF_MIDDLE 0x800 to fill the inside with
+ * COLOR_BTNFACE, BF_ADJUST 0x2000 to shrink the rectangle to what is left.  Each drawn side is two
+ * one-pixel bevels: the outer line in the darker shade for a raised edge and the lighter one for a
+ * sunken edge, the inner line the other way round.  A side too small for two lines gets one, and
+ * the return value says whether the style was recognised at all, as on Windows. */
+G(DrawEdge, int, gdc *d, int32_t *r, uint32_t edge, uint32_t flags) {
+    if (!d || !r) return 0;
+    int x0 = r[0], y0 = r[1], x1 = r[2], y1 = r[3];
+    if (x1 <= x0 || y1 <= y0) return 0;
+    /* the system colours are USER32's, and g32 is linked beside it, so ask for the export by name
+     * rather than duplicating its table here.  WINAPI64 is not decoration: the callee is compiled
+     * for the Microsoft ABI (argument in rcx), so a plain C pointer would hand it the wrong one */
+    uint32_t (WINAPI64 *sysc)(int) = (uint32_t (WINAPI64 *)(int))w64_native_fn("USER32.dll", "GetSysColor");
+    uint32_t hi = sysc ? sysc(20) : 0xffffff;      /* COLOR_3DHILIGHT: the lit side of a raise */
+    uint32_t lo = sysc ? sysc(16) : 0x808080;      /* COLOR_3DSHADOW: the dark side of a raise */
+    uint32_t face = sysc ? sysc(15) : 0xc0c0c0;    /* COLOR_BTNFACE: what BF_MIDDLE fills with */
+    int up_out = edge & 1, dn_out = edge & 2, up_in = edge & 4, dn_in = edge & 8;
+    int ok = up_out | dn_out | up_in | dn_in;
+    int two = (x1 - x0 >= 2 && y1 - y0 >= 2);      /* room for both bevels */
+    /* a drawn line: the outer bevel is light on the top-left of a raise and dark on its
+     * bottom-right, so the shade depends on the side as well as the style */
+    for (int side = 0; side < 4; side++) {
+        int f = 1 << side;                          /* BF_LEFT, BF_TOP, BF_RIGHT, BF_BOTTOM */
+        if (!(flags & f)) continue;
+        int tl = side == 0 || side == 1;            /* left or top: the "outside" of the corner */
+        uint32_t oc = dn_out ? (tl ? lo : hi) : up_out ? (tl ? hi : lo) : face;
+        uint32_t ic = dn_in ? (tl ? lo : hi) : up_in ? (tl ? hi : lo) : face;
+        for (int k = 0; k < (two ? 2 : 1); k++) {
+            uint32_t c = k ? ic : oc;
+            int o = k;
+            switch (side) {
+            case 0: lg_fill_rect(d, x0 + o, y0, 1, y1 - y0, c); break;
+            case 1: lg_fill_rect(d, x0, y0 + o, x1 - x0, 1, c); break;
+            case 2: lg_fill_rect(d, x1 - 1 - o, y0, 1, y1 - y0, c); break;
+            default: lg_fill_rect(d, x0, y1 - 1 - o, x1 - x0, 1, c); break;
+            }
+        }
+    }
+    int t = two ? 2 : 1;
+    if (flags & 0x800)                              /* BF_MIDDLE: the inside, between the lines */
+        lg_fill_rect(d, x0 + ((flags & 1) ? t : 0), y0 + ((flags & 2) ? t : 0),
+                     (x1 - x0) - ((flags & 1) ? t : 0) - ((flags & 4) ? t : 0),
+                     (y1 - y0) - ((flags & 2) ? t : 0) - ((flags & 8) ? t : 0), face);
+    if (flags & 0x2000) {                           /* BF_ADJUST: hand back the inside */
+        if (flags & 1) { r[0] += t; } if (flags & 4) { r[2] -= t; }
+        if (flags & 2) { r[1] += t; } if (flags & 8) { r[3] -= t; }
+    }
+    return ok ? 1 : 0;
+}
+W64ALIAS(gdi32, user32, DrawEdge)
 /* the same function, under the DLL a Windows program actually imports it from */
 W64ALIAS(gdi32, user32, FillRect)
 G(FrameRect, int, gdc *d, const int32_t *r, void *b) {
@@ -445,6 +513,10 @@ G(InvertRect, int, gdc *d, const int32_t *r) {
     for (int y = r[1]; y < r[3]; y++) for (int x = r[0]; x < r[2]; x++) if (in_box(d, x, y)) d->px[(size_t)y * d->W + x] ^= 0xffffff;
     d->dirty = 1; return 1;
 }
+/* both are USER32's exports as well as gdi32's, and a control that inverts a focus rectangle
+ * imports them from there */
+W64ALIAS(gdi32, user32, FrameRect)
+W64ALIAS(gdi32, user32, InvertRect)
 static void hline(gdc *d, int x0, int x1, int y, int wid, uint32_t c) { for (int k = 0; k < wid; k++) lg_fill_rect(d, x0, y + k, x1 - x0 + 1, 1, c); }
 G(Rectangle, int, gdc *d, int l, int t, int r, int b) {
     if (!d) return 0;
@@ -508,14 +580,41 @@ G(StretchBlt, int, gdc *d, int x, int y, int w, int h, gdc *s, int sx, int sy, i
 }
 G(SetStretchBltMode, int, gdc *d, int m) { return 1; }
 G(CreateCompatibleBitmap, void *, gdc *d, int w, int h) {
-    gobj *o = obj_new(GK_BMP); o->w = w > 0 ? w : 1; o->h = h > 0 ? h : 1 - 0; if (h < 0) o->h = -h;
+    gobj *o = obj_new(GK_BMP); o->w = w > 0 ? w : 1; o->h = h > 0 ? h : h < 0 ? -h : 1;
     o->bpp = 32; o->stride = o->w * 4; o->px = calloc((size_t)o->w * o->h, 4);
     return o;
 }
 G(CreateBitmap, void *, int w, int h, uint32_t planes, uint32_t bpp, const void *bits) {
     gobj *o = obj_new(GK_BMP); o->w = w > 0 ? w : 1; o->h = h < 0 ? -h : h > 0 ? h : 1; o->bpp = (int)bpp;
     o->stride = ((o->w * (int)bpp + 31) / 32) * 4; o->px = calloc((size_t)o->w * o->h, 4);
-    (void)bits; return o;
+    /* the bits are the caller's, already in the bitmap's own format: rows are word aligned
+     * (((w * bpp + 15) / 16) * 2 bytes) and run top-down - the opposite of a DIB, whose rows are
+     * bottom-up and 4-byte aligned.  1bpp is a monochrome bitmap, where bit 0 (the high bit of
+     * the first byte) is the first pixel and 1 means white in the default palette, and 8bpp is a
+     * palette index this runtime has no palette for, so it is taken as grey. */
+    if (bits && bpp) {
+        const uint8_t *src = bits; int srcstride = (int)(((o->w * (int)bpp + 15) / 16) * 2);
+        for (int y = 0; y < o->h; y++) for (int x = 0; x < o->w; x++) {
+            uint32_t c = 0;
+            if (bpp == 1) { const uint8_t *q = src + (size_t)y * srcstride + x / 8; c = (*q >> (7 - x % 8)) & 1 ? 0xffffff : 0; }
+            else if (bpp == 8) c = (uint32_t)src[(size_t)y * srcstride + x] * 0x010101;
+            else if (bpp == 24) { const uint8_t *q = src + (size_t)y * srcstride + x * 3; c = ((uint32_t)q[2] << 16) | ((uint32_t)q[1] << 8) | q[0]; }
+            else if (bpp == 32) { const uint8_t *q = src + (size_t)y * srcstride + x * 4; c = ((uint32_t)q[2] << 16) | ((uint32_t)q[1] << 8) | q[0]; }
+            o->px[(size_t)y * o->w + x] = c;
+        }
+    }
+    return o;
+}
+/* CreateBitmapIndirect takes the same thing as a BITMAP struct, whose fields are pointers and
+ * LONGs: on x64 that puts bmWidth at +4, bmHeight +8, bmPlanes +16, bmBitsPixel +18 and bmBits +24
+ * (two 2-byte fields, then padding to the 8-byte pointer). */
+G(CreateBitmapIndirect, void *, const uint8_t *bm) {
+    if (!bm) return 0;
+    int32_t w, h; uint16_t planes, bpp; const void *bits;
+    memcpy(&w, bm + 4, 4); memcpy(&h, bm + 8, 4);
+    memcpy(&planes, bm + 16, 2); memcpy(&bpp, bm + 18, 2);
+    memcpy(&bits, bm + 24, 8);
+    return w_gdi32_CreateBitmap(w, h, planes, bpp, bits);
 }
 G(CreateDIBSection, void *, gdc *d, const uint8_t *bi, uint32_t u, void **bits, void *s, uint32_t off) {
     if (!bi) return 0;
@@ -531,6 +630,12 @@ G(GetDIBits, int, gdc *d, void *bmp, uint32_t start, uint32_t lines, void *bits,
     for (uint32_t y = 0; y < lines && (int)(start + y) < o->h; y++) memcpy((uint8_t *)bits + (size_t)y * o->w * 4, o->px + (size_t)(o->h - 1 - start - y) * o->w, (size_t)o->w * 4);
     return (int)lines;
 }
+/* GetDIBColorTable: the colours of a DIB section's palette.  This runtime's bitmaps carry their
+ * colour per pixel (32-bit ARGB in o->px), so there is no palette table to hand back - the honest
+ * answer is 0 entries, which is also what a caller gets for a bitmap with no colour table.  A 24 or
+ * 32bpp DIB section on Windows has none either, and that is the case 7zFM asks about (it checks the
+ * count before using it), so 0 is a faithful answer rather than a stub's silence. */
+G(GetDIBColorTable, uint32_t, gdc *d, uint32_t start, uint32_t n, void *rgb) { (void)d; (void)start; (void)n; (void)rgb; return 0; }
 G(SetDIBitsToDevice, int, gdc *d, int x, int y, uint32_t w, uint32_t h, int sx, int sy, uint32_t start, uint32_t lines, const void *bits, const uint8_t *bi, uint32_t usage) {
     if (!d || !bits) return 0;
     const uint32_t *s = bits;
@@ -543,7 +648,23 @@ G(StretchDIBits, int, gdc *d, int x, int y, int w, int h, int sx, int sy, int sw
     for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) setp(d, x + i, y + j, s[(size_t)(sy + j * sh / h) * sw + sx + i * sw / w] & 0xffffff);
     d->dirty = 1; return h;
 }
-G(GetObjectW, int, void *h, int n, void *o) { gobj *b = obj_of(h); if (!b || !o) return 0; memset(o, 0, n > 0 ? (size_t)n : 0); return b->kind == GK_BMP ? (n > 32 ? 32 : n) : 0; }
+/* GetObject fills the caller's structure for the object it was handed: a bitmap answers a BITMAP
+ * (x64: type,width,height,stride, then the two WORDs in one slot, then the bits pointer at +24), and
+ * a program reads it back to learn a bitmap's size before blitting it.  Fewer bytes than the
+ * structure are written when the caller's buffer is smaller - never past its end - and the return
+ * is the FULL size, as Windows reports it, so a caller can size its buffer from a zero-length ask. */
+G(GetObjectW, int, void *h, int n, void *o) {
+    gobj *b = obj_of(h);
+    if (!b) return 0;
+    if (o && n > 0) memset(o, 0, (size_t)n);
+    if (b->kind != GK_BMP) return 0;
+    uint8_t *p = o;
+    if (p && n >= 16) { int32_t t = 0, w = b->w, hh = b->h, st = b->stride; uint16_t pl = 1, bp = (uint16_t)b->bpp;
+        memcpy(p + 0, &t, 4); memcpy(p + 4, &w, 4); memcpy(p + 8, &hh, 4); memcpy(p + 12, &st, 4);
+        memcpy(p + 16, &pl, 2); memcpy(p + 18, &bp, 2); }
+    if (p && n >= 32) { void *bits = b->px; memcpy(p + 24, &bits, 8); }
+    return 32;
+}
 G(GetObjectA, int, void *h, int n, void *o) { return w_gdi32_GetObjectW(h, n, o); }
 G(CreateRectRgn, void *, int a, int b, int c, int e) { return (void *)0x3300; }
 G(CreateRectRgnIndirect, void *, const int32_t *r) { return (void *)0x3300; }

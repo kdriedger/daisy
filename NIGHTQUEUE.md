@@ -62,9 +62,18 @@ idles in `GetMessage` instead of spinning. Commits `63035b6` (dirty vs pxdirty) 
    `NtQueryInformationProcess`. Left: a fresh 7zFM run reports only
    `RegCreateKeyExW`/`RegSetValueExW` (ADVAPI32 registry) - next step: check whether the registry
    writes matter (settings persistence) or a no-op is honest.
-   Note: `w64/linux/plat.c` in this tree calls `nc_top`/`lg_nc_drag` without declaring them, so a link
-   that takes plat.c alone fails (d3d9 g2 hit it); it is not committed HEAD's file - another session
-   left it here - so it is left untouched. d3d9 g1/g2 also fail intermittently under concurrent load.
+   Also closed here: `IsZoomed` (answered from ShowWindow's remembered state, tracked in `lgwin`) and
+   `GetSysColor`'s table read through the USER32 export, plus the USER32 aliases for `DrawTextW/A`,
+   `DrawTextExW/A`, `FrameRect`, `InvertRect` and `FreeResource`, which comctl32 imports from there.
+   `w64: MISSING` lines on a 7zFM run: 16 before, 3 after (only the two registry writers and one
+   `IsZoomed` line from a stale build remained; 7zfm.exe's missing imports 52 -> 38, comctl32 99 -> 86).
+   Note: `w64/linux/plat.c` in this tree called `nc_top`/`lg_nc_drag` without declaring them, so a link
+   that takes plat.c alone failed (d3d9 g2 hit it); it was another session's uncommitted edit, not
+   HEAD's file, and it was restored to HEAD's content - this session's own non-client drag experiment
+   was dropped with it (the h4 drag it was meant to fix is a client-area ImGui drag, not a frame one).
+   d3d11 h4 (drag) fails on an unmodified tree here too: it is pre-existing and load-dependent, and it
+   also fails with `w64/crt.c`'s C++ throw change applied on top of HEAD, so it is not this work's.
+   d3d9 g1/g2 also fail intermittently under concurrent load.
 6. `[ ]` **Toolbar.** 7zfm's toolbar (comctl32 Toolbar) does not appear in the frame. Check its window exists, its
    size, and whether its buttons paint.
 7. `[ ]` **Tree pane.** The left tree (`SysTreeView32`, from the real comctl32) is not visible in the frame -

@@ -10,7 +10,7 @@ set -u
 cd "$(dirname "$0")/../../.." || exit 1
 B=build/linux/gui; X=build/win; PY="python3 -I"
 mkdir -p $B $X
-IMPL="e1 e2 e3 e4 e5 e6 e7 e8"             # a milestone is only green when its section below exists
+IMPL="e1 e2 e3 e4 e5 e6 e7 e8 e10 e11"             # a milestone is only green when its section below exists
 want="${*:-$IMPL}"
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
@@ -173,6 +173,52 @@ if sel e7; then
             ink:150,18,180,36,ffffff,60 \
             && ok "e7: the list view asked for callback text and painted it, and a stored subitem reads whole" \
             || bad "e7: the captured frame has no list text, or the stored subitem drew short"
+    fi
+fi
+
+# ---- e10: window properties, and DrawEdge -----------------------------------------------------
+# A property is per-window and per-name, and a name is either a string (matched case-
+# insensitively) or an integer atom.  7zFM and comctl32 both hang state off windows this way, so a
+# table that is not per-window is a wrong answer rather than a missing one.  The frame then proves
+# DrawEdge's two bevels: on a raised edge the top-left is the light shade and the bottom-right the
+# shadow, and a sunken edge is the other way round - with the middle filled in COLOR_BTNFACE and
+# the rectangle handed back inset by two pixels on each side.
+if sel e10; then
+    echo "== e10 properties and DrawEdge"
+    out=$(gui_exe e10 tests/linux/gui/e10_props.c "500:close" 120); rc=$?
+    printf '%s\n' "$out" | tail -4
+    if [ $rc -ne 0 ]; then bad "e10: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'e10 ok'; then bad "e10: the program reported failed checks"
+    elif printf '%s\n' "$out" | grep -q 'MISSING'; then bad "e10: a function it imports is still a stub"
+    else
+        $PY tests/linux/gui/pngcheck.py "$B/e10.png" 200x160 \
+            sample:10,25,ffffff,0 sample:11,25,ffffff,0 sample:60,10,ffffff,0 \
+            sample:109,25,a0a0a0,0 sample:108,25,a0a0a0,0 sample:60,39,a0a0a0,0 \
+            sample:10,65,a0a0a0,0 sample:109,65,ffffff,0 sample:60,51,a0a0a0,0 \
+            solid:20,20,100,30,f0f0f0 solid:20,60,100,70,f0f0f0 \
+            && ok "e10: props round-trip by string and atom, stay per-window, and DrawEdge bevels both ways" \
+            || bad "e10: the captured frame does not show the raised and sunken bevels"
+    fi
+fi
+
+# ---- e11: GDI bitmap shapes --------------------------------------------------------------------
+# CreateBitmapIndirect takes a BITMAP by pointer, so the x64 layout is the whole contract: the two
+# WORDs after bmWidthBytes share one slot and bmBits sits at +24.  A wrong offset reads a LONG as
+# the bits pointer and the blit is empty.  The source is 20x6: three red rows then three green, and
+# the frame is asked for the band boundary exactly where the source rows put it.
+if sel e11; then
+    echo "== e11 GDI bitmap shapes"
+    out=$(gui_exe e11 tests/linux/gui/e11_gdi.c "500:close" 120); rc=$?
+    printf '%s\n' "$out" | tail -4
+    if [ $rc -ne 0 ]; then bad "e11: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'e11 ok'; then bad "e11: the program reported failed checks"
+    elif printf '%s\n' "$out" | grep -q 'MISSING'; then bad "e11: a function it imports is still a stub"
+    else
+        $PY tests/linux/gui/pngcheck.py "$B/e11.png" 160x100 \
+            solid:10,10,30,13,dc0000 solid:10,13,30,16,00c800 \
+            sample:10,12,dc0000,0 sample:10,13,00c800,0 \
+            && ok "e11: a BITMAP round-trips through CreateBitmapIndirect and blits in source order" \
+            || bad "e11: the captured frame does not show the two bands where the source rows put them"
     fi
 fi
 

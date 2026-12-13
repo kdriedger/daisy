@@ -62,6 +62,8 @@ typedef struct lgwin {
     int ownDC;
     void *ctl;                           /* a standard control's own state (list view, ...) */
     int dying;                           /* WM_DESTROY is being delivered: no re-entry */
+    int zoomed, iconic;                  /* the last ShowWindow's request, for IsZoomed/IsIconic */
+    struct lgprop *props;                 /* SetPropW list: a window's named values, freed with it */
 } lgwin;
 
 /* ---- plat.c: the platform layer ---- */

@@ -19,7 +19,7 @@ typedef struct { void *h; uint32_t m, pad; uint64_t w; int64_t l; uint32_t t; in
 static int u16_len(const uint16_t *s);
 static void u16copy(uint16_t *o, const uint16_t *s, int n);
 static void u16_from_a(uint16_t *o, const char *s, int n);
-static static int wcscmp_l(const uint16_t *a, const uint16_t *b);
+static int wcscmp_l(const uint16_t *a, const uint16_t *b);
 static int64_t WINAPI64 w_user32_SendMessageW(void *, uint32_t, uint64_t, int64_t);
 int lg_trace(void) { static int t = -1; if (t < 0) t = getenv("DAISY_TRACE") != 0; return t; }
 int16_t lg_i16(int64_t v) { return (int16_t)v; }
@@ -145,6 +145,9 @@ int64_t lg_send(lgwin *w, uint32_t m, uint64_t wp, int64_t lp) {
     return lg_defp(w, m, wp, lp);
 }
 
+/* a window's property list (the lgwin field `props` points at it); the exports are below the
+ * window code that frees it in destroy_win */
+typedef struct lgprop { uint16_t *name; void *val; struct lgprop *next; } lgprop;
 static void destroy_win(lgwin *w) {
     if (!lg_win(w) || w->dying) return;
     w->dying = 1;
@@ -161,6 +164,9 @@ static void destroy_win(lgwin *w) {
      * in - was never delivered to anything. w->dying already blocks re-entry. */
     lg_send(w, 0x0082, 0, 0);                    /* WM_NCDESTROY: the last message, where a C++ class frees its object */
     w->dead = 1;
+    /* a property's name is either a copied string or the caller's atom number (below 0x10000),
+     * which is not ours to free */
+    while (w->props) { lgprop *p = w->props; w->props = p->next; if ((uintptr_t)p->name >= 0x10000) free(p->name); free(p); }
     lg_kill_timer(w, 0);
     if (g_focus == w) g_focus = 0;
     if (g_cap == w) g_cap = 0;
@@ -410,13 +416,63 @@ U(ShowWindow, int, void *h, int cmd) {
     lgwin *w = lg_win(h); if (!w) return 0;
     int was = w->shown;
     int show = !(cmd == 0 || cmd == 4);
+    /* SW_MAXIMIZE 3 and SW_SHOWMAXIMIZED 3 / SW_MINIMIZE 6 / SW_SHOWMINIMIZED 2 are the states
+     * IsZoomed and IsIconic answer about; SW_RESTORE 9 and SW_SHOWNORMAL 1 clear both */
+    if (cmd == 3) { w->zoomed = 1; w->iconic = 0; }
+    else if (cmd == 2 || cmd == 6 || cmd == 7) { w->iconic = 1; w->zoomed = 0; }
+    else if (cmd == 1 || cmd == 9 || cmd == 5 || cmd == 8 || cmd == 10) { w->zoomed = 0; w->iconic = 0; }
     if (w->client) { w->shown = show; }
     else { w->shown = show; lp_show(w, show); if (show) lp_present(w); }
     if (was != show) lg_send(w, 0x0018, show, 0);
     if (show) { if (!w->client) { int cw, ch; lg_client_size(w, &cw, &ch); lg_send(w, 0x0005, 0, (int64_t)(uint32_t)ch << 16 | (uint32_t)cw); } lg_invalidate(w, 0, 1); }
     return was;
 }
+/* IsZoomed / IsIconic: the window state the last ShowWindow set.  There is no window manager here
+ * to change it behind the program's back, so remembering the request is the whole answer - and it
+ * is the right one, where answering always-0 would be wrong the moment a program maximises. */
+U(IsZoomed, int32_t, void *h) { lgwin *w = lg_win(h); return w && w->zoomed; }
 U(ShowWindowAsync, int, void *h, int c) { return w_user32_ShowWindow(h, c); }
+/* ---- window properties (GetPropW / SetPropW / RemovePropW) ----
+ * A property is a name (a string, matched case-insensitively as Windows does, or an integer atom
+ * below 0x10000) and one value per window.  Programs use them to hang their own object off someone
+ * else's window - a subclass's state off the control it subclasses, a dialog's data off its hwnd -
+ * so the list belongs to the window and goes away with it in destroy_win.  SetPropW on a name that
+ * exists replaces the value (it does not add a second entry), and returns 0 only on failure. */
+static int prop_atom(const uint16_t *n) { return (uintptr_t)n < 0x10000; }   /* an ATOM, not a pointer */
+static int prop_same(const uint16_t *a, const uint16_t *b) {
+    if (prop_atom(a) || prop_atom(b)) return (uintptr_t)a == (uintptr_t)b;   /* atoms compare by value */
+    for (;; a++, b++) { uint16_t x = *a, y = *b; if (x >= 'A' && x <= 'Z') x += 32; if (y >= 'A' && y <= 'Z') y += 32;
+        if (x != y) return 0; if (!x) return 1; }
+}
+/* the name an entry owns: a string was copied at Set time, an atom is the caller's number */
+static void prop_free(lgprop *p) { if (!prop_atom(p->name)) free(p->name); free(p); }
+U(GetPropW, void *, void *h, const uint16_t *n) {
+    lgwin *w = lg_win(h); if (!w || !n) return 0;
+    for (lgprop *p = w->props; p; p = p->next) if (prop_same(p->name, n)) return p->val;
+    return 0;
+}
+U(SetPropW, int, void *h, const uint16_t *n, void *v) {
+    lgwin *w = lg_win(h); if (!w || !n) return 0;
+    for (lgprop *p = w->props; p; p = p->next) if (prop_same(p->name, n)) { p->val = v; return 1; }
+    lgprop *p = calloc(1, sizeof *p); if (!p) return 0;
+    if (prop_atom(n)) p->name = (uint16_t *)n;
+    else { int k = u16_len(n); p->name = malloc((size_t)(k + 1) * 2); if (!p->name) { free(p); return 0; }
+        memcpy(p->name, n, (size_t)(k + 1) * 2); }
+    p->val = v; p->next = w->props; w->props = p;
+    return 1;
+}
+U(RemovePropW, void *, void *h, const uint16_t *n) {
+    lgwin *w = lg_win(h); if (!w || !n) return 0;
+    for (lgprop **pp = &w->props; *pp; pp = &(*pp)->next) if (prop_same((*pp)->name, n)) {
+        lgprop *p = *pp; void *v = p->val; *pp = p->next; prop_free(p); return v; }
+    return 0;
+}
+U(GetPropA, void *, void *h, const char *n) {    /* the ANSI forms convert the name and share the list */
+    uint16_t b[256]; if (!n) return 0; u16_from_a(b, n, 256); return w_user32_GetPropW(h, b);
+}
+U(SetPropA, int, void *h, const char *n, void *v) { uint16_t b[256]; if (!n) return 0; u16_from_a(b, n, 256); return w_user32_SetPropW(h, b, v); }
+U(RemovePropA, void *, void *h, const char *n) { uint16_t b[256]; if (!n) return 0; u16_from_a(b, n, 256); return w_user32_RemovePropW(h, b); }
+
 U(UpdateWindow, int, void *h) { lgwin *w = lg_win(h); if (!w) return 0; if (w->dirty) lg_send(w, 0x000f, 0, 0); lp_present(w); return 1; }
 U(InvalidateRect, int, void *h, const int32_t *r, int erase) { lgwin *w = lg_win(h); if (w) lg_invalidate(w, r, erase); return 1; }
 U(InvalidateRgn, int, void *h, void *r, int e) { lgwin *w = lg_win(h); if (w) lg_invalidate(w, 0, e); return 1; }
@@ -847,11 +903,16 @@ U(FindResourceW, void *, void *m, const uint16_t *name, const uint16_t *type) {
 U(LoadResource, void *, void *m, const uint8_t *r) { return r ? (uint8_t *)m + *(const uint32_t *)r : 0; }
 U(SizeofResource, uint32_t, void *m, const uint8_t *r) { return r ? *(const uint32_t *)(r + 4) : 0; }
 U(LockResource, void *, void *r) { return r; }
+/* FreeResource is the 16-bit era's pair for LoadResource: a loaded resource is the image's own
+ * bytes, so there is nothing to free, and Windows keeps it as a no-op that returns 0 for success.
+ * Programs still import it (7zFM does), so it has to exist and answer "fine". */
+U(FreeResource, int, void *h) { (void)h; return 0; }
 /* the same four under the DLL a Windows program imports them from */
 W64ALIAS(user32, KERNEL32, FindResourceW)
 W64ALIAS(user32, KERNEL32, LoadResource)
 W64ALIAS(user32, KERNEL32, SizeofResource)
 W64ALIAS(user32, KERNEL32, LockResource)
+W64ALIAS(user32, KERNEL32, FreeResource)
 U(LoadStringW, int, void *m, uint32_t id, uint16_t *o, int n) {
     uint32_t len = 0; const uint8_t *p = rres(m, 6, (id >> 4) + 1, &len);          /* RT_STRING */
     if (!p && o) { if (n > 0) o[0] = 0; return 0; }
@@ -1283,35 +1344,175 @@ U(GetMenuState, uint32_t, void *h, uint32_t id, uint32_t flags) {
         return m->i[i].state | (m->i[i].type << 8);
     return 0xffffffffu;
 }
-/* MENUITEMINFOW on x64: cbSize, fMask, fType, fState, wID, hSubMenu, hbmpChecked, hbmpUnchecked,
- * dwItemData, dwTypeData, cch - 4, 4, 4, 4, 4, then four 8-byte fields at 20 (padded), 24, 32, 40,
- * 48, and cch at 56. */
+/* MENUITEMINFOW on x64: cbSize 0, fMask 4, fType 8, fState 12, wID 16 (a UINT, so the struct
+ * pads to the next pointer), hSubMenu 24, hbmpChecked 32, hbmpUnchecked 40, dwItemData 48,
+ * dwTypeData 56, cch 64, hbmpItem 72.  The MIIM_* bits are fMask's: STATE 1, ID 2, SUBMENU 4,
+ * CHECKMARKS 8, TYPE 0x10, DATA 0x20, STRING 0x40, BITMAP 0x80, FTYPE 0x100.  TYPE is the old
+ * combined field (it means fType *and* dwTypeData), which is why it is handled with STRING below. */
+#define MIIM_STATE 0x1u
+#define MIIM_ID 0x2u
+#define MIIM_SUBMENU 0x4u
+#define MIIM_CHECKMARKS 0x8u
+#define MIIM_TYPE 0x10u
+#define MIIM_DATA 0x20u
+#define MIIM_STRING 0x40u
+#define MIIM_BITMAP 0x80u
+#define MIIM_FTYPE 0x100u
+static uint32_t rd32(const uint8_t *p, int off) { uint32_t v; memcpy(&v, p + off, 4); return v; }
+static void *rdptr(const uint8_t *p, int off) { void *v; memcpy(&v, p + off, 8); return v; }
+static void wr32(uint8_t *p, int off, uint32_t v) { memcpy(p + off, &v, 4); }
+static void wrptr(uint8_t *p, int off, void *v) { memcpy(p + off, &v, 8); }
+/* the menu a change was made to may be on screen: repaint the bar and any open popup */
+static void mdirty(hmenu *m) {
+    for (lgwin *w = g_all; w; w = w->allnext) if (win_menu(w) == m || (w->menu && w->mopen >= 0)) { w->ncdirty = 1; lp_menu_update(w); }
+}
+/* copy a MENUITEMINFOW into an item, or an item into a MENUITEMINFOW.  `wide` picks the string
+ * form: MENUITEMINFOA's dwTypeData is a char pointer, so a set from it is converted. */
+static int msetinfo(hmenu *m, mitem *x, const uint8_t *p, int wide) {
+    uint32_t mk = rd32(p, 4);
+    if (mk & (MIIM_TYPE | MIIM_FTYPE)) x->type = rd32(p, 8) & 0xfffffffb;   /* MF_BITMAP is not a type here */
+    if (mk & MIIM_STATE) x->state = rd32(p, 12) & 0xff;
+    if (mk & MIIM_ID) x->id = rd32(p, 16);
+    if (mk & MIIM_SUBMENU) x->sub = HM(rdptr(p, 24));
+    if (mk & MIIM_DATA) memcpy(&x->data, p + 48, 8);
+    if (mk & MIIM_BITMAP) x->bmp = rdptr(p, 72);
+    /* TYPE carries the string too, but only when the item is a text item (not a bitmap or owner-draw one) */
+    int wantstr = (mk & MIIM_STRING) || ((mk & MIIM_TYPE) && !(rd32(p, 8) & (0x80 | 0x4)));
+    if (wantstr) {
+        const void *s = rdptr(p, 56);
+        if (s && (uintptr_t)s > 0x10000) {
+            free(x->str); x->str = 0;
+            if (wide) { int k = u16_len(s); x->str = malloc((size_t)(k + 1) * 2); memcpy(x->str, s, (size_t)(k + 1) * 2); }
+            else { const char *a = s; int k = (int)strlen(a); x->str = malloc((size_t)(k + 1) * 2);
+                   for (int i = 0; i <= k; i++) x->str[i] = (uint8_t)a[i]; }
+        }
+    }
+    mdirty(m);
+    return 1;
+}
+/* the item at a position, or the first one with an id; NULL when there is none */
+static mitem *mfind(hmenu *m, uint32_t p, int bypos) {
+    if (!m) return 0;
+    if (bypos) return (int)p >= 0 && (int)p < m->n ? &m->i[p] : 0;
+    for (int i = 0; i < m->n; i++) if (m->i[i].id == p) return &m->i[i];
+    return 0;
+}
+/* a slot at `ix`, shifted in: ix < 0 or past the end appends */
+static mitem *mins(hmenu *m, int ix) {
+    mitem *x = madd(m);
+    if (ix >= 0 && ix < m->n - 1) {
+        memmove(&m->i[ix + 1], &m->i[ix], (size_t)(m->n - 1 - ix) * sizeof(mitem));
+        memset(&m->i[ix], 0, sizeof(mitem));
+        x = &m->i[ix];
+    }
+    return x;
+}
 U(GetMenuItemInfoW, int, void *h, uint32_t id, int bypos, uint8_t *mi) {
     hmenu *m = HM(h);
     if (!m || !mi) return 0;
-    int k = -1;
-    for (int i = 0; i < m->n; i++) if (bypos ? (uint32_t)i == id : m->i[i].id == id) { k = i; break; }
-    if (k < 0) return 0;
-    uint32_t mask = 0; memcpy(&mask, mi + 4, 4);
-    uint32_t cch = 0; memcpy(&cch, mi + 56, 4);
-    if (mask & 1) { uint32_t t = m->i[k].type; memcpy(mi + 8, &t, 4); }
-    if (mask & 2) { uint32_t t = m->i[k].state; memcpy(mi + 12, &t, 4); }
-    if (mask & 4) { uint32_t t = m->i[k].id; memcpy(mi + 16, &t, 4); }
-    if (mask & 8) { void *t = m->i[k].sub; memcpy(mi + 24, &t, 8); }
-    if (mask & 0x20) memcpy(mi + 40, &m->i[k].data, 8);
-    if (mask & 0x80) { void *t = m->i[k].bmp; memcpy(mi + 32, &t, 8); }
-    if (mask & 0x40) {
-        uint16_t *dst = 0; memcpy(&dst, mi + 48, 8);
-        if (cch && dst && m->i[k].str) {
-            int n = u16_len(m->i[k].str);
-            if (n > (int)cch - 1) n = (int)cch - 1;
-            memcpy(dst, m->i[k].str, (size_t)n * 2); dst[n] = 0;
-        }
-        uint32_t n = m->i[k].str ? (uint32_t)u16_len(m->i[k].str) : 0; memcpy(mi + 56, &n, 4);
+    mitem *x = mfind(m, id, bypos);
+    if (!x) return 0;
+    uint32_t mask = rd32(mi, 4);
+    if (mask & (MIIM_TYPE | MIIM_FTYPE)) wr32(mi, 8, x->type);
+    if (mask & MIIM_STATE) wr32(mi, 12, x->state);
+    if (mask & MIIM_ID) wr32(mi, 16, x->id);
+    if (mask & MIIM_SUBMENU) wrptr(mi, 24, x->sub);
+    if (mask & MIIM_DATA) memcpy(mi + 48, &x->data, 8);
+    if (mask & MIIM_BITMAP) wrptr(mi, 72, x->bmp);
+    if (mask & (MIIM_STRING | MIIM_TYPE)) {
+        int k = x->str ? u16_len(x->str) : 0;
+        uint16_t *dst = rdptr(mi, 56);
+        uint32_t cch = rd32(mi, 64);
+        if (dst && cch) { int n = k > (int)cch - 1 ? (int)cch - 1 : k; if (n) memcpy(dst, x->str, (size_t)n * 2); dst[n] = 0; }
+        wr32(mi, 64, (uint32_t)k);      /* always the full length, as Windows reports it */
     }
     return 1;
 }
 U(GetMenuItemInfoA, int, void *h, uint32_t id, int bypos, uint8_t *mi) { return w_user32_GetMenuItemInfoW(h, id, bypos, mi); }
+U(InsertMenuItemW, int, void *h, uint32_t p, int bypos, const uint8_t *i) {
+    hmenu *m = HM(h);
+    if (!m || !i) return 0;
+    int ix = -1;
+    if (bypos) ix = (int)p >= 0 && (int)p <= m->n ? (int)p : -1;
+    else { mitem *at = mfind(m, p, 0); if (at) ix = (int)(at - m->i); }
+    return msetinfo(m, mins(m, ix), i, 1);
+}
+U(InsertMenuItemA, int, void *h, uint32_t p, int bypos, const uint8_t *i) {
+    hmenu *m = HM(h);
+    if (!m || !i) return 0;
+    int ix = -1;
+    if (bypos) ix = (int)p >= 0 && (int)p <= m->n ? (int)p : -1;
+    else { mitem *at = mfind(m, p, 0); if (at) ix = (int)(at - m->i); }
+    return msetinfo(m, mins(m, ix), i, 0);
+}
+U(SetMenuItemInfoW, int, void *h, uint32_t p, int bypos, const uint8_t *i) {
+    hmenu *m = HM(h);
+    if (!m || !i) return 0;
+    mitem *x = mfind(m, p, bypos);
+    return x ? msetinfo(m, x, i, 1) : 0;
+}
+U(SetMenuItemInfoA, int, void *h, uint32_t p, int bypos, const uint8_t *i) {
+    hmenu *m = HM(h);
+    if (!m || !i) return 0;
+    mitem *x = mfind(m, p, bypos);
+    return x ? msetinfo(m, x, i, 0) : 0;
+}
+/* the state mutators: each takes MF_BYPOSITION 0x400 to address an item by position instead of id,
+ * and returns the previous state, or 0xffffffff when there is no such item */
+static uint32_t mstate(void *h, uint32_t id, uint32_t f, uint32_t set, uint32_t clear) {
+    hmenu *m = HM(h);
+    mitem *x = mfind(m, id, (f & 0x400) != 0);
+    if (!x) return 0xffffffffu;
+    uint32_t was = x->state;
+    x->state = (x->state & ~clear) | set;
+    mdirty(m);
+    return was;
+}
+U(EnableMenuItem, uint32_t, void *h, uint32_t id, uint32_t f) {
+    /* MF_ENABLED 0, MF_GRAYED 1, MF_DISABLED 2: the enable bits are the low two */
+    return mstate(h, id, f, f & 3, 3);
+}
+U(CheckMenuItem, uint32_t, void *h, uint32_t id, uint32_t f) {
+    /* MF_CHECKED 8, MF_UNCHECKED 0: one bit */
+    return mstate(h, id, f, f & 8, 8);
+}
+U(CheckMenuRadioItem, int, void *h, uint32_t first, uint32_t last, uint32_t check, uint32_t f) {
+    hmenu *m = HM(h);
+    if (!m) return 0;
+    int bypos = (f & 0x400) != 0, found = 0;
+    for (uint32_t id = first; ; id++) {
+        mitem *x = mfind(m, id, bypos);
+        if (x) { x->state &= ~0x8u; x->state |= x == mfind(m, check, bypos) ? 0x8u : 0u; x->type = (x->type & ~0x200u) | (x == mfind(m, check, bypos) ? 0x200u : 0u); if (x == mfind(m, check, bypos)) found = 1; }
+        if (id == last) break;
+        if (bypos ? id > last : 0) break;
+    }
+    mdirty(m);
+    return found;
+}
+U(RemoveMenu, int, void *h, uint32_t id, uint32_t f) {
+    hmenu *m = HM(h);
+    if (!m) return 0;
+    int bypos = (f & 0x400) != 0, k = -1;
+    for (int i = 0; i < m->n; i++) if (bypos ? (uint32_t)i == id : m->i[i].id == id) { k = i; break; }
+    if (k < 0) return 0;
+    /* MF_BYPOSITION aside, RemoveMenu leaves a submenu's handle alive for its owner, and
+     * DeleteMenu (which is this plus DestroyMenu on a popup) is the one that frees it */
+    free(m->i[k].str);
+    memmove(&m->i[k], &m->i[k + 1], (size_t)(m->n - k - 1) * sizeof(mitem));
+    m->n--;
+    mdirty(m);
+    return 1;
+}
+U(DeleteMenu, int, void *h, uint32_t id, uint32_t f) {
+    hmenu *m = HM(h);
+    if (!m) return 0;
+    int bypos = (f & 0x400) != 0;
+    for (int i = 0; i < m->n; i++) if (bypos ? (uint32_t)i == id : m->i[i].id == id) {
+        if (m->i[i].sub) w_user32_DestroyMenu(m->i[i].sub);
+        return w_user32_RemoveMenu(h, id, f);
+    }
+    return 0;
+}
 U(DrawMenuBar, int, void *h) { lgwin *w = lg_win(h); if (!w) return 0; w->ncdirty = 1; lp_menu_update(w); return 1; }
 
 /* ---- accelerators ---------------------------------------------------------------------------------
@@ -1596,11 +1797,12 @@ U(GetKeyboardLayout, void *, uint32_t t) {
 }
 
 /* IsIconic: "is this window minimised?"  Nothing on this host minimises a window - the frame is
- * presented to an image and the window manager is not consulted - so no window is ever iconic.
- * Dear ImGui's Win32 back end asks once per frame to decide whether to keep polling the mouse. */
+ * presented to an image and the window manager is not consulted - so it answers the state the
+ * last ShowWindow asked for, which for a normal run is never iconic.  Dear ImGui's Win32 back end
+ * asks once per frame to decide whether to keep polling the mouse. */
 U(IsIconic, int32_t, void *w) {
-    (void)w;
-    return 0;
+    lgwin *x = lg_win(w);
+    return x && x->iconic;
 }
 
 /* ShellExecuteW is shell32, not user32: a program that asks the shell to open a URL or a file gets

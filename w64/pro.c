@@ -135,6 +135,66 @@ NO(avicap32, capGetDriverDescriptionA, 0, 0) NO(shlwapi, SHLoadIndirectString, 0
 NO(crypt32, CertOpenSystemStoreW, 2, 0) NO(crypt32, CertOpenStore, 2, 0) NO(crypt32, CertEnumCertificatesInStore, 2, 0) NO(crypt32, CertCloseStore, 0, 1)
 
 W64(ole32, CoTaskMemAlloc, void *, uint64_t n) { return malloc(n); }
+W64(ole32, CoTaskMemFree, void, void *p) { free(p); }
+/* COM/OLE initialisation: per-thread, refcounted, as on Windows - the first call on a thread
+ * answers S_OK and later ones S_FALSE, and the uninit pair only takes effect on the last.  There
+ * is no apartment or message filter to set up here (nothing in this runtime marshals between
+ * threads), so the count is the whole state; a non-NULL reserved argument is E_INVALIDARG, which
+ * is how Windows rejects the pointer these functions never took. */
+static __thread int t_ole, t_co;
+W64(ole32, OleInitialize, uint32_t, void *reserved) { if (reserved) return 0x80070057u; int was = t_ole; t_ole++; return was ? 1u : 0u; }
+W64(ole32, OleUninitialize, void, void) { if (t_ole > 0) t_ole--; }
+W64(ole32, CoInitialize, uint32_t, void *reserved) { if (reserved) return 0x80070057u; int was = t_co; t_co++; return was ? 1u : 0u; }
+W64(ole32, CoInitializeEx, uint32_t, void *reserved, uint32_t model) { if (reserved) return 0x80070057u;
+    /* COINIT_MULTITHREADED (0) and APARTMENTTHREADED (2) are both just "the thread is initialised"
+     * here; a model that is neither, or both at once, is RPC_E_CHANGED_MODE on Windows. */
+    if (model & ~3u) return 0x80010106u; int was = t_co; t_co++; return was ? 1u : 0u; }
+W64(ole32, CoUninitialize, void, void) { if (t_co > 0) t_co--; }
+/* Drag and drop needs a real OLE target and an OS that delivers drops to it.  This layer has
+ * neither, so the registration fails with E_NOTIMPL rather than pretending to have taken the
+ * target: 7zFM's panel checks the result and carries on without dropping.  An HWND that is not a
+ * window is the one error Windows reports differently (DRAGDROP_E_INVALIDHWND), and it is the
+ * error a caller can actually fix, so it is still told apart from "not implemented here". */
+W64(ole32, RegisterDragDrop, uint32_t, void *hwnd, void *target) {
+    int iswin = ((WINAPI64 int (*)(void *))w64_native_fn("USER32.dll", "IsWindow"))(hwnd);
+    if (!iswin || !target) return 0x80040102u;                 /* DRAGDROP_E_INVALIDHWND */
+    return 0x80004001u;                                        /* E_NOTIMPL */
+}
+W64(ole32, RevokeDragDrop, uint32_t, void *hwnd) {
+    int iswin = ((WINAPI64 int (*)(void *))w64_native_fn("USER32.dll", "IsWindow"))(hwnd);
+    return iswin ? 0x80004001u : 0x80040102u;
+}
+/* Process information: the NT query behind GetCurrentProcess()-shaped questions.  ntdll.dll is
+ * mapped onto KERNEL32 by the loader, so this is published under KERNEL32 and reaches an
+ * ntdll!NtQueryInformationProcess import.  Only the classes something here actually asks for are
+ * answered; anything else is STATUS_INVALID_INFO_CLASS, never a zero-filled buffer that would read
+ * as a real answer.  comctl32 asks ProcessWx86Information (19) to find out whether it is running
+ * under WOW64, and 0 - a native 64-bit process - is the truth on this host. */
+K(NtQueryInformationProcess, uint32_t, void *h, uint32_t cls, void *buf, uint32_t len, uint32_t *ret) {
+    int cur = (intptr_t)h == -1;
+    uint32_t need = cls == 0 ? 48 : cls == 7 ? 8 : cls == 19 ? 4 : cls == 26 ? 8 : 0;
+    if (!need) return 0xc0000003u;                              /* STATUS_INVALID_INFO_CLASS */
+    if (!buf) { if (ret) *ret = need; return 0xc0000004u; }     /* STATUS_INFO_LENGTH_MISMATCH */
+    if (len < need) { if (ret) *ret = need; return 0xc0000004u; }
+    memset(buf, 0, need);
+    if (cls == 0) {                                            /* ProcessBasicInformation */
+        *(void **)((uint8_t *)buf + 8) = w64_teb() + 0x60;     /* PebBaseAddress: the TEB's PEB pointer */
+        *(uint64_t *)((uint8_t *)buf + 24) = (uint64_t)getpid();  /* UniqueProcessId */
+    } else if (cls == 7) {                                      /* ProcessDebugPort: not debugged */
+        *(uint64_t *)buf = 0;
+    }
+    if (ret) *ret = need;
+    (void)cur; return 0;                                       /* the pseudo-handle and a real one are one process */
+}
+/* There is no token or privilege subsystem on this host (GetTokenInformation above already says
+ * ERROR_ACCESS_DENIED), so no token handle is invented: the call fails the way Windows fails it
+ * for a process the caller may not open.  7zFM asks for SeLockMemoryPrivilege to use large pages
+ * and falls back to an ordinary allocation when it is refused. */
+W64(advapi32, OpenProcessToken, int, void *proc, uint32_t access, void **tok) {
+    if (tok) *tok = 0;
+    err(5);                                                    /* ERROR_ACCESS_DENIED */
+    return 0;
+}
 W64(rpcrt4, UuidCreate, uint32_t, uint8_t *u) { arc4random_buf(u, 16); u[7] = (u[7] & 15) | 0x40; u[8] = (u[8] & 63) | 0x80; return 0; }
 W64(psapi, GetModuleFileNameExW, uint32_t, void *p, void *m, uint16_t *o, uint32_t n) { return ((WINAPI64 uint32_t (*)(void *, uint16_t *, uint32_t))w64_native_fn("KERNEL32.dll", "GetModuleFileNameW"))(m, o, n); }
 W64(shlwapi, PathRemoveFileSpecW, int, uint16_t *p) { int l = -1, i = 0; for (; p[i]; i++) if (p[i] == '\\' || p[i] == '/') l = i; if (l < 0) return 0; p[l] = 0; return 1; }
