@@ -26,7 +26,12 @@ idles in `GetMessage` instead of spinning. Commits `63035b6` (dirty vs pxdirty) 
    popup, Up/Down walk its rows, Escape closes the popup then the bar, Return activates the lit row by the same
    path as a click; e8 proves Down+Return -> 102, Right+Return -> 201, Escape -> a plain frame, and that the
    program got no WM_KEYDOWN while the menu was live.
-   Left: nested popups (a submenu item currently just stays open, no child popup is drawn or navigable).
+   Nested popups done: the open menu is a path (`mp[0..md)` in `lgwin`, `mopen`/`mpop` mirror its ends), a
+   submenu row opens its child popup on hover, click or Return, each child starts below the row that opened
+   it and one indent right, rows on the path stay lit, Escape closes one level, Left/Right reset to the bar,
+   Up/Down walk the deepest popup. e8 has File > Open plus a File > Recent > One submenu and proves the
+   keyboard descent (301), and a frame with both popups painted. Not done: keyboard switch into a submenu
+   by a Right on a submenu row (Right still walks the bar), and Alt+letter access.
 3. `[ ]` **List view subitem text.** `sample_widgets.c` inserts "Archive"/"Folder"/... into subitems 1 and 2 and the
    frame shows only their first character. Find where the text is stored or drawn short (`lvtext`, `LVM_SETITEMW`
    at `w64/linux/u32.c:1340`) and fix it. Prove it: an assertion that the drawn subitem text is the full string.

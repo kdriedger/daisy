@@ -87,13 +87,29 @@ if sel e8; then
             && ok "e8: the File popup is drawn below the bar with its item lit" \
             || bad "e8 popup: the captured frame does not show the popup"
     fi
-    # keyboard alone: File's popup opened by the click, then Down (lit row wraps - one item),
-    # Return: the menu activates the lit row and the program sees WM_COMMAND 102, no WM_KEYDOWN.
-    out=$(gui_exe e8 tests/linux/gui/e8_menu.c "300:move:60,50 360:down:1 380:up:1 440:keydown:0x28 480:keydown:0x0d 520:close" 120); rc=$?
+    # keyboard alone, one level down: File's popup opened by the click, Down moves to the
+    # Recent submenu row, Return opens the child popup, Return activates its only item: the
+    # program sees WM_COMMAND 301, no WM_KEYDOWN.
+    out=$(gui_exe e8 tests/linux/gui/e8_menu.c "300:move:60,50 360:down:1 380:up:1 440:keydown:0x28 480:keydown:0x0d 520:keydown:0x0d 560:close" 120); rc=$?
     if [ $rc -ne 0 ]; then bad "e8 keys: exit $rc"
-    elif ! printf '%s\n' "$out" | grep -qx 'e8 command 1 id 102 keys 0'; then
-        printf '%s\n' "$out" | grep -E '^e8 ' | tail -6; bad "e8 keys: Down + Return did not reach File > Open"
-    else ok "e8: Down + Return reaches File > Open by keyboard, and the menu swallows the keys"; fi
+    elif ! printf '%s\n' "$out" | grep -qx 'e8 command 1 id 301 keys 0'; then
+        printf '%s\n' "$out" | grep -E '^e8 ' | tail -6; bad "e8 keys: Down + Return + Return did not reach File > Recent > One"
+    else ok "e8: Down + Return descends into the Recent submenu and Return takes its item, keys swallowed"; fi
+    # the child popup is painted: after the descent (and no second Return, which would activate
+    # the child's item and close the menu) the frame has two popup faces - File's at y 20..60 and
+    # Recent's below it at y 60..80 - with the row on the path lit at each level. The parent alone
+    # is two rows tall, so a lit band at y 60..80 can only be the child.
+    out=$(gui_exe e8 tests/linux/gui/e8_menu.c "300:move:60,50 360:down:1 380:up:1 440:keydown:0x28 480:keydown:0x0d 620:close" 120); rc=$?
+    if [ $rc -ne 0 ]; then bad "e8 nested: exit $rc"
+    else
+        $PY tests/linux/gui/pngcheck.py "$B/e8.png" 320x200 \
+            count:8,20,168,40,d4d0c8,20 \
+            count:8,40,168,60,0a246a,100 \
+            count:8,60,168,80,d4d0c8,20 \
+            count:8,60,168,80,0a246a,100 \
+            && ok "e8: the Recent submenu is drawn below File's popup, both rows on the path lit" \
+            || bad "e8 nested: the captured frame does not show the child popup"
+    fi
     # Right walks the bar to Help and switches the open popup; Return takes its About (201).
     out=$(gui_exe e8 tests/linux/gui/e8_menu.c "300:move:60,50 360:down:1 380:up:1 440:keydown:0x27 480:keydown:0x0d 520:close" 120); rc=$?
     if [ $rc -ne 0 ]; then bad "e8 arrows: exit $rc"

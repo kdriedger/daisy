@@ -42,8 +42,13 @@ typedef struct lgwin {
      * origin - what WM_* lParam points and GetClientRect start from - is (0, mh), and children
      * composite below it. mh is 0 for a window without a menu. */
     int mh, mhot;
-    int mopen;                           /* index of the bar item whose popup is open, -1 when none */
-    int mpop;                            /* hot item inside the open popup, -1 when none */
+    /* The open menu path: mp[0] is the bar item whose popup is open (-1 when none), and each
+     * deeper entry is the hot item inside the popup one level up, so a submenu is mp[1], the
+     * item lit in it mp[2], and so on.  A path of depth 1 is the plain popup. */
+    int mopen;                           /* = mp[0], kept for the bar code that reads it */
+    int mpop;                            /* = the hot item at the deepest level, -1 when none */
+    int md;                              /* path length: 0 when no popup is open */
+    int mp[8];                           /* mp[0] bar item, mp[1] row in popup 1, mp[2] row in popup 2, ... */
     uint32_t style, ex;
     uint16_t cls[128], title[512];
     wndproc proc; void *inst; void *menu;
@@ -101,6 +106,7 @@ int  lg_menu_hit(lgwin *w, int x, int y); /* the menu bar item under a surface p
 int  lg_menu_click(lgwin *w, int x, int y); /* a click at a surface point: 1 if the menu took it */
 void lg_menu_pop_paint(lgwin *w);        /* draw the open popup over the bar */
 int  lg_menu_pop_hit(lgwin *w, int x, int y); /* the open popup's item under a surface point, or -1 */
+int  lg_menu_pop_level(lgwin *w, int x, int y, int *item); /* deepest popup under a point: its level, or -1 */
 int  lg_menu_key(lgwin *w, uint32_t vk);  /* a keydown while the menu is live: 1 if the menu took it */
 void lg_active(lgwin *w, int on);
 uint64_t lg_now(void);

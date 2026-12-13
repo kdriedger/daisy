@@ -710,11 +710,19 @@ void menu_hover(lgwin *t, int x, int y) {
      * and moving into the popup lights the row under the pointer */
     if (hit != t->mhot) {
         t->mhot = hit;
-        if (t->mopen >= 0 && hit >= 0) t->mopen = hit;
+        if (t->md > 0 && hit >= 0) {
+            t->md = 1; t->mp[0] = hit; t->mp[1] = 0;
+            t->mopen = hit; t->mpop = 0; t->pxdirty = 1;
+        }
         t->pxdirty = 1;
     }
-    int pop = t->mopen >= 0 ? lg_menu_pop_hit(t, x, y + t->mh) : -1;
-    if (t->mopen >= 0 && t->mpop != pop) { t->mpop = pop; t->pxdirty = 1; }
+    if (t->md <= 0) return;
+    /* the deepest popup under the pointer; a row that has a submenu opens it on hover, as a
+     * Windows menu does, and a pointer over an outer popup trims the deeper ones back */
+    int it, lev = lg_menu_pop_level(t, x, y + t->mh, &it);
+    if (lev < 0) return;
+    if (lev + 1 == t->md && t->mp[t->md] != it) { t->mp[t->md] = it; t->mpop = it; t->pxdirty = 1; }
+    else if (lev + 1 < t->md) { t->md = lev + 1; t->mp[t->md] = it; t->mpop = it; t->pxdirty = 1; }
 }
 
 /* one motion message, in the client space of the top window it belongs to */

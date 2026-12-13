@@ -23,6 +23,8 @@ static const wchar16 TITLE[] = {'d','a','i','s','y',' ','e','8',0};
 static const wchar16 FILE_[] = {'F','i','l','e',0};
 static const wchar16 HELP_[] = {'H','e','l','p',0};
 static const wchar16 OPEN_[] = {'O','p','e','n','.','.','.',0};
+static const wchar16 RECENT_[] = {'R','e','c','e','n','t',0};
+static const wchar16 SUB1_[] = {'O','n','e',0};
 static int g_cmd = 0, g_cmd_id = 0, g_keys = 0;
 
 #define WM_KEYDOWN 0x0100
@@ -48,8 +50,10 @@ int main(void) {
 
     /* the menu is set after the window exists, the way a program loading it from a resource does:
      * the client area must shrink by the bar, and the window rect must not change */
-    HMENU bar = CreateMenu(), file = CreatePopupMenu(), help = CreatePopupMenu();
+    HMENU bar = CreateMenu(), file = CreatePopupMenu(), help = CreatePopupMenu(), recent = CreatePopupMenu();
+    AppendMenuW(recent, MF_STRING, 301, SUB1_);
     AppendMenuW(file, MF_STRING, 102, OPEN_);
+    AppendMenuW(file, MF_POPUP, (u64)recent, RECENT_);   /* row 1 of File: a submenu */
     AppendMenuW(help, MF_STRING, 201, (const wchar16 *)L"About");
     AppendMenuW(bar, MF_POPUP, (u64)file, FILE_);
     AppendMenuW(bar, MF_POPUP, (u64)help, HELP_);
@@ -74,9 +78,10 @@ int main(void) {
     printf("e8 command %d id %d keys %d\n", g_cmd, g_cmd_id, g_keys);
     /* a run that clicked nothing is a frame-only run (the popup is left open for the capture);
      * a run that clicked or typed must have got the item's id, which run.sh also greps for:
-     * 102 is File > Open, 201 Help > About after Right on the bar. While the menu is live the
+     * 102 is File > Open, 201 Help > About after Right on the bar, 301 File > Recent > One one
+     * level down. While the menu is live the
      * program gets no WM_KEYDOWN at all - the menu consumed them (keys must stay 0). */
-    if (g_cmd && g_cmd_id != 102 && g_cmd_id != 201) { printf("e8 FAIL no WM_COMMAND from the menu\n"); return 1; }
+    if (g_cmd && g_cmd_id != 102 && g_cmd_id != 201 && g_cmd_id != 301) { printf("e8 FAIL no WM_COMMAND from the menu\n"); return 1; }
     if (g_cmd && g_keys) { printf("e8 FAIL the menu forwarded its keys to the program\n"); return 1; }
     printf("e8 ok\n");
     return 0;

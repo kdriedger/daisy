@@ -1030,47 +1030,100 @@ void lg_menu_paint(lgwin *w) {
  * popup is open (-1 = none); clicking an item inside it posts WM_COMMAND with the item's id, the
  * same message an accelerator sends, so a program has one path to its commands. */
 #define MENU_POP_H 20
-static hmenu *open_menu(lgwin *w) { hmenu *m = win_menu(w); return m && w->mopen >= 0 && w->mopen < m->n ? HM(m->i[w->mopen].sub) : 0; }
-static int pop_x0(lgwin *w) { hmenu *m = win_menu(w); int x0 = 8, x1;
-    if (m && w->mopen >= 0 && menu_item_rect(m, w->mopen, &x0, &x1)) ;
-    return x0; }
-/* the popup's item under a surface point, or -1: rows run from the bar's height down */
-int lg_menu_pop_hit(lgwin *w, int x, int y) {
-    hmenu *p = open_menu(w);
-    if (!p || y < MENU_BAR_H) return -1;
-    int i = (y - MENU_BAR_H) / MENU_POP_H;
+/* The menu path helpers: menu is the popup at the deepest open level, and a nested popup starts
+ * where its parent item does and one row-height below it, which is what a Windows submenu does. */
+static hmenu *menu_at(lgwin *w, int d) {
+    hmenu *m = win_menu(w);
+    for (int k = 0; k <= d && m; k++) {
+        if (w->mp[k] < 0 || w->mp[k] >= m->n) return 0;
+        m = HM(m->i[w->mp[k]].sub);
+    }
+    return m;
+}
+static hmenu *open_menu(lgwin *w) { return w->md > 0 ? menu_at(w, w->md - 1) : 0; }
+/* where the popup at depth d starts: x at its parent item, y below the parent's row (or below the bar) */
+static int pop_y(lgwin *w, int d) {
+    if (d <= 0) return MENU_BAR_H;
+    /* a child drops below the row that opened it: mp[d] is the lit row of the popup at d-1 */
+    return pop_y(w, d - 1) + (w->mp[d] + 1) * MENU_POP_H;
+}
+static int pop_x0(lgwin *w, int d) {
+    hmenu *m = win_menu(w);
+    int x0 = 8, x1;
+    if (d <= 0 || !m) return x0;
+    if (menu_item_rect(m, w->mp[0], &x0, &x1)) ;
+    /* each deeper popup is indented from its parent, so the stack reads as one and stays on screen */
+    for (int k = 1; k < d; k++) x0 += 20;
+    return x0;
+}
+/* the item of the popup at depth d under a surface point, or -1 */
+static int pop_hit_d(lgwin *w, int d, int x, int y) {
+    hmenu *p = menu_at(w, d);
+    if (!p) return -1;
+    int y0 = pop_y(w, d);
+    if (y < y0) return -1;
+    int i = (y - y0) / MENU_POP_H;
     if (i < 0 || i >= p->n) return -1;
-    int x0 = pop_x0(w);
+    int x0 = pop_x0(w, d);
     return x >= x0 && x < x0 + 160 ? i : -1;
 }
-void lg_menu_pop_paint(lgwin *w) {
-    hmenu *p = open_menu(w);
-    if (!p || !w->px) return;
-    gdc *d = lg_dc_window(w); if (!d) return;
-    int x0 = pop_x0(w), pw = 160, ph = p->n * MENU_POP_H;
-    lg_fill_rect(d, x0, MENU_BAR_H, pw, ph, 0xd4d0c8);
+/* the deepest popup that contains the point: (level, item), level -1 when none */
+static int pop_hit(lgwin *w, int x, int y, int *item) {
+    int level = -1, it = -1;
+    for (int d = 0; d < w->md; d++) {
+        int i = pop_hit_d(w, d, x, y);
+        if (i >= 0) { level = d; it = i; }
+    }
+    if (item) *item = it;
+    return level;
+}
+/* the popup's item under a surface point, or -1: rows run from the bar's height down */
+int lg_menu_pop_hit(lgwin *w, int x, int y) { int it; int l = pop_hit(w, x, y, &it); return l >= 0 ? it : -1; }
+int lg_menu_pop_level(lgwin *w, int x, int y, int *item) { return pop_hit(w, x, y, item); }
+static void pop_paint_d(lgwin *w, gdc *d, int dep) {
+    hmenu *p = menu_at(w, dep);
+    if (!p) return;
+    int x0 = pop_x0(w, dep), y0 = pop_y(w, dep), pw = 160, ph = p->n * MENU_POP_H;
+    lg_fill_rect(d, x0, y0, pw, ph, 0xd4d0c8);
     /* the drop shadow's edge, then the raised border: light top/left, dark bottom/right */
-    lg_fill_rect(d, x0 + pw, MENU_BAR_H + 2, 2, ph, 0x404040);
-    lg_fill_rect(d, x0 + 2, MENU_BAR_H + ph, pw, 2, 0x404040);
-    lg_fill_rect(d, x0, MENU_BAR_H, pw, 1, 0xffffff); lg_fill_rect(d, x0, MENU_BAR_H, 1, ph, 0xffffff);
-    lg_fill_rect(d, x0, MENU_BAR_H + ph - 1, pw, 1, 0x808080); lg_fill_rect(d, x0 + pw - 1, MENU_BAR_H, 1, ph, 0x808080);
+    lg_fill_rect(d, x0 + pw, y0 + 2, 2, ph, 0x404040);
+    lg_fill_rect(d, x0 + 2, y0 + ph, pw, 2, 0x404040);
+    lg_fill_rect(d, x0, y0, pw, 1, 0xffffff); lg_fill_rect(d, x0, y0, 1, ph, 0xffffff);
+    lg_fill_rect(d, x0, y0 + ph - 1, pw, 1, 0x808080); lg_fill_rect(d, x0 + pw - 1, y0, 1, ph, 0x808080);
+    int hot = w->mp[dep + 1];   /* the row that opened the next level stays lit, as on Windows */
     for (int i = 0; i < p->n; i++) {
-        int y = MENU_BAR_H + i * MENU_POP_H;
+        int y = y0 + i * MENU_POP_H;
         if (!p->i[i].str && !p->i[i].sub) { lg_fill_rect(d, x0 + 4, y + 9, pw - 8, 1, 0x808080); continue; }
-        if (i == w->mpop) lg_fill_rect(d, x0 + 2, y + 1, pw - 4, MENU_POP_H - 2, 0x0a246a);
+        if (i == hot) lg_fill_rect(d, x0 + 2, y + 1, pw - 4, MENU_POP_H - 2, 0x0a246a);
         if (p->i[i].str) {
-            lg_text_colors(d, i == w->mpop ? 0xffffff : 0x000000, 0);
+            lg_text_colors(d, i == hot ? 0xffffff : 0x000000, 0);
             int32_t sz[2] = {0, 0}; lg_text_size(d, p->i[i].str, u16_len(p->i[i].str), sz);
             lg_text(d, x0 + 24, y + (MENU_POP_H - sz[1]) / 2, p->i[i].str, u16_len(p->i[i].str));
         }
+        if (p->i[i].sub)     /* the arrow every submenu row carries: a right-pointing triangle */
+            for (int k = 0; k < 4; k++) lg_fill_rect(d, x0 + pw - 14 + k, y + 10 - k, 1, 1 + 2 * k, 0x000000);
     }
+}
+void lg_menu_pop_paint(lgwin *w) {
+    if (w->md <= 0 || !w->px) return;
+    gdc *d = lg_dc_window(w); if (!d) return;
+    for (int dep = 0; dep < w->md; dep++) pop_paint_d(w, d, dep);
     lg_dc_free(d);
 }
 /* closing the popup repaints what it covered: the popup was drawn into the window surface over
  * the client, so the client has to be asked for those pixels again, not just the bar redrawn */
 static void menu_pop_close(lgwin *w) {
-    w->mopen = -1; w->mpop = -1; w->pxdirty = 1;
+    w->md = 0; w->mopen = -1; w->mpop = -1;
+    for (int k = 0; k < 8; k++) w->mp[k] = -1;
+    w->pxdirty = 1;
     lg_invalidate(w, 0, 0);
+}
+/* the path is the state: mp[0..md) is what is open, and mopen/mpop mirror its ends for the code
+ * that only ever cared about the first popup */
+static void path_sync(lgwin *w) {
+    w->mopen = w->md > 0 ? w->mp[0] : -1;
+    w->mpop = w->md > 0 ? w->mp[w->md] : -1;   /* the lit row: one past the last open level */
+    w->pxdirty = 1;
 }
 /* a click on the bar or on an open popup.  Returns 1 when the click was the menu's (the program
  * gets WM_COMMAND for an item, or nothing for the bar itself), 0 when it belongs to the client. */
@@ -1079,20 +1132,34 @@ int lg_menu_click(lgwin *w, int x, int y) {
     if (!m || w->mh <= 0) return 0;
     if (y < MENU_BAR_H) {                      /* the bar: toggle the clicked item's popup */
         int hit = lg_menu_hit(w, x, y);
-        w->mopen = (hit >= 0 && hit == w->mopen) ? -1 : hit;
-        w->mpop = -1;
-        if (w->mopen >= 0) w->mpop = lg_menu_pop_hit(w, x, y);   /* a click on the bar's edge lights nothing */
-        if (w->mopen >= 0 && w->mpop < 0) w->mpop = 0;           /* opened by the keyboard, the first row is the start */
-        w->pxdirty = 1;
+        if (hit >= 0 && hit == w->mopen && w->md > 0) { menu_pop_close(w); w->pxdirty = 1; return 1; }
+        w->md = 0;
+        for (int k = 0; k < 8; k++) w->mp[k] = -1;
+        if (hit >= 0) {
+            w->md = 1; w->mp[0] = hit;
+            int i = lg_menu_pop_hit(w, x, y);
+            w->mp[1] = i >= 0 ? i : 0;             /* opened by the keyboard, the first row is the start */
+        }
+        path_sync(w);
+        return 1;
+    }
+    int it, lev = w->md > 0 ? pop_hit(w, x, y, &it) : -1;
+    if (lev < 0) { menu_pop_close(w); return 0; }  /* a click outside closes it */
+    if (lev < w->md - 1) {                         /* a click on an outer popup: trim back to it */
+        w->md = lev + 1; w->mp[w->md] = it; path_sync(w);
         return 1;
     }
     hmenu *p = open_menu(w);
-    if (!p) return 0;
-    int i = lg_menu_pop_hit(w, x, y);
-    if (i < 0) { menu_pop_close(w); return 0; }  /* a click outside closes it */
-    if (p->i[i].sub) return 1;                  /* a nested popup: not this run's slice */
+    if (p->i[it].sub) {                           /* a submenu item: open the child popup */
+        if (w->md >= 8) return 1;
+        w->mp[lev + 1] = it;                      /* the item that opened it stays lit */
+        w->md++;
+        w->mp[w->md] = 0;                         /* the child's first row starts lit */
+        path_sync(w);
+        return 1;
+    }
     menu_pop_close(w);
-    if (p->i[i].id) lg_post((uint64_t)w, 0x0111, (uint64_t)p->i[i].id, 0);   /* WM_COMMAND */
+    if (p->i[it].id) lg_post((uint64_t)w, 0x0111, (uint64_t)p->i[it].id, 0);   /* WM_COMMAND */
     return 1;
 }
 /* ---- the keyboard on the menu ---------------------------------------------------------------
@@ -1104,40 +1171,50 @@ int lg_menu_click(lgwin *w, int x, int y) {
 static void pop_move(lgwin *w, int step) {
     hmenu *p = open_menu(w);
     if (!p) return;
-    int i = w->mpop;
+    int i = w->mp[w->md];
     for (int k = 0; k < p->n; k++) {                 /* skip separators, wrap around */
         i = (i + step + p->n) % p->n;
         if (p->i[i].str || p->i[i].sub) break;
     }
-    w->mpop = i; w->pxdirty = 1;
+    w->mp[w->md] = i; path_sync(w);
+}
+/* Return on a submenu item opens the child popup (the same path a click takes); on a command it
+ * posts WM_COMMAND with the item's id, which is the single path a program's commands come by. */
+static void pop_activate(lgwin *w) {
+    hmenu *p = open_menu(w);
+    int i = w->mp[w->md];
+    if (!p || i < 0 || i >= p->n) return;
+    if (p->i[i].sub) {
+        if (w->md >= 8) return;
+        w->mp[w->md + 1] = i; w->md++; w->mp[w->md] = 0; path_sync(w);
+        return;
+    }
+    int id = p->i[i].id;
+    menu_pop_close(w);
+    if (id) lg_post((uint64_t)w, 0x0111, (uint64_t)id, 0);
 }
 int lg_menu_key(lgwin *w, uint32_t vk) {
     hmenu *m = win_menu(w);
     if (!m || w->mh <= 0) return 0;
-    hmenu *p = open_menu(w);
     switch (vk) {
-    case 0x1b:                                      /* Escape: close the popup, then leave the bar */
-        if (p) { menu_pop_close(w); return 1; }
+    case 0x1b:                                      /* Escape: close one level, then leave the bar */
+        if (w->md > 1) { w->md--; path_sync(w); return 1; }
+        if (w->md == 1) { menu_pop_close(w); return 1; }
         if (w->mopen >= 0) { w->mopen = -1; w->pxdirty = 1; return 1; }
         return 0;
     case 0x27: case 0x25:                            /* Right / Left along the bar */
-        if (!p) return 0;
-        w->mopen = (w->mopen + (vk == 0x27 ? 1 : m->n - 1)) % m->n;
-        w->mpop = 0; w->mhot = w->mopen; w->pxdirty = 1;
+        if (w->md <= 0) return 0;
+        w->mp[0] = (w->mp[0] + (vk == 0x27 ? 1 : m->n - 1)) % m->n;
+        w->md = 1; w->mp[1] = 0; w->mhot = w->mp[0]; path_sync(w);
         return 1;
-    case 0x28: case 0x26:                            /* Down / Up inside the popup */
-        if (!p) return 0;
+    case 0x28: case 0x26:                            /* Down / Up inside the deepest popup */
+        if (w->md <= 0) return 0;
         pop_move(w, vk == 0x28 ? 1 : -1);
         return 1;
-    case 0x0d: {                                    /* Return: activate the lit row */
-        if (!p) return 0;
-        int i = w->mpop;
-        if (i < 0 || i >= p->n) return 0;
-        if (p->i[i].sub) return 1;                   /* nested popup: not this slice */
-        menu_pop_close(w);
-        if (p->i[i].id) lg_post((uint64_t)w, 0x0111, (uint64_t)p->i[i].id, 0);
+    case 0x0d:                                      /* Return: activate the lit row */
+        if (w->md <= 0) return 0;
+        pop_activate(w);
         return 1;
-    }
     }
     return 0;
 }
