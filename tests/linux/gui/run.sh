@@ -154,7 +154,7 @@ if sel e8; then
     fi
 fi
 
-# ---- e7: the list view's callback text ------------------------------------------------------
+# ---- e7: the list view's callback text, and the teardown order --------------------------------
 if sel e7; then
     echo "== e7 list view"
     out=$(gui_exe e7 tests/linux/gui/e7_listview.c "600:close" 120); rc=$?
@@ -162,6 +162,11 @@ if sel e7; then
     if [ $rc -ne 0 ]; then bad "e7: exit $rc"
     elif ! printf '%s\n' "$out" | grep -qx 'e7 ok'; then bad "e7: the program reported failed checks"
     elif ! printf '%s\n' "$out" | grep -q 'e7 items 2 dispinfo'; then bad "e7: the list view never asked for text"
+    # DestroyWindow notifies the parent first (the list view is still there to answer
+    # LVCF_WIDTH | LVCF_ORDER), and WM_NCDESTROY reaches child then parent.
+    elif ! printf '%s\n' "$out" | grep -q 'e7 destroy col 1 width 120 order 0 alive 1 kid_nc 1 parent_nc 1 kid_first 1 kid_destroy 1'; then
+        printf '%s\n' "$out" | grep -E '^e7 ' | tail -4
+        bad "e7: teardown order - the parent's WM_DESTROY must run with its children alive, and WM_NCDESTROY must reach child then parent"
     else
         $PY tests/linux/gui/pngcheck.py "$B/e7.png" 240x160 \
             ink:0,18,240,36,ffffff,100 \

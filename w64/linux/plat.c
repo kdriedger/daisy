@@ -435,7 +435,10 @@ static void composite_kids(lgwin *w) {
  * no-op, and the outer present uploads what the inner one painted. */
 static int g_in_present;
 void lp_present(lgwin *w) {
-    if (!w->sw || !w->tx || !w->px || w->dead) return;
+    /* w->dying: a window being torn down must not present. Its children are destroyed mid-frame,
+     * and a present from inside destroy_win would overwrite g_snap - the last frame atexit(lp_dump)
+     * writes to DAISY_SHOT - with a half-destroyed one. */
+    if (!w->sw || !w->tx || !w->px || w->dead || w->dying) return;
     if (!w->pxdirty || g_in_present) return;
     g_in_present = 1;
     if (!w->client) {

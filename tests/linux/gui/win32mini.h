@@ -43,10 +43,12 @@ typedef struct { u32 mask; int iItem, iSubItem; u32 state, stateMask; int pad; w
 #define LVM_SETITEMCOUNT (LVM_FIRST + 47)
 #define LVM_INSERTITEMW (LVM_FIRST + 77)
 #define LVM_INSERTCOLUMNW (LVM_FIRST + 97)
+#define LVM_GETCOLUMNW (LVM_FIRST + 95)
 #define LVIF_TEXT 0x1
 #define LVIF_PARAM 0x4
 #define LVCF_WIDTH 0x2
 #define LVCF_TEXT 0x4
+#define LVCF_ORDER 0x20
 #define LVN_GETDISPINFOW ((u32)((0 - 100) - 77))
 /* Direct3D 9: the one export, and the type it hands back (tests/linux/d3d9/d3d9.h declares the rest) */
 #define DAISY_WIN32_DECL_D3D9

@@ -148,9 +148,18 @@ int64_t lg_send(lgwin *w, uint32_t m, uint64_t wp, int64_t lp) {
 static void destroy_win(lgwin *w) {
     if (!lg_win(w) || w->dying) return;
     w->dying = 1;
-    /* children first, as Windows destroys them with the parent */
-    while (w->kids) destroy_win(w->kids);
+    /* WM_DESTROY first, while the children are still alive: DestroyWindow on Windows notifies the
+     * parent before it destroys what it owns, and a parent's WM_DESTROY handler is allowed to talk
+     * to its children (7zFM's CPanel::OnDestroy asks its list view for its column widths). Children
+     * destroyed first leave those handles stale, and the program's SendMessage gets 0 for a window
+     * that still exists on Windows. */
     lg_send(w, 0x0002, 0, 0);                    /* WM_DESTROY: the program's chance to PostQuitMessage */
+    /* then the children, as Windows destroys them with the parent */
+    while (w->kids) destroy_win(w->kids);
+    /* WM_NCDESTROY before w->dead: lg_send drops messages for a dead window (lg_win() checks it),
+     * so marking it dead first meant WM_NCDESTROY - the message a C++ window class frees its object
+     * in - was never delivered to anything. w->dying already blocks re-entry. */
+    lg_send(w, 0x0082, 0, 0);                    /* WM_NCDESTROY: the last message, where a C++ class frees its object */
     w->dead = 1;
     lg_kill_timer(w, 0);
     if (g_focus == w) g_focus = 0;
@@ -160,7 +169,6 @@ static void destroy_win(lgwin *w) {
      * one child went away would leave the parent painting into a freed buffer. A child that fails
      * WM_CREATE is the common case, and it must cost the parent nothing. */
     if (!w->parent) lp_close(w);
-    lg_send(w, 0x0082, 0, 0);                    /* WM_NCDESTROY: the last message, where a C++ class frees its object */
     unreg(w); free(w);
 }
 
@@ -1816,6 +1824,10 @@ static int64_t WINAPI64 lv_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
         if (wp >= (uint64_t)t->nc) return 0;
         uint8_t *p = (uint8_t *)(uintptr_t)lp; lvc *c = &t->c[wp]; int mk = (int)l32(p, 0);
         if (mk & 2) *(int *)(p + 8) = c->w; if (mk & 1) *(int *)(p + 4) = c->fmt; if (mk & 8) *(int *)(p + 28) = (int)wp;
+        /* LVCF_ORDER (0x20): iOrder is the column's own index, at offset 36 (0x24) on x64. A
+         * program that saves its column layout asks for LVCF_WIDTH | LVCF_ORDER and reads both
+         * fields back; leaving iOrder unwritten hands it whatever was on its stack. */
+        if (mk & 0x20) *(int *)(p + 36) = (int)wp;
         if ((mk & 4) && l64(p, 16) && m == 0x105f && c->s) { uint16_t *dst = (uint16_t *)(uintptr_t)l64(p, 16); int k = imin_(u16_len(c->s), (int)l32(p, 24) - 1); if (k > 0) memcpy(dst, c->s, (size_t)k * 2); dst[k] = 0; }
         return 1; }
     case 0x101c: if (wp < (uint64_t)t->nc) { free(t->c[wp].s); memmove(t->c + wp, t->c + wp + 1, sizeof(lvc) * (size_t)(t->nc - wp - 1)); t->nc--; lg_invalidate(w, 0, 1); } return 1;

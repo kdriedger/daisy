@@ -1,11 +1,16 @@
 /* e7: a SysListView32 whose cells carry LPSTR_TEXTCALLBACK. The text lives in this program, so
  * the list has to ask for it with LVN_GETDISPINFOW - and what it answers has to reach the frame.
  * Headless: DAISY_SHOT writes the client area to a PNG the test checks for text pixels.
+ *
+ * It also grades the teardown: DestroyWindow notifies the parent first (its WM_DESTROY handler may
+ * still talk to its children - that is what 7zFM's CPanel::OnDestroy does when it saves the list
+ * view's column layout), and WM_NCDESTROY reaches every window, child before parent.
  */
 #include "win32mini.h"
 
 static int g_disp;
 static const wchar16 CLASS[] = {'D','a','i','s','y','E','7',0};
+static const wchar16 KIDCLASS[] = {'D','a','i','s','y','E','7','K','i','d',0};
 static const wchar16 TITLE[] = {'d','a','i','s','y',' ','e','7',0};
 static const wchar16 LVCLASS[] = {'S','y','s','L','i','s','t','V','i','e','w','3','2',0};
 static const wchar16 COL0[] = {'N','a','m','e',0}, COL1[] = {'S','i','z','e',0};
@@ -14,7 +19,19 @@ static const wchar16 N0[] = {'a','l','p','h','a',0}, N1[] = {'b','e','t','a',0};
  * pszText as char*, so a LVITEMW handed to it stores only the first character. */
 #define LVM_SETITEMW_W (LVM_FIRST + 76)
 static const wchar16 SUB1[] = {'b','e','t','a','-','l','o','n','g',0};
-static HWND g_lv;
+static HWND g_lv, g_kid;
+/* the teardown ledger: a sequence number per WM_NCDESTROY, so the order is checkable, not just
+ * the fact that it happened */
+static int g_seq, g_kid_nc, g_parent_nc, g_kid_seq, g_parent_seq, g_kid_destroy;
+static int g_lv_alive_in_destroy, g_col_ret, g_col_w, g_col_ord;
+
+static LRESULT __stdcall kidproc(HWND h, u32 m, WPARAM wp, LPARAM lp) {
+    switch (m) {
+    case WM_DESTROY: g_kid_destroy++; return 0;
+    case 0x0082: g_kid_nc++; g_kid_seq = ++g_seq; return 0;      /* WM_NCDESTROY */
+    }
+    return DefWindowProcW(h, m, wp, lp);
+}
 
 static LRESULT __stdcall wndproc(HWND h, u32 m, WPARAM wp, LPARAM lp) {
     switch (m) {
@@ -33,23 +50,43 @@ static LRESULT __stdcall wndproc(HWND h, u32 m, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_CLOSE: DestroyWindow(h); return 0;
-    case WM_DESTROY: PostQuitMessage(0); return 0;
+    case WM_DESTROY: {
+        /* the parent's own WM_DESTROY: on Windows the children are still there, so a
+         * SendMessage to one must reach it. LVCF_WIDTH | LVCF_ORDER is what 7zFM asks for. */
+        LVCOLUMNW c;
+        memset(&c, 0, sizeof c);
+        c.mask = LVCF_WIDTH | LVCF_ORDER;
+        c.cx = -1; c.iOrder = -1;
+        LRESULT r = SendMessageW(g_lv, LVM_GETCOLUMNW, 0, (LPARAM)&c);
+        g_col_ret = (int)r; g_col_w = c.cx; g_col_ord = c.iOrder;
+        g_lv_alive_in_destroy = (int)(SendMessageW(g_lv, LVM_GETITEMCOUNT, 0, 0) >= 0 && r == 1);
+        PostQuitMessage(0);
+        return 0;
+    }
+    case 0x0082: g_parent_nc++; g_parent_seq = ++g_seq; return 0;   /* WM_NCDESTROY */
     }
     return DefWindowProcW(h, m, wp, lp);
 }
 
 int main(void) {
     WNDCLASSEXW wc; MSG msg;
+    int bad = 0;
     memset(&wc, 0, sizeof wc);
     wc.cbSize = sizeof wc;
     wc.lpfnWndProc = (void *)wndproc;
     wc.hbrBackground = CreateSolidBrush(0xffffff);
     wc.lpszClassName = CLASS;
     if (!RegisterClassExW(&wc)) { printf("e7 FAIL RegisterClass\n"); return 1; }
+    wc.lpfnWndProc = (void *)kidproc;
+    wc.lpszClassName = KIDCLASS;
+    if (!RegisterClassExW(&wc)) { printf("e7 FAIL RegisterClass kid\n"); return 1; }
     HWND h = CreateWindowExW(0, CLASS, TITLE, WS_OVERLAPPEDWINDOW, 60, 60, 240, 160, 0, 0, 0, 0);
     if (!h) { printf("e7 FAIL CreateWindow\n"); return 1; }
     g_lv = CreateWindowExW(0, LVCLASS, 0, WS_CHILD | WS_VISIBLE | LVS_REPORT, 0, 0, 240, 120, h, (HMENU)100, 0, 0);
     if (!g_lv) { printf("e7 FAIL CreateWindow list view\n"); return 1; }
+    /* not WS_VISIBLE: it is composited nowhere, but it is still a child the parent destroys */
+    g_kid = CreateWindowExW(0, KIDCLASS, 0, WS_CHILD, 0, 0, 10, 10, h, (HMENU)101, 0, 0);
+    if (!g_kid) { printf("e7 FAIL CreateWindow kid\n"); return 1; }
     LVCOLUMNW c;
     memset(&c, 0, sizeof c);
     c.mask = LVCF_WIDTH | LVCF_TEXT;
@@ -83,6 +120,17 @@ int main(void) {
     if (n != 2) { printf("e7 FAIL item count\n"); return 1; }
     if (g_disp < 2) { printf("e7 FAIL the list never asked for callback text\n"); return 1; }
     while (GetMessageW(&msg, 0, 0, 0)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
+    /* the teardown, after DestroyWindow returned: what the parent saw from inside its own
+     * WM_DESTROY, and who got WM_NCDESTROY in which order */
+    printf("e7 destroy col %d width %d order %d alive %d kid_nc %d parent_nc %d kid_first %d kid_destroy %d\n",
+           g_col_ret, g_col_w, g_col_ord, g_lv_alive_in_destroy, g_kid_nc, g_parent_nc,
+           (g_kid_seq && g_parent_seq && g_kid_seq < g_parent_seq), g_kid_destroy);
+    if (g_col_ret != 1) { printf("e7 FAIL the list view was already gone in the parent's WM_DESTROY\n"); bad = 1; }
+    if (g_col_w != 120) { printf("e7 FAIL LVCF_WIDTH read back %d, wanted 120\n", g_col_w); bad = 1; }
+    if (g_col_ord != 0) { printf("e7 FAIL LVCF_ORDER read back %d, wanted 0\n", g_col_ord); bad = 1; }
+    if (g_kid_nc != 1 || g_parent_nc != 1) { printf("e7 FAIL WM_NCDESTROY kid %d parent %d, wanted 1 each\n", g_kid_nc, g_parent_nc); bad = 1; }
+    if (!(g_kid_seq && g_parent_seq && g_kid_seq < g_parent_seq)) { printf("e7 FAIL WM_NCDESTROY reached the parent before the child\n"); bad = 1; }
+    if (bad) return 1;
     printf("e7 ok\n");
     return 0;
 }

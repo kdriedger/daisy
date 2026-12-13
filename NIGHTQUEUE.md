@@ -45,9 +45,14 @@ idles in `GetMessage` instead of spinning. Commits `63035b6` (dirty vs pxdirty) 
    assertion on the second half of its column (`ink:150,18,180,36,...,60`; FAILs 0 before, 121 after).
    Still open if wanted: the ANSI `LVM_SETITEM` path could convert a byte string properly for a program
    that really sends ANSI.
-4. `[ ]` **WM_CLOSE must end 7zfm.** Closing the window leaves the process alive, so no exit-time `DAISY_SHOT` and
-   no clean shutdown. Find whether 7zfm's own handler posts WM_QUIT or the runtime drops the message, and fix the
-   runtime side if it is the runtime's fault.
+4. `[x]` **WM_CLOSE must end 7zfm.** (`HASH`) The process did stay alive, and it was the runtime: `destroy_win`
+   (`w64/linux/u32.c`) destroyed the children *before* sending the parent `WM_DESTROY`, so `CPanel::OnDestroy`'s
+   `SaveListViewInfo` asked the already-freed list view for `LVCF_WIDTH | LVCF_ORDER`, got 0, and threw
+   `int(1)` (`0xe06d7363`) - `_exit(71)` from `w64/seh.c`, before `PostQuitMessage(0)` and `atexit(lp_dump)`.
+   Fixed by notifying the parent first (as `DestroyWindow` does on Windows) and delivering `WM_NCDESTROY`
+   before `w->dead = 1` (it used to be dropped for every window, since `lg_send` refuses a dead one).
+   `LVM_GETCOLUMNW` also writes `iOrder` for `LVCF_ORDER` now, and `lp_present` skips a `dying` window so the
+   final frame is not overwritten with a half-destroyed one. e7 proves the order; 7zFM exits 0 with a shot.
 5. `[ ]` **The remaining missing imports 7zfm asks for:** `USER32 DrawEdge, GetPropW, SetPropW, RemovePropW,
    InsertMenuItemW`; `GDI32 CreateBitmapIndirect`; `KERNEL32 FreeResource`; `ADVAPI32 OpenProcessToken`;
    `ntdll NtQueryInformationProcess`; `ole32 OleInitialize, RegisterDragDrop`. Implement each properly (no fake
@@ -58,7 +63,9 @@ idles in `GetMessage` instead of spinning. Commits `63035b6` (dirty vs pxdirty) 
    check its rect, its parent, and whether it paints.
 8. `[ ]` **Icons.** Toolbar buttons and list items draw no images (imagelist / `ImageList_Draw`).
 9. `[ ]` **Open an archive.** Drive the real thing: open a .7z, list its entries in the panel, sort a column.
-10. `[ ]` **Exit cleanly.** Close the window, process ends with status 0, `DAISY_SHOT` written on the way out.
+10. `[x]` **Exit cleanly.** (`HASH`) `SDL_VIDEODRIVER=offscreen DAISY_EVENTS="1500:close" DAISY_SHOT=/tmp/7zfm_s1.png
+    build/linux/gui/gui-7zFM/gui-7zFM` now exits 0 with no `UNHANDLED exception` line and writes the 768x576 shot
+    from `lp_dump` on the way out - the same fix as item 4 (parent notified before its children die).
 
 ## How to verify 7zfm
 
