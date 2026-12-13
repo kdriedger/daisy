@@ -417,7 +417,7 @@ U(ValidateRgn, int, void *h, void *r) { return w_user32_ValidateRect(h, 0); }
 U(GetUpdateRect, int, void *h, int32_t *r, int erase) { lgwin *w = lg_win(h); int d = w ? w->dirty : 0;
     if (r) { r[0] = r[1] = 0; if (w) { r[2] = w->cw; r[3] = w->ch; } } return d; }
 U(GetDC, void *, void *h) { lgwin *w = lg_win(h); if (!w) return lg_dc(0, 0, 0); return lg_dc(w, 0, 0); }
-U(GetWindowDC, void *, void *h) { return w_user32_GetDC(h); }
+U(GetWindowDC, void *, void *h) { lgwin *w = lg_win(h); return w ? lg_dc_window(w) : lg_dc(0, 0, 0); }
 U(GetDCEx, void *, void *h, void *r, uint32_t f) { return w_user32_GetDC(h); }
 U(ReleaseDC, int, void *h, gdc *d) { (void)h; lg_dc_free(d); return 1; }
 U(WindowFromDC, void *, gdc *d) { (void)d; return 0; }
@@ -462,13 +462,14 @@ U(GetMonitorInfoW, int, void *m, int32_t *mi) {
     return 1;
 }
 U(GetWindowRect, int, void *h, int32_t *r) { lgwin *w = lg_win(h); memset(r, 0, 16); if (w) { r[0] = w->x; r[1] = w->y; r[2] = w->x + w->ww; r[3] = w->y + w->wh; } return 1; }
-U(ClientToScreen, int, void *h, int32_t *p) { lgwin *w = lg_win(h); if (w) { p[0] += w->x; p[1] += w->y; } return 1; }
-U(ScreenToClient, int, void *h, int32_t *p) { lgwin *w = lg_win(h); if (w) { p[0] -= w->x; p[1] -= w->y; } return 1; }
+U(ClientToScreen, int, void *h, int32_t *p) { lgwin *w = lg_win(h); if (w) { p[0] += w->x; p[1] += w->y + w->mh; } return 1; }
+U(ScreenToClient, int, void *h, int32_t *p) { lgwin *w = lg_win(h); if (w) { p[0] -= w->x; p[1] -= w->y + w->mh; } return 1; }
 
 U(SetWindowPos, int, void *h, void *after, int x, int y, int cw, int ch, uint32_t f) {
     lgwin *w = lg_win(h); if (!w) return 0;
     if (!(f & 2)) { w->x = x; w->y = y; }
-    if (!(f & 1)) { int ow = w->ww, oh = w->wh; w->ww = w->cw = cw > 0 ? cw : 1; w->wh = w->ch = ch > 0 ? ch : 1;
+    if (!(f & 1)) { int ow = w->ww, oh = w->wh; w->ww = w->cw = cw > 0 ? cw : 1; w->wh = ch > 0 ? ch : 1;
+        w->ch = w->wh - w->mh; if (w->ch < 1) w->ch = 1;
         if (w->client) { free(w->px); w->px = calloc((size_t)w->cw * w->ch, 4); } else lp_resize(w);
         if (ow != w->cw || oh != w->ch) lg_send(w, 0x0005, 0, (int64_t)(uint32_t)w->ch << 16 | (uint32_t)w->cw); }
     if (!w->client) lp_sync(w);
@@ -935,7 +936,7 @@ U(LoadBitmapW, void *, void *inst, const uint16_t *name) {
     return dib ? dib(p, len, 0) : 0;
 }
 U(GetMenu, void *, void *h) { lgwin *w = lg_win(h); return w ? w->menu : 0; }
-U(SetMenu, int, void *h, void *m) { lgwin *w = lg_win(h); if (!w) return 0; w->menu = m; w->ncdirty = 1; lg_invalidate(w, 0, 1); return 1; }
+U(SetMenu, int, void *h, void *m) { lgwin *w = lg_win(h); if (!w) return 0; w->menu = m; w->ncdirty = 1; lp_menu_update(w); return 1; }
 U(DestroyMenu, int, void *h) {
     hmenu *m = HM(h);
     if (!m) return 0;
@@ -950,6 +951,77 @@ U(GetSubMenu, void *, void *h, int pos) {
     return m->i[pos].sub;
 }
 U(GetMenuItemCount, int, void *h) { hmenu *m = HM(h); return m ? m->n : -1; }
+
+/* ---- the menu bar, drawn ----------------------------------------------------------------
+ * This layer has no non-client area of its own (the compositor draws the title bar and the
+ * border), so a window's menu bar is the one piece of non-client the runtime paints: a strip at
+ * the top of the window surface, rows 0..mh. Everything that reasons about the client has to
+ * agree that the strip is not part of it - GetClientRect, the DC origin, child compositing and
+ * pointer hit tests - which is what w->mh is: the client is the surface below it, as on Windows,
+ * where a menu bar shrinks the client area of the same window rect.
+ *
+ * Height from the font metric a real menu bar uses (SM_CYMENU is 20 at 96 dpi) and the fonts are
+ * the ones the GDI layer already renders, so the bar is drawn with text_out, not a second text
+ * path. The item rects are measured from the same text, so the highlight under an item and the
+ * glyphs of the item cannot disagree. */
+#define MENU_BAR_H 20
+int lg_menu_height(lgwin *w) { return w && !w->client && win_menu(w) ? MENU_BAR_H : 0; }
+
+/* item i of the bar, measured the way it is drawn: 8 px of padding around the label */
+static int menu_item_rect(hmenu *m, int i, int *x0, int *x1) {
+    if (!m || i < 0 || i >= m->n) return 0;
+    gdc *d = lg_dc(0, 0, 0);
+    int x = 8;
+    for (int k = 0; k < i; k++) {
+        int w = 0;
+        if (m->i[k].str) { int32_t sz[2] = {0, 0}; lg_text_size(d, m->i[k].str, u16_len(m->i[k].str), sz); w = sz[0]; }
+        x += (w ? w : 20) + 16;
+    }
+    int w = 0;
+    if (m->i[i].str) { int32_t sz[2] = {0, 0}; lg_text_size(d, m->i[i].str, u16_len(m->i[i].str), sz); w = sz[0]; }
+    lg_dc_free(d);
+    *x0 = x; *x1 = x + (w ? w : 20) + 16;
+    return 1;
+}
+
+int lg_menu_hit(lgwin *w, int x, int y) {
+    hmenu *m = win_menu(w);
+    if (!m || y < 0 || y >= MENU_BAR_H || x < 0) return -1;
+    for (int i = 0; i < m->n; i++) {
+        int x0, x1;
+        if (!menu_item_rect(m, i, &x0, &x1)) continue;
+        if (x >= x0 && x < x1) return i;
+    }
+    return -1;
+}
+
+void lg_menu_paint(lgwin *w) {
+    hmenu *m = win_menu(w);
+    if (!m || !w->px) return;
+    gdc *d = lg_dc_window(w);
+    if (!d) return;
+    w->mh = MENU_BAR_H;
+    /* the bar's face, and the track under the hot item: Windows' own colours (BTNFACE, HIGHLIGHT) */
+    lg_fill_rect(d, 0, 0, w->cw, MENU_BAR_H, 0xd4d0c8);
+    /* the hot item is lit below the bar, not around it: rows 0..1 stay the bar's edge, so a
+     * pointer at surface row 0 or 1 lights nothing and a hit test at the item's top row agrees
+     * with the picture. */
+    if (w->mhot >= 0 && w->mhot < m->n) {
+        int x0, x1;
+        if (menu_item_rect(m, w->mhot, &x0, &x1)) lg_fill_rect(d, x0, 2, x1 - x0, MENU_BAR_H - 2, 0x0a246a);
+    }
+    int asc = 0;
+    for (int i = 0; i < m->n; i++) {
+        int x0, x1;
+        if (!menu_item_rect(m, i, &x0, &x1) || !m->i[i].str) continue;
+        int hot = i == w->mhot;
+        lg_text_colors(d, hot ? 0xffffff : 0x000000, 0);
+        int32_t sz[2] = {0, 0}; lg_text_size(d, m->i[i].str, u16_len(m->i[i].str), sz);
+        if (!asc) asc = sz[1];
+        lg_text(d, x0 + 8, (MENU_BAR_H - sz[1]) / 2, m->i[i].str, u16_len(m->i[i].str));
+    }
+    lg_dc_free(d);
+}
 U(GetMenuItemID, uint32_t, void *h, int pos) { hmenu *m = HM(h); if (!m || pos < 0 || pos >= m->n) return 0xffffffffu; return m->i[pos].sub ? 0xffffffffu : m->i[pos].id; }
 U(GetMenuState, uint32_t, void *h, uint32_t id, uint32_t flags) {
     hmenu *m = HM(h);
@@ -987,7 +1059,7 @@ U(GetMenuItemInfoW, int, void *h, uint32_t id, int bypos, uint8_t *mi) {
     return 1;
 }
 U(GetMenuItemInfoA, int, void *h, uint32_t id, int bypos, uint8_t *mi) { return w_user32_GetMenuItemInfoW(h, id, bypos, mi); }
-U(DrawMenuBar, int, void *h) { lgwin *w = lg_win(h); if (!w) return 0; w->ncdirty = 1; lg_invalidate(w, 0, 1); return 1; }
+U(DrawMenuBar, int, void *h) { lgwin *w = lg_win(h); if (!w) return 0; w->ncdirty = 1; lp_menu_update(w); return 1; }
 
 /* ---- accelerators ---------------------------------------------------------------------------------
  * An HACCEL is the RT_ACCELERATOR table: an array of ACCEL {fVirt, key, cmd}.  TranslateAcceleratorW

@@ -269,9 +269,12 @@ int lp_init(void) {
  * perfect while every real window was blank). XRGB8888 tells SDL the byte is padding, which is what
  * it actually is. Do not "fix" this by or-ing 0xff000000 into the surface: 0x00RRGGBB is the colour
  * format the whole GDI layer and GetPixel() agree on. */
+/* The surface is the whole window - client plus the menu bar's rows - because the bar is part of
+ * what the window shows: w->ch is the client height and w->mh the bar above it (0 without one). */
+static int surf_h(lgwin *w) { return (w->ch > 0 ? w->ch : 1) + (w->mh > 0 ? w->mh : 0); }
 static void make_texture(lgwin *w) {
     if (w->tx) SDL_DestroyTexture(w->tx);
-    w->tx = SDL_CreateTexture(w->ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, w->cw > 0 ? w->cw : 1, w->ch > 0 ? w->ch : 1);
+    w->tx = SDL_CreateTexture(w->ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, w->cw > 0 ? w->cw : 1, surf_h(w));
     if (!w->tx) lg_warn("texture %dx%d: %s", w->cw, w->ch, SDL_GetError());
     SDL_SetTextureScaleMode(w->tx, SDL_SCALEMODE_NEAREST);
 }
@@ -280,7 +283,7 @@ void lp_resize(lgwin *w) {
     if (!w->sw) return;
     if (w->cw < 1) w->cw = 1; if (w->ch < 1) w->ch = 1;
     free(w->px);
-    w->px = calloc((size_t)w->cw * w->ch, 4);
+    w->px = calloc((size_t)w->cw * surf_h(w), 4);
     make_texture(w);
     w->dirty = w->pxdirty = w->erase = 1;
 }
@@ -347,11 +350,36 @@ void lp_attach(lgwin *w) {
         if (SDL_GetWindowSizeInPixels(w->sw, &pw, &ph) && pw > 0 && ph > 0) { w->cw = pw; w->ch = ph; }
         else { w->cw = lw; w->ch = lh; }
     } else { w->cw = lw; w->ch = lh; }
-    w->ww = w->cw; w->wh = w->ch;
+    /* The menu bar is non-client, as on Windows: the window is the size the program asked for and
+     * the client is what is left below the strip - so a program that lays out against
+     * GetClientRect does not have its last row hidden under the bar. */
+    w->mh = lg_menu_height(w); w->mhot = -1;
+    w->ch -= w->mh; if (w->ch < 1) w->ch = 1;
+    w->ww = w->cw; w->wh = w->ch + w->mh;
     lp_resize(w);
     lp_sync(w);                  /* where the program asked, and where the compositor actually put it */
     w->next = g_tops; g_tops = w;
     SDL_StartTextInput(w->sw);
+}
+
+/* The menu bar is non-client and it can arrive after the window exists: SetMenu is called on a
+ * window that was created without one (every program that loads its menu from a resource does
+ * this), and on Windows the client area shrinks by the bar's height at that moment - the window
+ * rect does not change. The same reconciliation runs when a menu is removed. */
+void lp_menu_update(lgwin *w) {
+    if (!w || w->client) return;
+    int mh = lg_menu_height(w);
+    if (!mh) w->mhot = -1;
+    if (mh != w->mh) {
+        w->ch += w->mh - mh;
+        if (w->ch < 1) w->ch = 1;
+        w->mh = mh;
+        w->wh = w->ch + w->mh;
+        lp_resize(w);                      /* the surface itself did not move: only its client part */
+        lg_post((uint64_t)w, 0x0005, 0, (int64_t)(uint32_t)w->ch << 16 | (uint32_t)w->cw);
+    }
+    w->pxdirty = 1;                         /* the strip is part of the frame, painted at present */
+    lg_invalidate(w, 0, 1);
 }
 
 void lp_title(lgwin *w) {
@@ -386,11 +414,14 @@ void lp_sync(lgwin *w) {
  * then never seen. */
 static void composite_kids(lgwin *w) {
     if (!w->px) return;
+    /* the client area starts below this window's menu bar, so a child at client y composites at
+     * surface y + mh: a child never covers the bar, exactly as it cannot on Windows */
+    int top = w->mh, sh = surf_h(w);
     for (lgwin *k = w->kids; k; k = k->next) {
         if (k->dead || !k->shown || !k->px) continue;
         composite_kids(k);
-        int ox = k->x, oy = k->y;
-        int y0 = oy < 0 ? -oy : 0, y1 = k->ch; if (oy + y1 > w->ch) y1 = w->ch - oy;
+        int ox = k->x, oy = k->y + top;
+        int y0 = oy < top ? top - oy : 0, y1 = k->ch; if (oy + y1 > sh) y1 = sh - oy;
         int x0 = ox < 0 ? -ox : 0, x1 = k->cw; if (ox + x1 > w->cw) x1 = w->cw - ox;
         for (int y = y0; y < y1; y++)
             if (x1 > x0) memcpy(w->px + (size_t)(oy + y) * w->cw + ox + x0,
@@ -398,10 +429,21 @@ static void composite_kids(lgwin *w) {
     }
 }
 
+/* Re-entrant by construction: painting the frame uses a DC on the window, and freeing a DC
+ * presents the window it drew on - so the menu strip's paint would present the frame it is
+ * being painted into, forever. A present already in progress owns the frame; a nested one is a
+ * no-op, and the outer present uploads what the inner one painted. */
+static int g_in_present;
 void lp_present(lgwin *w) {
     if (!w->sw || !w->tx || !w->px || w->dead) return;
-    if (!w->pxdirty) return;
-    if (!w->client) composite_kids(w);
+    if (!w->pxdirty || g_in_present) return;
+    g_in_present = 1;
+    if (!w->client) {
+        /* the non-client strip is drawn last, over whatever the client painted under it: the
+         * program's own paint never touches rows 0..mh, because its DC starts at mh */
+        composite_kids(w);
+        if (w->mh > 0) lg_menu_paint(w);
+    }
     if (!SDL_UpdateTexture(w->tx, NULL, w->px, w->cw * 4)) { w->pxdirty = 0; return; }
     if (w->ren) {
         SDL_SetRenderDrawColor(w->ren, 0, 0, 0, 255);
@@ -410,12 +452,13 @@ void lp_present(lgwin *w) {
         SDL_RenderPresent(w->ren);
     }
     w->pxdirty = 0;
+    g_in_present = 0;
     if (getenv("DAISY_SHOT") && !w->client && snap_keep()) {   /* keep the frame the desktop would have seen */
-        if (g_snapw != w->cw || g_snaph != w->ch) {
-            free(g_snap); g_snap = malloc((size_t)w->cw * w->ch * 4);
-            g_snapw = g_snap ? w->cw : 0; g_snaph = g_snap ? w->ch : 0;
+        if (g_snapw != w->cw || g_snaph != surf_h(w)) {
+            free(g_snap); g_snap = malloc((size_t)w->cw * surf_h(w) * 4);
+            g_snapw = g_snap ? w->cw : 0; g_snaph = g_snap ? surf_h(w) : 0;
         }
-        if (g_snap) memcpy(g_snap, w->px, (size_t)w->cw * w->ch * 4);
+        if (g_snap) memcpy(g_snap, w->px, (size_t)w->cw * surf_h(w) * 4);
     }
 }
 
@@ -431,7 +474,7 @@ void lp_frame_argb(lgwin *w, const uint32_t *src, int iw, int ih) {
     for (int y = 0; y < w->ch; y++) {
         int sy = (int)((int64_t)y * ih / w->ch); if (sy >= ih) sy = ih - 1;
         const uint32_t *s = src + (size_t)sy * iw;
-        uint32_t *d = w->px + (size_t)y * w->cw;
+        uint32_t *d = w->px + (size_t)(y + w->mh) * w->cw;
         for (int x = 0; x < w->cw; x++) {
             int sx = (int)((int64_t)x * iw / w->cw); if (sx >= iw) sx = iw - 1;
             d[x] = s[sx] & 0x00ffffffu;
@@ -591,17 +634,22 @@ static lgwin *from_desktop(int x, int y, int *cx, int *cy) {
         t = top_of(cap);
     }
     int ox, oy; win_origin(t, &ox, &oy);
-    *cx = x - ox; *cy = y - oy;
+    *cx = x - ox; *cy = y - oy - t->mh;      /* the client starts below the menu bar */
     return t;
 }
 
-static int in_client(lgwin *t, int x, int y) { return t && x >= 0 && y >= 0 && x < t->cw && y < t->ch; }
+/* in the client area, or on the menu bar of the window that has one (rows -mh..-1 of client
+ * space): the bar is part of t's own frame, so a pointer over it is still over t - and treating it
+ * as outside would send WM_MOUSELEAVE for every move across the bar. */
+static int in_client(lgwin *t, int x, int y) {
+    return t && x >= 0 && y >= -t->mh && x < t->cw && y < t->ch;
+}
 
 /* the desktop point a client point of t is: the only place a window origin is added, and the only
  * reason the origin has to be the compositor's - GetCursorPos answers with what comes out here */
 static void cursor_to(lgwin *t, int x, int y) {
     int ox, oy; win_origin(t, &ox, &oy);
-    g_lp_mx = ox + x; g_lp_my = oy + y;
+    g_lp_mx = ox + x; g_lp_my = oy + t->mh + y;   /* the inverse of from_desktop */
 }
 
 /* A program asks to be told when the pointer leaves its client area (TrackMouseEvent with TME_LEAVE;
@@ -647,9 +695,19 @@ static void btn_at(int btn, int down, lgwin *t, int x, int y) {
     lg_post((uint64_t)w, msg, wp, lp_xy(cx, cy));
 }
 
+/* the menu bar's hot item follows the pointer: the bar is at surface rows 0..mh, the client point
+ * is measured from mh down, so a client y of -mh..-1 is over the bar. Only the highlight state
+ * changes here - what a click does is the program's business (WM_COMMAND), not the platform's. */
+static void menu_hover(lgwin *t, int x, int y) {
+    if (!t || t->mh <= 0) return;
+    int hit = lg_menu_hit(t, x, y + t->mh);
+    if (hit != t->mhot) { t->mhot = hit; t->pxdirty = 1; }
+}
+
 /* one motion message, in the client space of the top window it belongs to */
 static void move_at(lgwin *t, int x, int y) {
     cursor_to(t, x, y);
+    menu_hover(t, x, y);
     hover_set(in_client(t, x, y) ? t : 0);
     int cx, cy;
     lgwin *w = pointer_target(t, x, y, &cx, &cy);
@@ -676,7 +734,7 @@ static void wheel_at(int notches, int sx, int sy) {
 static void ev_pt(lgwin *w, float fx, float fy, int *cx, int *cy) {
     float d = g_dpi_aware && w ? win_density(w) : 1.0f;
     *cx = (int)(fx * d + 0.5f);
-    *cy = (int)(fy * d + 0.5f);
+    *cy = (int)(fy * d + 0.5f) - (w ? w->mh : 0);   /* SDL measures the whole surface; the client is below the bar */
 }
 
 static lgwin *win_of_id(SDL_WindowID id) {
@@ -744,8 +802,11 @@ static void key_ev(uint32_t vk, int down, int repeat) {
 }
 
 static void resized(lgwin *w, int nw, int nh) {
-    if (nw == w->cw && nh == w->ch) return;
-    w->ww = w->cw = nw > 0 ? nw : 1; w->wh = w->ch = nh > 0 ? nh : 1;
+    /* the drawable is the whole window; the client is what is left below the menu bar */
+    int ch = nh > 0 ? nh : 1;
+    if (w->mh) { ch -= w->mh; if (ch < 1) ch = 1; }
+    if (nw == w->cw && ch == w->ch) return;
+    w->ww = w->cw = nw > 0 ? nw : 1; w->wh = nh > 0 ? nh : 1; w->ch = ch;
     lp_resize(w);
     lg_post((uint64_t)w, 0x0005, 0, (int64_t)(uint32_t)w->ch << 16 | (uint32_t)w->cw);
     lg_invalidate(w, 0, 1);
@@ -943,7 +1004,7 @@ void lp_dump(void) {
         printf("shot %s %dx%d (frame %ld)\n", p, g_snapw, g_snaph, pin_frame());
         return;
     }
-    if (w && write_png(p, w->px, w->cw, w->ch)) { printf("shot %s %dx%d\n", p, w->cw, w->ch); return; }
+    if (w && write_png(p, w->px, w->cw, surf_h(w))) { printf("shot %s %dx%d\n", p, w->cw, surf_h(w)); return; }
     if (g_snap && write_png(p, g_snap, g_snapw, g_snaph)) { printf("shot %s %dx%d (last frame)\n", p, g_snapw, g_snaph); return; }
     lg_warn("DAISY_SHOT: no frame was ever presented");
 }

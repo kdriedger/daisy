@@ -183,17 +183,42 @@ static int text_size(gdc *d, const uint16_t *s, int n, int32_t *o) {
     return 1;
 }
 
+/* the size of a run of text in the DC's selected font, for a caller that has to measure before it
+ * draws (the menu bar lays its items out from the same metrics it renders them with) */
+int lg_text_size(void *dc, const uint16_t *s, int n, int32_t *o) {
+    gdc *d = dc;
+    if (!d || d->magic != DCM || !s) return 0;
+    if (n < 0) for (n = 0; s[n]; n++);
+    return text_size(d, s, n, o);
+}
+
 /* ---- DCs ---- */
 static gdc *dc_new(void) { gdc *d = calloc(1, sizeof *d); d->magic = DCM; d->text = 0; d->bk = 0xffffff; d->bkmode = 2; d->br = lg_brush(0xffffff); d->pen = lg_pen(0, 1); d->align = 0; return d; }
 
 gdc *lg_dc(lgwin *w, int ox, int oy) {
     gdc *d = dc_new();
     if (w) {
-        d->w = w; d->px = w->px; d->W = w->cw; d->H = w->ch; d->ox = ox; d->oy = oy;
+        /* A window's client area begins below its menu bar (w->mh), so a DC on the window is
+         * addressed from there: (0,0) in a program's paint is the first client pixel, not the
+         * first pixel of the bar. lg_dc's explicit origin (ox,oy) is added on top of it. */
+        d->w = w; d->px = w->px + (size_t)w->mh * w->cw; d->W = w->cw; d->H = w->ch;
+        d->ox = ox; d->oy = oy + w->mh;
         w->pxdirty = 1;
     }
     return d;
 }
+/* The whole window surface, non-client included: (0,0) is the window's top-left corner, as
+ * GetWindowDC is on Windows. The client DC (lg_dc) starts below the menu bar; the bar itself is
+ * painted with this one. */
+gdc *lg_dc_window(lgwin *w) {
+    gdc *d = dc_new();
+    if (w) {
+        d->w = w; d->px = w->px; d->W = w->cw; d->H = w->ch + w->mh; d->ox = 0; d->oy = 0;
+        w->pxdirty = 1;
+    }
+    return d;
+}
+
 void lg_dc_free(gdc *d) {
     if (!d || d->magic != DCM) return;
     if (d->w) {
@@ -208,7 +233,7 @@ void lg_flush_dc(gdc *d) { if (d && d->magic == DCM && d->w) { d->w->pxdirty = 1
 static void use_bmp(gdc *d) {
     if (!d) return;
     if (d->bmp && d->bmp->kind == GK_BMP) { d->px = d->bmp->px; d->W = d->bmp->w; d->H = d->bmp->h; }
-    else if (d->w) { d->px = d->w->px; d->W = d->w->cw; d->H = d->w->ch; }
+    else if (d->w) { d->px = d->w->px + (size_t)d->w->mh * d->w->cw; d->W = d->w->cw; d->H = d->w->ch; }
 }
 
 #define G(nm, ret, ...) W64(gdi32, nm, ret, __VA_ARGS__)

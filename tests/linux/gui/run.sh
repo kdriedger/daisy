@@ -10,7 +10,7 @@ set -u
 cd "$(dirname "$0")/../../.." || exit 1
 B=build/linux/gui; X=build/win; PY="python3 -I"
 mkdir -p $B $X
-IMPL="e1 e2 e3 e4 e5 e6 e7"             # a milestone is only green when its section below exists
+IMPL="e1 e2 e3 e4 e5 e6 e7 e8"             # a milestone is only green when its section below exists
 want="${*:-$IMPL}"
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
@@ -45,6 +45,31 @@ if sel e1; then
             ink:0,0,200,40,cc0000,60 \
             && ok "e1: three FillRect bands and TextOut glyphs, read back from the PNG" \
             || bad "e1: the captured frame does not match what WM_PAINT drew"
+    fi
+fi
+
+# ---- e8: the menu bar -------------------------------------------------------------------------
+# The bar is non-client: the client shrinks by its height while the window rect does not change,
+# and the runtime paints the bar at the top of the window with the item labels. The pointer is
+# scripted at (60,50) - client (20,10) of a window at (40,40) - which is over the File item, so the
+# frame proves the hit test (that item lit, Help not) as well as the paint.
+if sel e8; then
+    echo "== e8 menu bar"
+    out=$(gui_exe e8 tests/linux/gui/e8_menu.c "300:move:60,50 420:close" 120); rc=$?
+    printf '%s\n' "$out" | grep -E '^e8 ' | tail -6
+    if [ $rc -ne 0 ]; then bad "e8: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'e8 ok'; then bad "e8: the program reported failed checks"
+    elif ! printf '%s\n' "$out" | grep -q 'client before .* after '; then bad "e8: no client measurement"
+    else
+        $PY tests/linux/gui/pngcheck.py "$B/e8.png" 320x200 \
+            solid:0,20,320,200,ffffff \
+            count:0,0,320,20,d4d0c8,5000 \
+            count:8,0,48,20,0a246a,100 \
+            ink:8,0,48,20,0a246a,20 \
+            ink:48,0,104,20,d4d0c8,20 \
+            absent:120,0,320,20,000000 \
+            && ok "e8: the menu strip is painted, the File item is hot, and the client starts below it" \
+            || bad "e8: the captured frame does not show the menu bar"
     fi
 fi
 

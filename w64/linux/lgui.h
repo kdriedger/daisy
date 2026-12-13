@@ -37,6 +37,11 @@ typedef struct lgwin {
      * cleared by lp_present.  One flag for both is a spin: EndPaint uploads, which re-arms the
      * paint message, so a program that paints in WM_PAINT never stops being asked to. */
     int shown, dirty, pxdirty, erase, dead, ncdirty;
+    /* The non-client area this layer draws itself: a menu bar strip at the top of the window
+     * surface when the window has a menu. It occupies rows 0..mh of the surface, so the client
+     * origin - what WM_* lParam points and GetClientRect start from - is (0, mh), and children
+     * composite below it. mh is 0 for a window without a menu. */
+    int mh, mhot;
     uint32_t style, ex;
     uint16_t cls[128], title[512];
     wndproc proc; void *inst; void *menu;
@@ -57,6 +62,7 @@ int  lp_init(void);                       /* SDL_Init(VIDEO|AUDIO|GAMEPAD) once;
 void lp_attach(lgwin *w);                 /* create the SDL window/renderer/texture for a new top window */
 void lp_resize(lgwin *w);                 /* (re)allocate the client pixel buffer after a size change */
 void lp_title(lgwin *w);
+void lp_menu_update(lgwin *w);           /* SetMenu/DrawMenuBar: reconcile the menu strip with w->menu */
 void lp_show(lgwin *w, int show);
 void lp_sync(lgwin *w);                   /* move/resize/focus the SDL window from w->x/y/ww/wh */
 void lp_present(lgwin *w);                /* upload pixels and present, if dirty */
@@ -86,18 +92,23 @@ void lg_capture_set(lgwin *w);
 int64_t lg_defproc(lgwin *w, uint32_t msg, uint64_t wp, int64_t lp);
 void lg_invalidate(lgwin *w, const int32_t *r, int erase);
 int  lg_client_size(lgwin *w, int *cw, int *ch);
+int  lg_menu_height(lgwin *w);            /* the menu bar's height in pixels: 0 when there is no menu */
+void lg_menu_paint(lgwin *w);             /* draw the menu bar into the top of w's surface */
+int  lg_menu_hit(lgwin *w, int x, int y); /* the menu bar item under a surface point, or -1 */
 void lg_active(lgwin *w, int on);
 uint64_t lg_now(void);
 void lg_timers(void);
 
 /* ---- g32.c ---- */
 gdc *lg_dc(lgwin *w, int ox, int oy);     /* a DC drawing on a window's client surface */
+gdc *lg_dc_window(lgwin *w);              /* a DC on the whole window surface, menu bar included */
 void lg_dc_free(gdc *d);
 void lg_flush_dc(gdc *d);
 void *lg_brush(uint32_t color);           /* cached solid brush, for backgrounds */
 uint32_t lg_color(void *brush);           /* 0x00RRGGBB of a brush, ~0 if not a brush */
 int  lg_fill_rect(void *dc, int x, int y, int w, int h, uint32_t color);
 int  lg_text(void *dc, int x, int y, const uint16_t *s, int n);
+int  lg_text_size(void *dc, const uint16_t *s, int n, int32_t *o);   /* w,h of a run in the DC's font */
 void lg_text_colors(void *dc, uint32_t fg, uint32_t bk);
 void lg_dc_font(void *dc, void *f);          /* the DC's selected font (gdi32 SelectObject's GK_FONT) */
 void *lg_font(int height, int weight, int italic, const uint16_t *face);
