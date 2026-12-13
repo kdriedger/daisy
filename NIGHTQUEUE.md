@@ -78,8 +78,19 @@ idles in `GetMessage` instead of spinning. Commits `63035b6` (dirty vs pxdirty) 
    d3d11 h4 (drag) fails on an unmodified tree here too: it is pre-existing and load-dependent, and it
    also fails with `w64/crt.c`'s C++ throw change applied on top of HEAD, so it is not this work's.
    d3d9 g1/g2 also fail intermittently under concurrent load.
-6. `[ ]` **Toolbar.** 7zfm's toolbar (comctl32 Toolbar) does not appear in the frame. Check its window exists, its
-   size, and whether its buttons paint.
+6. `[x]` **Toolbar.** (`82c89ae`, proof `a4f5032`) The toolbar window existed but was a 1x1 zombie with `proc=0`: 7zfm creates
+   `ToolbarWindow32` right after `InitCommonControls()`, which in comctl32 is a bare `ret`, so the class was
+   not registered yet and `create_win` fell through to a dead window that dropped every `TB_*` message. The
+   layer now lazily calls `comctl32.dll!RegisterClassNameW` on a class miss, the way Windows user32 does.
+   Fixed in the same step: class names compare case-insensitively (`comctl32` asks for `"combobox"`), integer
+   class ATOMs resolve to the registered name instead of being dereferenced as strings, `GetWindowRect` /
+   `ClientToScreen` / `ScreenToClient` / `MapWindowPoints` walk the whole parent chain and count each level's
+   menu bar, `SetWindowPos` sends `WM_WINDOWPOSCHANGING`/`CHANGED`, `ComboBox` and `Edit` exist as system
+   classes, and `composite_kids` paints oldest-sibling-first so Z-order matches Windows. Geometry measured at
+   the first `GetMessageW`: main toolbar `1x1 proc=0` -> `768x32 proc=0x200020ba0`; `ReBarWindow32`
+   `(-256,-194)` -> `(0,0)`; `7-Zip::Panel` `(0,1) 768x555` -> `(0,33) 768x523`; `SysListView32`
+   `768x516` -> `768x482`; `ComboBoxEx32` destroyed itself -> `(26,0) 740x24` alive; the rebar's own
+   toolbar `23x22` at `(0,0)` -> `(0,1)`. Proof: `tests/linux/gui/e13_geometry.c` (new rung, in `run.sh`).
 7. `[ ]` **Tree pane.** The left tree (`SysTreeView32`, from the real comctl32) is not visible in the frame -
    check its rect, its parent, and whether it paints.
 8. `[ ]` **Icons.** Toolbar buttons and list items draw no images (imagelist / `ImageList_Draw`).
