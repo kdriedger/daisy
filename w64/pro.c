@@ -295,7 +295,129 @@ NO(imm32, ImmAssociateContextEx, 0, 1) NO(imm32, ImmGetDefaultIMEWnd, 0, 0) NO(i
 NO(ole32, OleSetClipboard, 0, 0) NO(ole32, OleGetClipboard, 0, 0x80004005) NO(ole32, OleFlushClipboard, 0, 0) NO(ole32, OleIsCurrentClipboard, 0, 1) NO(ole32, ReleaseStgMedium, 0, 0) NO(ole32, CoLockObjectExternal, 0, 0)
 W64(ole32, CoCreateGuid, uint32_t, uint8_t *u) { arc4random_buf(u, 16); u[7] = (u[7] & 15) | 0x40; u[8] = (u[8] & 63) | 0x80; return 0; }
 W64(ole32, StringFromGUID2, int, const uint8_t *g, uint16_t *o, int n) { char b[48]; uint32_t a; uint16_t c, d; memcpy(&a, g, 4); memcpy(&c, g + 4, 2); memcpy(&d, g + 6, 2); int k = snprintf(b, 48, "{%08X-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}", a, c, d, g[8], g[9], g[10], g[11], g[12], g[13], g[14], g[15]); if (n < k + 1) return 0; n2w(b, o, n); return k + 1; }
-NO(shell32, SHGetFileInfoW, 0, 0) NO(shell32, SHGetStockIconInfo, 0, 0x80004005) NO(shell32, SHGetPathFromIDListW, 0, 0) NO(shell32, SHGetKnownFolderIDList, 0, 0x80070002)
+/* ---- shell icons
+ * SHGetFileInfoW is how a file manager gets the system image list and the per-file icon index.
+ * There is no Windows shell here, so the list is SYNTHESIZED: four small icons drawn by this code
+ * (folder, file, archive, drive), never copied from Windows.  What is faithful is the contract -
+ * a real HIMAGELIST, a real index into it, and SHGFI_ICON handing back a real icon for that index.
+ * The list is built once, lazily, in the size asked for (SHGFI_LARGEICON 0 vs SHGFI_SMALLICON 1).
+ *
+ * The icons are drawn as flat shapes with a few shades each, which is enough for a file manager to
+ * show something distinguishable and for a test to assert exact pixels: a folder is a tan body
+ * with a darker tab, a file is a white page with grey lines, an archive is a stack of bands, and a
+ * drive is a grey box with a dark slot. */
+#define SYSICON_FOLDER 0
+#define SYSICON_FILE 1
+#define SYSICON_ARCHIVE 2
+#define SYSICON_DRIVE 3
+static void *g_sysil[2];                            /* [0] large (32), [1] small (16) */
+static void *g_sysicon[2][4];                       /* the same four icons as individual handles */
+/* One icon's pixels: size x size, 0x00RRGGBB, transparent outside the shape. */
+static void sysicon_pixels(int kind, int sz, uint32_t *px) {
+    for (int i = 0; i < sz * sz; i++) px[i] = 0xffffffff;
+    int b = sz / 16 ? sz / 16 : 1;                   /* a border that scales with the size */
+    int tab = sz * 5 / 16;
+    uint32_t body = 0xffd6a15c, edge = 0xff8a5a1c, paper = 0xffffffff, ink = 0xff5a5a5a;
+    uint32_t band = 0xff3c78d8, band2 = 0xff9ec3f0, metal = 0xffb4b4b4, slot = 0xff303030;
+    for (int y = 0; y < sz; y++) for (int x = 0; x < sz; x++) {
+        uint32_t c = 0xffffffff; int on = 0;
+        switch (kind) {
+        case SYSICON_FOLDER:
+            if (y >= b && y < tab && x >= b && x < sz / 2) { c = edge; on = 1; }
+            else if (y >= tab && y < sz - b && x >= b && x < sz - b) { c = (y == tab || x == b || x == sz - b - 1 || y == sz - b - 1) ? edge : body; on = 1; }
+            break;
+        case SYSICON_FILE:
+            if (y >= b && y < sz - b && x >= sz / 4 && x < sz - sz / 4) {
+                c = paper; on = 1;
+                if (x == sz / 4 || x == sz - sz / 4 - 1 || y == b) c = ink;
+                else if (y > sz / 3 && y < sz - b - 1 && (y % (b + 1)) == 0 && x > sz / 4 + b && x < sz - sz / 4 - b) c = ink;
+            }
+            break;
+        case SYSICON_ARCHIVE:
+            if (y >= b && y < sz - b && x >= b && x < sz - b) {
+                int row = (y - b) / (sz / 8 ? sz / 8 : 1);
+                c = (row & 1) ? band2 : band; on = 1;
+                if (x == b || x == sz - b - 1 || y == b || y == sz - b - 1) c = band;
+            }
+            break;
+        case SYSICON_DRIVE:
+            if (y >= sz / 3 && y < sz - sz / 3 && x >= b && x < sz - b) {
+                c = (y < sz / 3 + b || y >= sz - sz / 3 - b || x == b || x == sz - b - 1) ? slot : metal; on = 1;
+                if (y >= sz / 2 - b && y < sz / 2 + b && x > b + b && x < sz - b - b) c = slot;
+            }
+            break;
+        }
+        px[y * sz + x] = on ? c : 0xffffffff;
+    }
+}
+/* Builds (or returns) the system image list of the requested size.  It is a real comctl32 image
+ * list, made with ImageList_Create + ImageList_AddMasked, so a program can draw from it. */
+static void *sys_imagelist(int small) {
+    int k = small ? 1 : 0, sz = small ? 16 : 32;
+    if (g_sysil[k]) return g_sysil[k];
+    void *(*ilc)(int, int, uint32_t, int, int) = w64_native_fn("COMCTL32.dll", "ImageList_Create");
+    int (*ila)(void *, void *, uint32_t) = w64_native_fn("COMCTL32.dll", "ImageList_AddMasked");
+    void *(*cbmp)(int, int, uint32_t, uint32_t, const void *) = w64_native_fn("GDI32.dll", "CreateBitmap");
+    int (*spx)(void *, int, int, uint32_t) = w64_native_fn("GDI32.dll", "SetPixel");
+    int (*del)(void *) = w64_native_fn("GDI32.dll", "DeleteObject");
+    if (!ilc || !ila || !cbmp || !spx) return 0;
+    void *il = ilc(sz, sz, 0x20, 4, 4);              /* ILC_COLOR32, four images, four to grow */
+    if (!il) return 0;
+    uint32_t *px = malloc((size_t)sz * sz * 4);
+    for (int kind = 0; kind < 4; kind++) {
+        sysicon_pixels(kind, sz, px);
+        void *bm = cbmp(sz, sz, 1, 32, 0);
+        if (!bm) continue;
+        for (int y = 0; y < sz; y++) for (int x = 0; x < sz; x++) spx(bm, x, y, px[y * sz + x]);
+        g_sysicon[k][kind] = bm;
+        ila(il, bm, 0xffffffff);                     /* the mask colour: the white background */
+        if (del) del(bm);
+    }
+    free(px);
+    g_sysil[k] = il;
+    return il;
+}
+/* The index a path gets: an archive by extension, a directory by attribute, a drive by its
+ * FILE_ATTRIBUTE, everything else a plain file. */
+static int sysicon_index(const uint16_t *path, uint32_t attr) {
+    if (attr & 0x2) return SYSICON_FOLDER;            /* FILE_ATTRIBUTE_HIDDEN is not it */
+    if (attr & 0x10) return SYSICON_FOLDER;           /* FILE_ATTRIBUTE_DIRECTORY */
+    if (!path) return SYSICON_FILE;
+    char b[1024]; w64_wide(path, b, 1024);
+    const char *dot = strrchr(b, '.');
+    if (dot) {
+        static const char *arc[] = {".7z", ".zip", ".rar", ".gz", ".tar", ".bz2", ".xz", ".cab", ".iso", 0};
+        for (int i = 0; arc[i]; i++) if (!strcasecmp(dot, arc[i])) return SYSICON_ARCHIVE;
+    }
+    if (b[1] == ':' && (b[2] == '\\' || b[2] == '/') && !b[3]) return SYSICON_DRIVE;
+    return SYSICON_FILE;
+}
+/* SHFILEINFOW is {hIcon, iIcon, dwAttributes, szDisplayName[MAX_PATH], szTypeName[80]}. */
+W64(shell32, SHGetFileInfoW, uint64_t, const uint16_t *path, uint32_t attr, uint8_t *info, uint32_t cbsz, uint32_t flags) {
+    int small = (flags & 0x1) ? 1 : 0;               /* SHGFI_SMALLICON 1 vs SHGFI_LARGEICON 0 */
+    int idx = sysicon_index(path, attr);
+    int want_icon = (flags & 0x100) != 0;             /* SHGFI_ICON */
+    int want_idx = (flags & 0x4000) != 0;             /* SHGFI_SYSICONINDEX */
+    int want_attr = (flags & 0x600) != 0;             /* SHGFI_ATTRIBUTES / SHGFI_USEFILEATTRIBUTES */
+    if (info && cbsz) {
+        memset(info, 0, cbsz < 8 ? cbsz : 8);
+        if (cbsz >= 8) *(int32_t *)(info + 4) = idx;
+        if (want_attr && cbsz >= 12) *(uint32_t *)(info + 8) = attr ? attr : 0x80;   /* NORMAL */
+        if (cbsz > 12 && path) {                      /* the display name, as far as it fits */
+            int n = 0; while (n < (int)((cbsz - 12) / 2) - 1 && path[n]) n++;
+            memcpy(info + 12, path, (size_t)n * 2);
+        }
+    }
+    if (want_icon && info && cbsz >= 8) {
+        void *il = sys_imagelist(small);
+        void *(*geticon)(void *, int) = w64_native_fn("COMCTL32.dll", "ImageList_GetIcon");
+        void *ic = geticon && il ? geticon(il, idx) : 0;
+        if (ic) memcpy(info, &ic, 8);
+    }
+    if (want_idx) return (uint64_t)sys_imagelist(small);
+    return want_icon ? 1 : 0;
+}
+NO(shell32, SHGetStockIconInfo, 0, 0x80004005) NO(shell32, SHGetPathFromIDListW, 0, 0) NO(shell32, SHGetKnownFolderIDList, 0, 0x80070002)
 NO(wtsapi32, WTSQuerySessionInformationW, 0, 0) NO(KERNEL32, GetGeoInfoW, 0, 0) NO(KERNEL32, GetUserGeoID, 0, 244) NO(KERNEL32, FindFirstChangeNotificationW, 50, ~0ull) NO(KERNEL32, GetVolumePathNamesForVolumeNameW, 18, 0) NO(KERNEL32, GetVolumeNameForVolumeMountPointW, 18, 0) NO(KERNEL32, CheckRemoteDebuggerPresent, 0, 0) NO(KERNEL32, WTSGetActiveConsoleSessionId, 0, 1) NO(KERNEL32, GetProductInfo, 0, 0) NO(KERNEL32, SetSearchPathMode, 0, 1) NO(KERNEL32, RegisterWaitForSingleObject, 50, 0) NO(KERNEL32, UnregisterWaitEx, 0, 1) 
 W64(KERNEL32, NtQueryTimerResolution, uint32_t, uint32_t *a, uint32_t *b, uint32_t *c) { *a = 156250; *b = 5000; *c = 10000; return 0; }
 NO(gdi32, SetGraphicsMode, 0, 1) NO(gdi32, SetWorldTransform, 0, 1) NO(gdi32, SetLayout, 0, 0) NO(gdi32, AddFontMemResourceEx, 0, 0) NO(gdi32, RemoveFontMemResourceEx, 0, 0) NO(gdi32, RemoveFontResourceExW, 0, 0)

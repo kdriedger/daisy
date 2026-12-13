@@ -10,7 +10,7 @@ set -u
 cd "$(dirname "$0")/../../.." || exit 1
 B=build/linux/gui; X=build/win; PY="python3 -I"
 mkdir -p $B $X
-IMPL="e1 e2 e3 e4 e5 e6 e7 e8 e10 e11 e12 e13 e14"             # a milestone is only green when its section below exists
+IMPL="e1 e2 e3 e4 e5 e6 e7 e8 e10 e11 e12 e13 e14 e15"             # a milestone is only green when its section below exists
 want="${*:-$IMPL}"
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
@@ -387,6 +387,23 @@ if sel e14; then
     elif ! printf '%s\n' "$out" | grep -qx 'e14 order 101 100'; then bad "e14: the two accelerator entries did not fire as expected"
     elif ! printf '%s\n' "$out" | grep -qx 'e14 scroll clamped 91'; then bad "e14: the scroll position was not clamped to max - (page - 1)"
     else ok "e14: 8-byte accelerator stride with FLASTKEY, exact modifier matching, WM_COMMAND routing, and per-window scroll bar state"
+    fi
+fi
+
+# ---- e15: icons and image lists ---------------------------------------------------------------
+# The image-list half of the icon path: the list view must keep one image list per LVSIL_* slot
+# (SET answers the old handle, GET the current one) and must ask its program for a row's image
+# through LVN_GETDISPINFOW when the row was inserted with I_IMAGECALLBACK.
+if sel e15; then
+    echo "== e15 icons and image lists"
+    out=$(gui_exe e15 tests/linux/gui/e15_icons.c "500:close" 120); rc=$?
+    printf '%s\n' "$out" | grep -E '^e15 ' | tail -8
+    if [ $rc -ne 0 ]; then bad "e15: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'e15 ok'; then bad "e15: the program reported failed checks"
+    elif printf '%s\n' "$out" | grep -q 'MISSING'; then bad "e15: a function it imports is still a stub"
+    elif ! printf '%s\n' "$out" | grep -qx 'e15 imagelist prev 0000000000000000 get 0000000000001234'; then bad "e15: LVM_SET/GETIMAGELIST did not round-trip the small image list"
+    elif ! printf '%s\n' "$out" | grep -qE '^e15 callback asked [1-9]'; then bad "e15: LVN_GETDISPINFOW was never asked for a callback image"
+    else ok "e15: per-slot image lists and the LVN_GETDISPINFOW image callback"
     fi
 fi
 

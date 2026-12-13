@@ -17,7 +17,7 @@ void *w64_native_fn(const char *, const char *);   /* another DLL's export by na
 #define GK_BRUSH 2
 #define GK_PEN 3
 #define GK_FONT 4
-typedef struct gobj { int kind, w, h, bpp, stride; uint32_t *px; uint32_t color; int used; struct gobj *next; } gobj;
+typedef struct gobj { int kind, w, h, bpp, stride; uint32_t *px; uint32_t color; int used; uint32_t pal[256]; int npal; struct gobj *next; } gobj;
 
 typedef struct lgd {
     int magic;
@@ -259,21 +259,34 @@ G(CreatePatternBrush, void *, void *bmp) {
  * object.  Published under its own name because LoadBitmapW reaches it through w64_native_fn. */
 G(CreateDIBitmapFromResource, void *, const uint8_t *bi, uint32_t n, uint32_t u) {
     if (!bi || n < 40) return 0;
-    int32_t w = 0, h = 0; uint16_t bpp = 32;
-    memcpy(&w, bi + 4, 4); memcpy(&h, bi + 8, 4); memcpy(&bpp, bi + 14, 2);
+    int32_t w = 0, h = 0; uint16_t bpp = 32; uint32_t clrused = 0;
+    memcpy(&w, bi + 4, 4); memcpy(&h, bi + 8, 4); memcpy(&bpp, bi + 14, 2); memcpy(&clrused, bi + 32, 4);
     gobj *o = obj_new(GK_BMP); o->w = w < 0 ? -w : w; o->h = h < 0 ? -h : h; o->bpp = bpp;
     o->stride = o->w * 4;
     o->px = calloc((size_t)(o->w ? o->w : 1) * (o->h ? o->h : 1), 4);
-    const uint8_t *bits = bi + 40 + (bpp <= 8 ? 4 * (1 << bpp) : 0);
+    /* A DIB's pixel array starts after the header AND the colour table, and the table's size is
+     * biClrUsed entries when the file says so - a resource may carry fewer than 1<<bpp colours.
+     * Assuming 1<<bpp put the pixels 768 bytes early on an 8bpp bitmap that declared 16. */
+    int npal = bpp <= 8 ? (clrused && clrused <= (1u << bpp) ? (int)clrused : 1 << bpp) : 0;
+    o->npal = npal;
+    for (int k = 0; k < npal; k++) {
+        /* RGBQUAD is {B, G, R, 0} and a client pixel is 0x00RRGGBB, so red is the THIRD byte.
+         * Reading it as e[0] << 16 swapped red and blue on every 4bpp/8bpp bitmap. */
+        uint8_t e[4] = {0}; memcpy(e, bi + 40 + k * 4, 4);
+        o->pal[k] = (uint32_t)e[2] << 16 | (uint32_t)e[1] << 8 | e[0];
+    }
+    const uint8_t *bits = bi + 40 + 4 * npal;
+    /* rows are 4-byte aligned, whatever the bit depth: ((w * bpp + 31) / 32) * 4 */
+    size_t rw = (size_t)(((o->w * (int)bpp + 31) / 32) * 4);
     for (int y = 0; y < o->h; y++) for (int x = 0; x < o->w; x++) {
         uint32_t v = 0;
         int row = h < 0 ? y : o->h - 1 - y;            /* a positive height is bottom-up */
-        if (bpp == 32) memcpy(&v, bits + (size_t)row * o->w * 4 + (size_t)x * 4, 4);
-        else if (bpp == 24) { const uint8_t *q = bits + (size_t)row * ((o->w * 3 + 3) & ~3) + (size_t)x * 3; v = q[0] | q[1] << 8 | q[2] << 16; }
-        else if (bpp == 8) v = bits[(size_t)row * ((o->w + 3) & ~3) + x];
-        else if (bpp == 4) { uint8_t q = bits[(size_t)row * ((o->w + 1) / 2) + x / 2]; v = (x & 1) ? q & 15 : q >> 4; }
-        else if (bpp == 1) { uint8_t q = bits[(size_t)row * ((o->w + 7) / 8) + x / 8]; v = (q >> (7 - (x & 7))) & 1; }
-        if (bpp <= 8) { const uint8_t *pal = bi + 40; uint8_t e[4] = {0}; memcpy(e, pal + v * 4, 4); v = e[0] << 16 | e[1] << 8 | e[2]; }
+        if (bpp == 32) memcpy(&v, bits + (size_t)row * rw + (size_t)x * 4, 4);
+        else if (bpp == 24) { const uint8_t *q = bits + (size_t)row * rw + (size_t)x * 3; v = q[0] | q[1] << 8 | q[2] << 16; }
+        else if (bpp == 8) v = bits[(size_t)row * rw + x];
+        else if (bpp == 4) { uint8_t q = bits[(size_t)row * rw + x / 2]; v = (x & 1) ? q & 15 : q >> 4; }
+        else if (bpp == 1) { uint8_t q = bits[(size_t)row * rw + x / 8]; v = (q >> (7 - (x & 7))) & 1; }
+        if (bpp <= 8) v = o->pal[v & 0xff];
         o->px[(size_t)y * o->w + x] = v & 0xffffff;
     }
     return o;
@@ -388,6 +401,33 @@ G(GetTextMetricsW, int, gdc *d, uint8_t *tm) {
     return 1;
 }
 G(GetTextMetricsA, int, gdc *d, uint8_t *tm) { return w_gdi32_GetTextMetricsW(d, tm); }
+/* TranslateCharsetInfo: the charset <-> code page table, as GDI publishes it.  The argument is
+ * overloaded by flags: with TCI_SRCCODEPAGE (2) the input is a code page id, with TCI_SRCCHARSET
+ * (1) a charset value, and with TCI_SRCFONTSIG (3) a FONTSIGNATURE.  What callers (comctl32's font
+ * code is one) want back is a CHARSETINFO: ciCharset at 0, then the code page and the two
+ * FONTSIGNATURE words.  ANSI_CHARSET (0) is not a real charset - it means "the system default" -
+ * so it answers DEFAULT_CHARSET (1) with code page 1252, exactly as Windows does. */
+G(TranslateCharsetInfo, int, uint32_t *src, uint8_t *info, uint32_t flags) {
+    static const struct { int cs, cp; } map[] = {
+        {0, 1252}, {1, 1252}, {2, 1252}, {77, 10000}, {128, 932}, {129, 949}, {130, 1361},
+        {134, 936}, {136, 950}, {161, 1253}, {162, 1254}, {163, 1258}, {177, 1255},
+        {178, 1256}, {186, 1257}, {204, 1251}, {222, 874}, {238, 1250}, {255, 437},
+    };
+    int cs = -1, cp = -1;
+    if (!src) return 0;
+    if (flags == 2) { cp = (int)*src; for (size_t k = 0; k < sizeof map / sizeof map[0]; k++) if (map[k].cp == cp) { cs = map[k].cs; break; } }
+    else if (flags == 1) { cs = (int)*src; for (size_t k = 0; k < sizeof map / sizeof map[0]; k++) if (map[k].cs == cs) { cp = map[k].cp; break; } if (cs == 0) { cs = 1; cp = 1252; } if (cs == 2) { cs = 1; cp = 1252; } }
+    else return 0;                                  /* TCI_SRCFONTSIG: no font carries a signature here */
+    if (cp < 0) return 0;
+    if (info) {
+        memset(info, 0, 20);                        /* sizeof(CHARSETINFO) */
+        int32_t v[3] = {cs, cp, 0};
+        memcpy(info, v, 12);
+        ((int32_t *)info)[3] = 0x00000001;           /* fsUsb: Unicode + ANSI */
+        ((int32_t *)info)[4] = 0;
+    }
+    return 1;
+}
 G(DrawTextW, int, gdc *d, const uint16_t *s, int n, int32_t *r, uint32_t f) {
     if (!d || !s) return 0;
     if (n < 0) n = 0; if (n == 0) { int k = 0; while (s[k]) k++; n = k; }   /* -1: NUL terminated */
@@ -557,6 +597,12 @@ G(PatBlt, int, gdc *d, int x, int y, int w, int h, uint32_t rop) {
     if (rop == 0x00f00021) c = d->bk;                  /* PATCOPY of the brush */
     return lg_fill_rect(d, x, y, w, h, c);
 }
+/* The ternary raster operations, as GDI defines them: the ROP is a 16-bit selector over the
+ * source (S), the destination (D) and the pattern (P), and only a few are ever asked for by the
+ * controls that draw images. ImageList_Draw is the reason the first group matters: it blits the
+ * MASK with SRCAND (1bpp: white keeps the destination, black clears it) and then the colour
+ * bitmap with SRCPAINT (which ORs over what the mask left). A ROP this switch does not know is
+ * reported as a failure, not silently treated as a copy. */
 G(BitBlt, int, gdc *d, int x, int y, int w, int h, gdc *s, int sx, int sy, uint32_t rop) {
     if (!d || !s || !s->px || !d->px) return 0;
     for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) {
@@ -630,12 +676,33 @@ G(GetDIBits, int, gdc *d, void *bmp, uint32_t start, uint32_t lines, void *bits,
     for (uint32_t y = 0; y < lines && (int)(start + y) < o->h; y++) memcpy((uint8_t *)bits + (size_t)y * o->w * 4, o->px + (size_t)(o->h - 1 - start - y) * o->w, (size_t)o->w * 4);
     return (int)lines;
 }
-/* GetDIBColorTable: the colours of a DIB section's palette.  This runtime's bitmaps carry their
- * colour per pixel (32-bit ARGB in o->px), so there is no palette table to hand back - the honest
- * answer is 0 entries, which is also what a caller gets for a bitmap with no colour table.  A 24 or
- * 32bpp DIB section on Windows has none either, and that is the case 7zFM asks about (it checks the
- * count before using it), so 0 is a faithful answer rather than a stub's silence. */
-G(GetDIBColorTable, uint32_t, gdc *d, uint32_t start, uint32_t n, void *rgb) { (void)d; (void)start; (void)n; (void)rgb; return 0; }
+G(GetDIBColorTable, uint32_t, gdc *d, uint32_t start, uint32_t n, void *rgb) {
+    /* A bitmap this layer loaded from a resource keeps the DIB's colour table (o->pal), so the
+     * entries can be handed back - as RGBQUADs, {B, G, R, 0}, which is the reverse of the swap
+     * done on the way in. A bitmap that carries no table (a 24/32bpp DIB section) has 0 entries,
+     * which is what Windows answers for it too. */
+    gobj *o = d && d->bmp ? d->bmp : 0;
+    if (!o || !o->npal || !rgb) return 0;
+    if (start >= (uint32_t)o->npal) return 0;
+    if (start + n > (uint32_t)o->npal) n = (uint32_t)o->npal - start;
+    uint8_t *p = rgb;
+    for (uint32_t k = 0; k < n; k++) {
+        uint32_t c = o->pal[start + k];
+        p[k * 4 + 0] = (uint8_t)(c & 0xff); p[k * 4 + 1] = (uint8_t)((c >> 8) & 0xff);
+        p[k * 4 + 2] = (uint8_t)((c >> 16) & 0xff); p[k * 4 + 3] = 0;
+    }
+    return (int)n;
+}
+G(SetDIBColorTable, uint32_t, gdc *d, uint32_t start, uint32_t n, const void *rgb) {
+    gobj *o = d && d->bmp ? d->bmp : 0;
+    if (!o || !o->npal || !rgb) return 0;
+    if (start >= (uint32_t)o->npal) return 0;
+    if (start + n > (uint32_t)o->npal) n = (uint32_t)o->npal - start;
+    const uint8_t *p = rgb;
+    for (uint32_t k = 0; k < n; k++)
+        o->pal[start + k] = (uint32_t)p[k * 4 + 2] << 16 | (uint32_t)p[k * 4 + 1] << 8 | p[k * 4 + 0];
+    return (int)n;
+}
 G(SetDIBitsToDevice, int, gdc *d, int x, int y, uint32_t w, uint32_t h, int sx, int sy, uint32_t start, uint32_t lines, const void *bits, const uint8_t *bi, uint32_t usage) {
     if (!d || !bits) return 0;
     const uint32_t *s = bits;
@@ -657,6 +724,15 @@ G(GetObjectW, int, void *h, int n, void *o) {
     gobj *b = obj_of(h);
     if (!b) return 0;
     if (o && n > 0) memset(o, 0, (size_t)n);
+    /* A font answers a LOGFONTW, which is what a program that saves and restores the DC's font
+     * reads back: lfHeight at 0, lfWeight at 16, lfItalic at 20, the face name at 28. */
+    if (b->kind == GK_FONT) {
+        uint8_t *p = o;
+        if (p && n >= 4) { int32_t hh = b->h; memcpy(p + 0, &hh, 4); }
+        if (p && n >= 20) { int32_t wt = (int32_t)b->color; memcpy(p + 16, &wt, 4); }
+        if (p && n >= 24) p[20] = (uint8_t)(b->bpp ? 1 : 0);
+        return 92;
+    }
     if (b->kind != GK_BMP) return 0;
     uint8_t *p = o;
     if (p && n >= 16) { int32_t t = 0, w = b->w, hh = b->h, st = b->stride; uint16_t pl = 1, bp = (uint16_t)b->bpp;
@@ -678,4 +754,75 @@ G(CreatePalette, void *, const void *l) { return 0; }
 G(GdiFlush, void, void) {}
 G(GdiSetBatchLimit, uint32_t, uint32_t n) { return 0; }
 G(GetStockObject_, void *, int i) { return w_gdi32_GetStockObject(i); }
+G(GetCurrentObject, void *, gdc *d, uint32_t type) {
+    if (!d) return 0;
+    switch (type) {
+    case 0x7: return d->pen;                  /* OBJ_PEN */
+    case 0x8: return d->br;                   /* OBJ_BRUSH */
+    case 0xa: return d->font;                 /* OBJ_FONT */
+    case 0x9: return d->bmp;                  /* OBJ_BITMAP */
+    default: return 0;
+    }
+}
+/* GetClipBox: the DC's clip is the window's client rect (IntersectClipRect narrows it, but no
+ * caller here has asked for that yet), so the answer is the surface the DC draws into.  The
+ * return value is the region complexity: SIMPLEREGION (2) for a plain rectangle. */
+G(GetClipBox, int, gdc *d, int32_t *r) {
+    if (!d || !r) return 0;
+    r[0] = 0; r[1] = 0; r[2] = d->W; r[3] = d->H;
+    return 2;
+}
+G(SetPixelV, int, gdc *d, int x, int y, uint32_t c) { if (!d || !in_box(d, x, y)) return 0; setp(d, x, y, ref_rgb(c)); d->dirty = 1; return 1; }
+/* GetBitmapBits / SetDIBits work on a bitmap object, not a DC, and the bits they move are the
+ * DIB's: bottom-up rows of the bitmap's own pixel size, packed to 4-byte rows.  This runtime
+ * keeps every bitmap as 32bpp 0x00RRGGBB pixels, so a 32bpp request is a row-reversed copy and
+ * anything else is converted through that. */
+G(GetBitmapBits, int32_t, void *bmp, int32_t n, void *out) {
+    gobj *o = obj_of(bmp);
+    if (!o || o->kind != GK_BMP || !out || n < 0) return 0;
+    size_t rw = (size_t)(((o->w * (o->bpp ? o->bpp : 32) + 31) / 32) * 4);
+    int rows = (int)((size_t)n / (rw ? rw : 1));
+    if (rows > o->h) rows = o->h;
+    uint8_t *p = out;
+    memset(p, 0, (size_t)n);
+    for (int y = 0; y < rows; y++) for (int x = 0; x < o->w; x++) {
+        uint32_t c = o->px[(size_t)(o->h - 1 - y) * o->w + x];
+        if (o->bpp == 32) memcpy(p + (size_t)y * rw + (size_t)x * 4, &c, 4);
+        else if (o->bpp == 24) { p[(size_t)y * rw + x * 3] = (uint8_t)(c & 0xff); p[(size_t)y * rw + x * 3 + 1] = (uint8_t)((c >> 8) & 0xff); p[(size_t)y * rw + x * 3 + 2] = (uint8_t)((c >> 16) & 0xff); }
+        else if (o->bpp == 8) p[(size_t)y * rw + x] = (uint8_t)((c & 0xff) * 77 + ((c >> 8) & 0xff) * 150 + ((c >> 16) & 0xff) * 29 >> 8);
+        else if (o->bpp == 1) { uint32_t q = (c & 0xff) * 77 + ((c >> 8) & 0xff) * 150 + ((c >> 16) & 0xff) * 29; if (q >> 8 >= 128) p[(size_t)y * rw + x / 8] |= (uint8_t)(0x80 >> (x & 7)); }
+    }
+    return (int32_t)((size_t)rows * rw);
+}
+/* SetDIBits: a DIB's bits into a bitmap.  BITMAPINFOHEADER + optional colour table + rows, and the
+ * rows may come from a bottom-up (positive height) or top-down DIB.  The count of lines set is
+ * the answer, and the bitmap keeps the DIB's pixel format only as far as o->bpp records it. */
+G(SetDIBits, int, gdc *d, void *bmp, uint32_t start, uint32_t lines, const void *bits, const uint8_t *bi, uint32_t usage) {
+    gobj *o = obj_of(bmp);
+    if (!o || o->kind != GK_BMP || !bits || !bi || !lines) return 0;
+    int32_t w = 0, h = 0; uint16_t bpp = 32; uint32_t clrused = 0;
+    memcpy(&w, bi + 4, 4); memcpy(&h, bi + 8, 4); memcpy(&bpp, bi + 14, 2); memcpy(&clrused, bi + 32, 4);
+    int npal = bpp <= 8 ? (clrused && clrused <= (1u << bpp) ? (int)clrused : 1 << bpp) : 0;
+    const uint8_t *pix = (const uint8_t *)bits;
+    size_t rw = (size_t)(((w * (int)bpp + 31) / 32) * 4);
+    uint32_t pal[256] = {0};
+    for (int k = 0; k < npal; k++) { uint8_t e[4] = {0}; memcpy(e, bi + 40 + k * 4, 4); pal[k] = (uint32_t)e[2] << 16 | (uint32_t)e[1] << 8 | e[0]; }
+    uint32_t done = 0;
+    for (uint32_t j = 0; j < lines; j++) {
+        int y = (int)start + (int)j;
+        if (y >= o->h || y < 0) break;
+        int row = h < 0 ? (int)j : (int)(lines - 1 - j);       /* a positive height is bottom-up */
+        for (int x = 0; x < o->w && x < w; x++) {
+            uint32_t v = 0;
+            if (bpp == 32) memcpy(&v, pix + (size_t)row * rw + (size_t)x * 4, 4);
+            else if (bpp == 24) { const uint8_t *q = pix + (size_t)row * rw + (size_t)x * 3; v = q[0] | q[1] << 8 | q[2] << 16; }
+            else if (bpp == 8) v = pal[pix[(size_t)row * rw + x]];
+            else if (bpp == 4) { uint8_t q = pix[(size_t)row * rw + x / 2]; v = pal[(x & 1) ? q & 15 : q >> 4]; }
+            else if (bpp == 1) { uint8_t q = pix[(size_t)row * rw + x / 8]; v = pal[(q >> (7 - (x & 7))) & 1]; }
+            o->px[(size_t)y * o->w + x] = v & 0xffffff;
+        }
+        done++;
+    }
+    return (int)done;
+}
 G(AlphaBlend, int, gdc *d, int x, int y, int w, int h, gdc *s, int sx, int sy, int sw, int sh, uint8_t *f) { return w_gdi32_StretchBlt(d, x, y, w, h, s, sx, sy, sw, sh, 0xcc0020); }
