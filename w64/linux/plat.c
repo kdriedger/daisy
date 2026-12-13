@@ -821,6 +821,13 @@ static void key_ev(uint32_t vk, int down, int repeat) {
     /* the menu owns the arrow keys and Escape once it is live (a popup is open): Windows sends
      * the program no WM_KEYDOWN for them, and the menu moves instead */
     if (down && w->mh > 0 && lg_menu_key(w, vk)) { lg_invalidate(w, 0, 0); return; }
+    /* Alt or F10 alone opens the bar with its first item lit (Windows' keyboard entry to a
+     * menu): the keys after it are for the menu, not for the program. */
+    if (down && vk == 0x12 && w->mh > 0) {
+        w->md = 1; w->mp[0] = 0; w->mp[1] = 0; w->mhot = 0; w->pxdirty = 1;
+        lg_invalidate(w, 0, 0);
+        return;
+    }
     int64_t lp = 1 | ((int64_t)(vk < 512 ? 0 : 0) << 16) | ((int64_t)(repeat ? 1 : 0) << 30);
     lg_post((uint64_t)w, down ? 0x100 : 0x101, vk, lp);
 }

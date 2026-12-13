@@ -20,17 +20,21 @@ DECL(user32, BOOL, GetWindowRect, HWND, RECT *);
 
 static const wchar16 CLASS[] = {'D','a','i','s','y','E','8',0};
 static const wchar16 TITLE[] = {'d','a','i','s','y',' ','e','8',0};
-static const wchar16 FILE_[] = {'F','i','l','e',0};
-static const wchar16 HELP_[] = {'H','e','l','p',0};
+/* '&' marks the mnemonic, as a resource script writes it: the runtime must not draw it and
+ * Alt+F must open this item's popup. */
+static const wchar16 FILE_[] = {'&','F','i','l','e',0};
+static const wchar16 HELP_[] = {'&','H','e','l','p',0};
 static const wchar16 OPEN_[] = {'O','p','e','n','.','.','.',0};
 static const wchar16 RECENT_[] = {'R','e','c','e','n','t',0};
 static const wchar16 SUB1_[] = {'O','n','e',0};
-static int g_cmd = 0, g_cmd_id = 0, g_keys = 0;
+static int g_cmd = 0, g_cmd_id = 0, g_keys = 0, g_alt = 0;   /* g_alt: an Alt run checks keys */
 
 #define WM_KEYDOWN 0x0100
+#define WM_SYSKEYDOWN 0x0104
 static LRESULT __stdcall wndproc(HWND h, u32 m, WPARAM wp, LPARAM lp) {
     if (m == WM_COMMAND) { g_cmd++; g_cmd_id = (int)(wp & 0xffff); return 0; }
     if (m == WM_KEYDOWN) { g_keys++; }    /* the menu is live: the runtime must not forward these */
+    if (m == WM_SYSKEYDOWN) { g_keys++; }  /* Alt+F arrives as WM_SYSKEYDOWN, never WM_KEYDOWN */
     if (m == WM_CLOSE) { DestroyWindow(h); return 0; }
     if (m == WM_DESTROY) { PostQuitMessage(0); return 0; }
     return DefWindowProcW(h, m, wp, lp);
@@ -74,6 +78,9 @@ int main(void) {
 
     /* interaction: run.sh clicks File (bar item 0) and then Open (popup row 0), and closes the
      * window after; the program must receive WM_COMMAND with the item's id, 102 before it exits */
+    /* DAISY_E8_ALT: the run is the Alt+letter one, where WM_SYSKEYDOWN is the expected message
+     * and must stay swallowed while the menu is live - the same check as g_keys for arrows. */
+    { const char *a = getenv("DAISY_E8_ALT"); g_alt = a && *a; }
     while (GetMessageW(&msg, 0, 0, 0)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
     printf("e8 command %d id %d keys %d\n", g_cmd, g_cmd_id, g_keys);
     /* a run that clicked nothing is a frame-only run (the popup is left open for the capture);
@@ -82,7 +89,8 @@ int main(void) {
      * level down. While the menu is live the
      * program gets no WM_KEYDOWN at all - the menu consumed them (keys must stay 0). */
     if (g_cmd && g_cmd_id != 102 && g_cmd_id != 201 && g_cmd_id != 301) { printf("e8 FAIL no WM_COMMAND from the menu\n"); return 1; }
-    if (g_cmd && g_keys) { printf("e8 FAIL the menu forwarded its keys to the program\n"); return 1; }
+    if (g_cmd && g_keys && !g_alt) { printf("e8 FAIL the menu forwarded its keys to the program\n"); return 1; }
+    if (g_alt && g_keys) { printf("e8 FAIL the menu forwarded its keys to the program (alt)\n"); return 1; }
     printf("e8 ok\n");
     return 0;
 }

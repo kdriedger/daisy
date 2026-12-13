@@ -132,6 +132,26 @@ if sel e8; then
             && ok "e8: Escape closes the popup" \
             || bad "e8 esc: the popup is still painted after Escape"
     fi
+    # Alt+letter: the mnemonic of "&File" is F.  Alt down, F down: the bar's File popup opens with
+    # its first row lit, Return takes File > Open - and the program gets no WM_SYSKEYDOWN while
+    # the menu is live (Windows hands those to the menu, not the window).
+    out=$(gui_exe e8 tests/linux/gui/e8_menu.c "300:keydown:0x12 360:keydown:0x46 420:keydown:0x0d 460:keyup:0x46 480:keyup:0x12 520:close" 120 "DAISY_E8_ALT=1"); rc=$?
+    if [ $rc -ne 0 ]; then bad "e8 alt: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'e8 command 1 id 102 keys 0'; then
+        printf '%s\n' "$out" | grep -E '^e8 ' | tail -6; bad "e8 alt: Alt+F + Return did not take File > Open"
+    else ok "e8: Alt+F opens File's popup, Return takes Open, WM_SYSKEYDOWN swallowed"; fi
+    # the bar draws "File", not "&File": the '&' is the mnemonic marker, never a glyph.  Measured
+    # on the frame: with "&File"/"&Help" the Help text starts at x 62, with the '&'s drawn it starts
+    # at 69 (each '&' plus its gap is 7 px) - so the band 62..66 must hold Help's first glyph.
+    out=$(gui_exe e8 tests/linux/gui/e8_menu.c "300:move:60,50 560:close" 120); rc=$?
+    if [ $rc -ne 0 ]; then bad "e8 mnemonic: exit $rc"
+    else
+        $PY tests/linux/gui/pngcheck.py "$B/e8.png" 320x200 \
+            ink:62,0,67,20,d4d0c8,5 \
+            absent:69,0,75,20,000000 \
+            && ok "e8: the bar paints the label's glyphs, with the '&' stripped" \
+            || bad "e8 mnemonic: the bar drew the '&' as a glyph, shifting the labels right"
+    fi
 fi
 
 # ---- e7: the list view's callback text ------------------------------------------------------

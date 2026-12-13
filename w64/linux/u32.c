@@ -967,6 +967,17 @@ U(GetMenuItemCount, int, void *h) { hmenu *m = HM(h); return m ? m->n : -1; }
 #define MENU_BAR_H 20
 int lg_menu_height(lgwin *w) { return w && !w->client && win_menu(w) ? MENU_BAR_H : 0; }
 
+/* A label's drawn text: the '&' of a mnemonic is not painted ("&File" shows "File"), and '&&'
+ * is a literal one, as on Windows.  The mnemonic letter is still the one after the '&'. */
+static int menu_label(const uint16_t *s, uint16_t *o, int cap) {
+    int n = 0;
+    for (int k = 0; s && s[k] && n < cap - 1; k++) {
+        if (s[k] == '&' && s[k + 1]) k++;
+        o[n++] = s[k];
+    }
+    o[n] = 0;
+    return n;
+}
 /* item i of the bar, measured the way it is drawn: 8 px of padding around the label */
 static int menu_item_rect(hmenu *m, int i, int *x0, int *x1) {
     if (!m || i < 0 || i >= m->n) return 0;
@@ -974,11 +985,13 @@ static int menu_item_rect(hmenu *m, int i, int *x0, int *x1) {
     int x = 8;
     for (int k = 0; k < i; k++) {
         int w = 0;
-        if (m->i[k].str) { int32_t sz[2] = {0, 0}; lg_text_size(d, m->i[k].str, u16_len(m->i[k].str), sz); w = sz[0]; }
+        uint16_t lab[64]; int ln = menu_label(m->i[k].str, lab, 64);
+        if (ln) { int32_t sz[2] = {0, 0}; lg_text_size(d, lab, ln, sz); w = sz[0]; }
         x += (w ? w : 20) + 16;
     }
     int w = 0;
-    if (m->i[i].str) { int32_t sz[2] = {0, 0}; lg_text_size(d, m->i[i].str, u16_len(m->i[i].str), sz); w = sz[0]; }
+    uint16_t lab[64]; int ln = menu_label(m->i[i].str, lab, 64);
+    if (ln) { int32_t sz[2] = {0, 0}; lg_text_size(d, lab, ln, sz); w = sz[0]; }
     lg_dc_free(d);
     *x0 = x; *x1 = x + (w ? w : 20) + 16;
     return 1;
@@ -1016,9 +1029,10 @@ void lg_menu_paint(lgwin *w) {
         if (!menu_item_rect(m, i, &x0, &x1) || !m->i[i].str) continue;
         int hot = i == w->mhot;
         lg_text_colors(d, hot ? 0xffffff : 0x000000, 0);
-        int32_t sz[2] = {0, 0}; lg_text_size(d, m->i[i].str, u16_len(m->i[i].str), sz);
+        uint16_t lab[64]; int ln = menu_label(m->i[i].str, lab, 64);
+        int32_t sz[2] = {0, 0}; lg_text_size(d, lab, ln, sz);
         if (!asc) asc = sz[1];
-        lg_text(d, x0 + 8, (MENU_BAR_H - sz[1]) / 2, m->i[i].str, u16_len(m->i[i].str));
+        lg_text(d, x0 + 8, (MENU_BAR_H - sz[1]) / 2, lab, ln);
     }
     lg_dc_free(d);
 }
@@ -1097,8 +1111,9 @@ static void pop_paint_d(lgwin *w, gdc *d, int dep) {
         if (i == hot) lg_fill_rect(d, x0 + 2, y + 1, pw - 4, MENU_POP_H - 2, 0x0a246a);
         if (p->i[i].str) {
             lg_text_colors(d, i == hot ? 0xffffff : 0x000000, 0);
-            int32_t sz[2] = {0, 0}; lg_text_size(d, p->i[i].str, u16_len(p->i[i].str), sz);
-            lg_text(d, x0 + 24, y + (MENU_POP_H - sz[1]) / 2, p->i[i].str, u16_len(p->i[i].str));
+            uint16_t lab[64]; int ln = menu_label(p->i[i].str, lab, 64);
+            int32_t sz[2] = {0, 0}; lg_text_size(d, lab, ln, sz);
+            lg_text(d, x0 + 24, y + (MENU_POP_H - sz[1]) / 2, lab, ln);
         }
         if (p->i[i].sub)     /* the arrow every submenu row carries: a right-pointing triangle */
             for (int k = 0; k < 4; k++) lg_fill_rect(d, x0 + pw - 14 + k, y + 10 - k, 1, 1 + 2 * k, 0x000000);
@@ -1193,9 +1208,38 @@ static void pop_activate(lgwin *w) {
     menu_pop_close(w);
     if (id) lg_post((uint64_t)w, 0x0111, (uint64_t)id, 0);
 }
+/* Alt+letter: the mnemonic is the letter after the label's '&', which Windows does not draw
+ * ("&File" shows "File" and answers to F).  A label with no '&' answers to nothing, exactly as
+ * on Windows, and the match is case-insensitive so "&Open" answers o and O alike.  Returns the
+ * bar item whose label carries the mnemonic, or -1. */
+static int menu_alt(hmenu *m, int32_t c) {
+    if (c >= 'A' && c <= 'Z') c += 32;
+    for (int i = 0; i < m->n; i++) {
+        const uint16_t *s = m->i[i].str;
+        if (!s) continue;
+        for (int k = 0; s[k]; k++) {
+            if (s[k] != '&') continue;
+            int32_t a = s[k + 1];
+            if (!a) break;
+            if (a >= 'A' && a <= 'Z') a += 32;
+            if (a == c) return i;
+            break;
+        }
+    }
+    return -1;
+}
 int lg_menu_key(lgwin *w, uint32_t vk) {
     hmenu *m = win_menu(w);
     if (!m || w->mh <= 0) return 0;
+    /* Alt+letter is checked before the switch: VK_MENU is 0x12 and the letters are their own
+     * codes, so the pair arrives as two keydowns and the menu reads the second one. */
+    if (g_lp_down[0x12] && ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9'))) {
+        int hit = menu_alt(m, (int32_t)vk);
+        if (hit < 0) return 0;
+        w->md = 1; w->mp[0] = hit; w->mp[1] = 0; w->mhot = hit;
+        path_sync(w);
+        return 1;
+    }
     switch (vk) {
     case 0x1b:                                      /* Escape: close one level, then leave the bar */
         if (w->md > 1) { w->md--; path_sync(w); return 1; }

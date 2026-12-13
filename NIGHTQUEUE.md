@@ -18,7 +18,7 @@ idles in `GetMessage` instead of spinning. Commits `63035b6` (dirty vs pxdirty) 
    menu anywhere, so no program shows a menu bar. Add a menu strip at the top of the window surface, shift the client
    origin (children composite and the client DC's origin) below it, and paint the items with the highlight state.
    Prove it: `tests/linux/gui/sample_widgets.c` draws a File/Help bar - a frame check must find the item text.
-2. `[~]` **Menu bar: interact.** Done (`b6b4fa3`, `cd8bf2d`): the bar hit-tests and highlights (`mhot`), a click on
+2. `[x]` **Menu bar: interact.** Done (`b6b4fa3`, `cd8bf2d`): the bar hit-tests and highlights (`mhot`), a click on
    a bar item opens its popup (`mopen`/`mpop`, `lg_menu_click`/`lg_menu_pop_paint`), the popup's row under the
    pointer is lit, and clicking an item posts `WM_COMMAND` with the item id - e8's scripted pointer clicks
    File > Open and the program prints `e8 command 1 id 102`, plus a frame-only run that asserts the popup in
@@ -31,8 +31,12 @@ idles in `GetMessage` instead of spinning. Commits `63035b6` (dirty vs pxdirty) 
    it and one indent right, rows on the path stay lit, Escape closes one level, Left/Right reset to the bar,
    Up/Down walk the deepest popup. e8 has File > Open plus a File > Recent > One submenu and proves the
    keyboard descent (301), and a frame with both popups painted. Right on a submenu row now opens the
-   submenu (it used to walk the bar): `e8 right` proves Down to Recent, Right, Return -> 301. Not done:
-   Alt+letter access.
+   submenu (it used to walk the bar): `e8 right` proves Down to Recent, Right, Return -> 301.
+   Alt+letter (`27f797f`-follow): Alt down then F opens File's popup (the mnemonic is the letter after
+   the label's '&', matched case-insensitively), Alt alone opens the bar on its first item, and the
+   '&' is never painted ("&File" draws "File", "&&" is a literal). `e8 alt` proves Alt+F + Return ->
+   102 with no WM_SYSKEYDOWN reaching the program, and a frame assertion proves the Help label starts
+   where the stripped text puts it (62) and not a glyph later (69).
 3. `[x]` **List view subitem text.** (`54c6a40`) The runtime was not drawing subitem text short: the wide
    messages (`LVM_SETITEMW` = `LVM_FIRST+76`, `LVM_SETITEMTEXTW` = +74) store and paint the whole string.
    `sample_widgets.c` defined `LVM_SETITEMW` as `LVM_FIRST+6`, the ANSI message, which reads the
