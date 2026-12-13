@@ -10,7 +10,7 @@ set -u
 cd "$(dirname "$0")/../../.." || exit 1
 B=build/linux/gui; X=build/win; PY="python3 -I"
 mkdir -p $B $X
-IMPL="e1 e2 e3 e4 e5 e6 e7 e8 e10 e11 e12"             # a milestone is only green when its section below exists
+IMPL="e1 e2 e3 e4 e5 e6 e7 e8 e10 e11 e12 e13"             # a milestone is only green when its section below exists
 want="${*:-$IMPL}"
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
@@ -344,6 +344,29 @@ if sel e6; then
             ink:0,165,640,200,1e3c8c,400 \
             && ok "e6: blue client area, the yellow box at 40,40-200,140 and the TextOutA line" \
             || bad "e6: the captured frame is not what its WM_PAINT drew"
+    fi
+fi
+
+# ---- e13: window/client geometry across a parent chain, and the system control classes --------
+# A child's xy is in its parent's CLIENT space and a top-level client area starts below the menu
+# bar; a routine that misses either drifts by that much per level, which is how 7zFM's rebar landed
+# at (-256,-194) and got clipped away.  Every conversion is checked as an exact inverse, then the
+# lowercase "combobox" class has to create and answer its CB_* messages, because a ComboBoxEx32
+# whose combo cannot be created answers -1 to WM_CREATE and destroys itself, taking the path bar
+# with it.  The frame proves the combo paints its own client area.
+if sel e13; then
+    echo "== e13 geometry and system controls"
+    out=$(gui_exe e13 tests/linux/gui/e13_geometry.c "500:close" 120); rc=$?
+    printf '%s\n' "$out" | tail -6
+    if [ $rc -ne 0 ]; then bad "e13: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'e13 ok'; then bad "e13: the program reported failed checks"
+    elif printf '%s\n' "$out" | grep -q 'MISSING'; then bad "e13: a function it imports is still a stub"
+    elif [ ! -s "$B/e13.png" ]; then bad "e13: no frame was captured"
+    else
+        $PY tests/linux/gui/pngcheck.py "$B/e13.png" 200x200 \
+            solid:21,121,92,124,ffffff solid:1,121,19,137,000000 sample:95,130,d4d0c8,0 \
+            && ok "e13: chain-exact window/client geometry, MapWindowPoints round-trips, the combobox class creates and paints" \
+            || bad "e13: the captured frame does not show the combo box"
     fi
 fi
 
