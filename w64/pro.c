@@ -355,11 +355,16 @@ static void sysicon_pixels(int kind, int sz, uint32_t *px) {
 static void *sys_imagelist(int small) {
     int k = small ? 1 : 0, sz = small ? 16 : 32;
     if (g_sysil[k]) return g_sysil[k];
-    void *(*ilc)(int, int, uint32_t, int, int) = w64_native_fn("COMCTL32.dll", "ImageList_Create");
-    int (*ila)(void *, void *, uint32_t) = w64_native_fn("COMCTL32.dll", "ImageList_AddMasked");
-    void *(*cbmp)(int, int, uint32_t, uint32_t, const void *) = w64_native_fn("GDI32.dll", "CreateBitmap");
-    int (*spx)(void *, int, int, uint32_t) = w64_native_fn("GDI32.dll", "SetPixel");
-    int (*del)(void *) = w64_native_fn("GDI32.dll", "DeleteObject");
+    /* every w64 export is ms_abi (WINAPI64), so a function pointer into the table must be too:
+     * called as SysV the arguments land in the wrong registers and the callee reads garbage */
+    void *(WINAPI64 *ilc)(int, int, uint32_t, int, int) = w64_native_fn("COMCTL32.dll", "ImageList_Create");
+    int (WINAPI64 *ila)(void *, void *, uint32_t) = w64_native_fn("COMCTL32.dll", "ImageList_AddMasked");
+    void *(WINAPI64 *cbmp)(int, int, uint32_t, uint32_t, const void *) = w64_native_fn("GDI32.dll", "CreateBitmap");
+    int (WINAPI64 *spx)(void *, int, int, uint32_t) = w64_native_fn("GDI32.dll", "SetPixel");
+    int (WINAPI64 *del)(void *) = w64_native_fn("GDI32.dll", "DeleteObject");
+    void *(WINAPI64 *cdc)(void *) = w64_native_fn("GDI32.dll", "CreateCompatibleDC");
+    void *(WINAPI64 *sel)(void *, void *) = w64_native_fn("GDI32.dll", "SelectObject");
+    int (WINAPI64 *ddc)(void *) = w64_native_fn("GDI32.dll", "DeleteDC");
     if (!ilc || !ila || !cbmp || !spx) return 0;
     void *il = ilc(sz, sz, 0x20, 4, 4);              /* ILC_COLOR32, four images, four to grow */
     if (!il) return 0;
@@ -368,7 +373,12 @@ static void *sys_imagelist(int small) {
         sysicon_pixels(kind, sz, px);
         void *bm = cbmp(sz, sz, 1, 32, 0);
         if (!bm) continue;
-        for (int y = 0; y < sz; y++) for (int x = 0; x < sz; x++) spx(bm, x, y, px[y * sz + x]);
+        /* SetPixel works on a DC, not on a bitmap: a memory DC with the bitmap selected is how a
+         * program fills one, and passing the bitmap handle straight in read a DC's fields out of
+         * a bitmap (the pixels stayed black). */
+        void *dc = cdc ? cdc(0) : 0, *old = dc && sel ? sel(dc, bm) : 0;
+        for (int y = 0; y < sz; y++) for (int x = 0; x < sz; x++) spx(dc ? dc : bm, x, y, px[y * sz + x]);
+        if (dc) { if (sel && old) sel(dc, old); if (ddc) ddc(dc); }
         g_sysicon[k][kind] = bm;
         ila(il, bm, 0xffffffff);                     /* the mask colour: the white background */
         if (del) del(bm);
@@ -392,7 +402,9 @@ static int sysicon_index(const uint16_t *path, uint32_t attr) {
     if (b[1] == ':' && (b[2] == '\\' || b[2] == '/') && !b[3]) return SYSICON_DRIVE;
     return SYSICON_FILE;
 }
-/* SHFILEINFOW is {hIcon, iIcon, dwAttributes, szDisplayName[MAX_PATH], szTypeName[80]}. */
+/* SHFILEINFOW is {hIcon, iIcon, dwAttributes, szDisplayName[MAX_PATH], szTypeName[80]}.  HICON is a
+ * pointer, so on 64-bit iIcon is at 8 and dwAttributes at 12 (the 32-bit layout, 4 and 8, made 7zFM
+ * read the attributes as its icon index and every row came out with icon 0). */
 W64(shell32, SHGetFileInfoW, uint64_t, const uint16_t *path, uint32_t attr, uint8_t *info, uint32_t cbsz, uint32_t flags) {
     int small = (flags & 0x1) ? 1 : 0;               /* SHGFI_SMALLICON 1 vs SHGFI_LARGEICON 0 */
     int idx = sysicon_index(path, attr);
@@ -400,17 +412,17 @@ W64(shell32, SHGetFileInfoW, uint64_t, const uint16_t *path, uint32_t attr, uint
     int want_idx = (flags & 0x4000) != 0;             /* SHGFI_SYSICONINDEX */
     int want_attr = (flags & 0x600) != 0;             /* SHGFI_ATTRIBUTES / SHGFI_USEFILEATTRIBUTES */
     if (info && cbsz) {
-        memset(info, 0, cbsz < 8 ? cbsz : 8);
-        if (cbsz >= 8) *(int32_t *)(info + 4) = idx;
-        if (want_attr && cbsz >= 12) *(uint32_t *)(info + 8) = attr ? attr : 0x80;   /* NORMAL */
-        if (cbsz > 12 && path) {                      /* the display name, as far as it fits */
-            int n = 0; while (n < (int)((cbsz - 12) / 2) - 1 && path[n]) n++;
-            memcpy(info + 12, path, (size_t)n * 2);
+        memset(info, 0, cbsz < 16 ? cbsz : 16);
+        if (cbsz >= 12) *(int32_t *)(info + 8) = idx;
+        if (want_attr && cbsz >= 16) *(uint32_t *)(info + 12) = attr ? attr : 0x80;   /* NORMAL */
+        if (cbsz > 16 && path) {                      /* the display name, as far as it fits */
+            int n = 0; while (n < (int)((cbsz - 16) / 2) - 1 && path[n]) n++;
+            memcpy(info + 16, path, (size_t)n * 2);
         }
     }
     if (want_icon && info && cbsz >= 8) {
         void *il = sys_imagelist(small);
-        void *(*geticon)(void *, int) = w64_native_fn("COMCTL32.dll", "ImageList_GetIcon");
+        void *(WINAPI64 *geticon)(void *, int) = w64_native_fn("COMCTL32.dll", "ImageList_GetIcon");
         void *ic = geticon && il ? geticon(il, idx) : 0;
         if (ic) memcpy(info, &ic, 8);
     }

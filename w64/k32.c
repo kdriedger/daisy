@@ -805,6 +805,20 @@ K(GetSystemDirectoryW, uint32_t, uint16_t *o, uint32_t n) { const char *s = "C:\
 K(GetSystemDirectoryA, uint32_t, char *o, uint32_t n) { return snprintf(o, n, "C:\\Windows\\System32"); }
 K(GetDriveTypeW, uint32_t, const void *p) { return 3; }
 K(GetLogicalDrives, uint32_t, void) { return 4; }
+/* The drive list, as the double-NUL-terminated string list Windows returns: one root, C:, matching
+ * GetLogicalDrives' bitmask. 7zFM asks for it when it fills its drive combo box and when it
+ * navigates up to the drives root, and a missing import left that list empty. */
+K(GetLogicalDriveStringsW, uint32_t, uint32_t n, uint16_t *o) {
+    static const uint16_t s[] = {'C', ':', '\\', 0, 0};
+    if (!o || n < 5) return n ? 0 : 4;                    /* 4 without the final NUL, like Windows */
+    for (int i = 0; i < 5; i++) o[i] = s[i];
+    return 4;
+}
+K(GetLogicalDriveStringsA, uint32_t, uint32_t n, char *o) {
+    if (!o || n < 5) return n ? 0 : 4;
+    memcpy(o, "C:\\\0", 5);
+    return 4;
+}
 K(AreFileApisANSI, int, void) { return 1; }
 K(GetStringTypeW, int, uint32_t t, const uint16_t *s, int n, uint16_t *o) { if (n < 0) n = w_KERNEL32_lstrlenW(s) + 1; for (int i = 0; i < n; i++) { uint16_t c = s[i]; o[i] = c > 127 ? (t == 1 ? 0x100 : 0) : t != 1 ? 0 : (isupper(c) ? 1 : 0) | (islower(c) ? 2 : 0) | (isdigit(c) ? 4 : 0) | (isspace(c) ? 8 : 0) | (ispunct(c) ? 16 : 0) | (iscntrl(c) ? 32 : 0) | (c == ' ' ? 64 : 0) | (isxdigit(c) ? 128 : 0) | (isalpha(c) ? 256 : 0); } return 1; }
 K(LCMapStringEx, int, void *l, uint32_t f, const uint16_t *s, int n, uint16_t *o, int c, void *a, void *b, int64_t d) { return w_KERNEL32_LCMapStringW(0, f, s, n, o, c); }
