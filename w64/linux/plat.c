@@ -610,13 +610,14 @@ static lgwin *top_focus(void) {
     return g_tops;
 }
 
-/* The window that owns a point in t's client space, and the point in that window's client space.
- * t is a top window; a shown child of it gets the point instead. */
+/* The deepest visible child under the point, in that child's client coordinates.  Windows delivers
+ * a pointer message to the innermost window that owns the point, and a program's real layout is
+ * nested (7zFM: frame -> 7-Zip::Panel -> SysListView32), so stopping at the first level would hand
+ * every click in the file panel to the panel instead of the list view inside it. */
 static lgwin *child_at(lgwin *t, int x, int y, int *cx, int *cy) {
     for (lgwin *k = t->kids; k; k = k->next)
-        if (k->shown && x >= k->x && y >= k->y && x < k->x + k->ww && y < k->y + k->wh) {
-            *cx = x - k->x; *cy = y - k->y; return k;
-        }
+        if (k->shown && !k->dead && x >= k->x && y >= k->y && x < k->x + k->ww && y < k->y + k->wh)
+            return child_at(k, x - k->x, y - k->y, cx, cy);
     *cx = x; *cy = y;
     return t;
 }
@@ -992,11 +993,14 @@ void lp_event_script(void) {
         switch (e->kind) {
         case 1: { key_ev((uint32_t)e->a, 1, 0);
                   int ch = vk_char((uint32_t)e->a);          /* no SDL text event behind a scripted key */
-                  lgwin *w = ch ? top_focus() : 0;
+                  lgwin *w = ch ? lg_focus_get() : 0;
+                  if (ch && (!w || w->dead)) w = top_focus();
                   if (w) lg_post((uint64_t)w, 0x0102, (uint64_t)ch, 1);
                   break; }
         case 2: key_ev((uint32_t)e->a, 0, 0); break;
-        case 3: { lgwin *w = top_focus(); if (w) lg_post((uint64_t)w, 0x0102, (uint64_t)e->a, 1); break; }
+        /* WM_CHAR follows WM_KEYDOWN to the window that got the key - the focused one, which may be
+         * a child - not the top window (a scripted Enter reached the frame instead of the panel). */
+        case 3: { lgwin *w = lg_focus_get(); if (!w || w->dead) w = top_focus(); if (w) lg_post((uint64_t)w, 0x0102, (uint64_t)e->a, 1); break; }
         case 4: script_move(e->a, e->b); break;
         case 5: script_btn(e->a ? e->a : SDL_BUTTON_LEFT, 1); break;
         case 6: script_btn(e->a ? e->a : SDL_BUTTON_LEFT, 0); break;

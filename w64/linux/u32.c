@@ -17,7 +17,19 @@
  * 520-tall ComboBoxEx32 made the band 520, the rebar 520, and the file panel's list view 768x1.
  * A shown drop-down is the one case that may be taller, which g_cb_drop tracks. */
 static int g_cb_drop;
-static int combo_cls(const char *cn) { return cn && (!strcmp(cn, "ComboBox") || !strcmp(cn, "ComboBoxEx32")); }
+/* Class names are case-insensitive on Windows, and 7-Zip registers its drive combo as the
+ * lowercase "combobox": a case-sensitive test missed it, the 520-tall window stayed 520 tall and
+ * swallowed every click meant for the file panel below it. */
+static int name_is(const char *cn, const char *want) {
+    if (!cn) return 0;
+    for (; *cn && *want; cn++, want++) {
+        int a = (*cn >= 'A' && *cn <= 'Z') ? *cn + 32 : *cn;
+        int b = (*want >= 'A' && *want <= 'Z') ? *want + 32 : *want;
+        if (a != b) return 0;
+    }
+    return !*cn && !*want;
+}
+static int combo_cls(const char *cn) { return name_is(cn, "ComboBox") || name_is(cn, "ComboBoxEx32"); }
 static int combo_h(int ch) { return (!g_cb_drop && ch > CB_CLOSED_H) ? CB_CLOSED_H : ch; }
 
 #include <stdarg.h>
@@ -436,9 +448,7 @@ static lgwin *create_win(uint32_t ex, const void *cls, const void *title, uint32
     /* A combo box is created with the height of its DROPPED list and then keeps one item's
      * height: clamp before the window exists, or the first layout reads the requested height as
      * the control's own (the rebar band grew to 520 and squeezed the file panel to 768x1). */
-    uint16_t cbcls[8];
-    cls_name(cls, cbcls, 8);
-    char cba[8]; for (int i = 0; i < 8; i++) { cba[i] = (char)cbcls[i]; if (!cbcls[i]) break; }
+    char cba[32]; for (int i = 0; i < 32; i++) { cba[i] = (char)c[i]; if (!c[i]) break; }
     if (combo_cls(cba)) { if (ch > CB_CLOSED_H) ch = CB_CLOSED_H; }
     lgwin *w = mkwin(c, t, style, ex, x, y, cw, ch, p, menu, inst);
     if (!w) return 0;
@@ -2714,6 +2724,10 @@ static int64_t WINAPI64 lv_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
         if (i < 0) { for (int k = 0; k < t->n; k++) lvchg(w, t, k, 0, 2); }
         else lvone(w, t, i);
         uint8_t b[72] = {0}; *(int *)(b + 24) = i; *(int *)(b + 28) = sub; *(int *)(b + 44) = x; *(int *)(b + 48) = y;
+        /* NMITEMACTIVATE.lParam (offset 56 on 64-bit: NMHDR is 24, then the ints, POINT ptAction at
+         * 44, and lParam 8-aligned at 56) is the item's own lParam - it is how a program that keeps
+         * its data behind the rows knows which one was clicked. */
+        if (i >= 0 && i < t->n) *(int64_t *)(b + 56) = t->i[i].lp;
         lvntf(w, m == 0x201 ? -2 : m == 0x203 ? -3 : -5, b);
         return 0; }
     case 0xf: {                                                        /* WM_PAINT */
