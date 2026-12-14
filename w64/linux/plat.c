@@ -682,7 +682,21 @@ static lgwin *g_implicit;                /* the capture the platform took, not t
 static uint64_t btn_mask(int btn) { return btn == SDL_BUTTON_LEFT ? 1 : btn == SDL_BUTTON_RIGHT ? 2 : 16; }
 static int any_button_down(void) { for (int i = 0; i < 8; i++) if (g_btn[i]) return 1; return 0; }
 
-/* one button message, in the client space of the top window it belongs to */
+/* A double click is a second press of the same button on the same window, close in time and place.
+ * Windows synthesises it (WM_LBUTTONDBLCLK instead of the second WM_LBUTTONDOWN) only for a window
+ * whose class asked for it with CS_DBLCLKS, which is why the class style is the gate here: a
+ * SysListView32 sets it and an ordinary window does not, so a fixture that clicks twice gets two
+ * plain presses unless it registered its class with 0x8. 500 ms and 4 px are the Windows defaults
+ * (GetDoubleClickTime, SM_CXDOUBLECLK). */
+static struct { lgwin *w; int btn; uint64_t t; int x, y; } g_lastclk;
+static int is_dblclk(lgwin *w, int btn, int x, int y) {
+    uint64_t now = lg_now();
+    int hit = g_lastclk.w == w && g_lastclk.btn == btn && now - g_lastclk.t <= 500 &&
+              abs(x - g_lastclk.x) <= 4 && abs(y - g_lastclk.y) <= 4;
+    /* a triple click starts over: the third press is not a second double click */
+    g_lastclk.w = hit ? 0 : w; g_lastclk.btn = btn; g_lastclk.t = now; g_lastclk.x = x; g_lastclk.y = y;
+    return hit;
+}
 static void btn_at(int btn, int down, lgwin *t, int x, int y) {
     cursor_to(t, x, y);
     /* a left click on the menu bar (or on an open popup) is the menu's: it opens the popup or
@@ -695,6 +709,11 @@ static void btn_at(int btn, int down, lgwin *t, int x, int y) {
     if (!w) return;
     uint32_t msg = btn == SDL_BUTTON_LEFT ? (down ? 0x201 : 0x202) :
                    btn == SDL_BUTTON_RIGHT ? (down ? 0x204 : 0x205) : (down ? 0x207 : 0x208);
+    /* the second press of a double click is WM_*BUTTONDBLCLK, not another WM_*BUTTONDOWN - but
+     * only for a window whose class asked for it (CS_DBLCLKS), which is what makes this invisible
+     * to a program that never opted in */
+    if (down && (btn == SDL_BUTTON_LEFT || btn == SDL_BUTTON_RIGHT) && lg_cls_dblclks(w) && is_dblclk(w, btn, cx, cy))
+        msg += 2;
     uint64_t wp = btn_mask(btn) | (g_lp_down[0x10] ? 8 : 0) | (g_lp_down[0x11] ? 4 : 0) | (g_lp_down[0x12] ? 0x20 : 0);
     if (down) {
         lg_focus_set(w);
@@ -830,17 +849,23 @@ static int vk_char(uint32_t vk) {
 static void key_ev(uint32_t vk, int down, int repeat) {
     if (vk < 512 && down && !repeat) { if (!g_lp_down[vk]) { g_lp_down[vk] = 1; } }
     if (vk < 512 && !down) g_lp_down[vk] = 0;
-    lgwin *w = top_focus(); if (!w) return;
+    lgwin *top = top_focus(); if (!top) return;
     /* the menu owns the arrow keys and Escape once it is live (a popup is open): Windows sends
      * the program no WM_KEYDOWN for them, and the menu moves instead */
-    if (down && w->mh > 0 && lg_menu_key(w, vk)) { lg_invalidate(w, 0, 0); return; }
+    if (down && top->mh > 0 && lg_menu_key(top, vk)) { lg_invalidate(top, 0, 0); return; }
     /* Alt or F10 alone opens the bar with its first item lit (Windows' keyboard entry to a
      * menu): the keys after it are for the menu, not for the program. */
-    if (down && vk == 0x12 && w->mh > 0) {
-        w->md = 1; w->mp[0] = 0; w->mp[1] = 0; w->mhot = 0; w->pxdirty = 1;
-        lg_invalidate(w, 0, 0);
+    if (down && vk == 0x12 && top->mh > 0) {
+        top->md = 1; top->mp[0] = 0; top->mp[1] = 0; top->mhot = 0; top->pxdirty = 1;
+        lg_invalidate(top, 0, 0);
         return;
     }
+    /* Windows posts a key to the window with the focus, and to the active window only when
+     * nothing has it - the top window is the wrong recipient whenever a child took the focus
+     * (7zFM's file panel is a list view with the focus, and its VK_RETURN is what opens a folder
+     * or an archive). */
+    lgwin *w = lg_focus_get();
+    if (!w || w->dead) w = top;
     int64_t lp = 1 | ((int64_t)(vk < 512 ? 0 : 0) << 16) | ((int64_t)(repeat ? 1 : 0) << 30);
     lg_post((uint64_t)w, down ? 0x100 : 0x101, vk, lp);
 }

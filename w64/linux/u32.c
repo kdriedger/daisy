@@ -158,6 +158,13 @@ static int reg_cls(const uint16_t *name, wndproc p, uint32_t style, int cextra, 
     c->inst = inst; c->icon = icon; c->cur = cur; c->bk = bk; c->menu = menu; c->used = 1; c->sys = sys;
     return 0xc000 + i;
 }
+/* Does this window's class ask for WM_*BUTTONDBLCLK (CS_DBLCLKS, 0x8)?  The class registry is
+ * here, so the platform layer's click synthesis asks this instead of keeping its own copy. */
+int lg_cls_dblclks(lgwin *w) {
+    if (!w) return 0;
+    int i = cls_find(w->cls);
+    return i >= 0 && (g_cls[i].style & 0x8) != 0;
+}
 
 /* ---- painting and the default procedure ---- */
 static int64_t lg_defp(lgwin *w, uint32_t m, uint64_t wp, int64_t lp);
@@ -379,6 +386,26 @@ W64(comctl32, ImageList_Add, int, limg *l, lbmp *b, lbmp *mask) {
         for (int y = 0; y < l->cy && y < b->h; y++) for (int x = 0; x < l->cx; x++) {
             uint32_t c = b->px[(size_t)y * b->w + k * l->cx + x];
             int hide = alpha ? !(c >> 24) : mask && (uint64_t)mask > 0x10000 && mask->px ? (mask->px[(size_t)y * mask->w + k * l->cx + x] & 0xffffff) != 0 : 0;
+            o->px[(size_t)y * l->cx + x] = hide ? 0 : alpha ? c : c | 0xff000000;
+        }
+        imadd_cell(l, o);
+    }
+    return first;
+}
+/* ImageList_AddMasked is ImageList_Add with the mask given as a single colour instead of a bitmap:
+ * the pixels of that colour are the transparent ones. comctl32 does exactly this internally, and
+ * the system image list (w64/pro.c, sys_imagelist) is built with it. */
+W64(comctl32, ImageList_AddMasked, int, limg *l, lbmp *b, uint32_t mask) {
+    if (!l || l->kind != 11 || (uint64_t)b < 0x10000 || b->kind != 1 || !b->px) return -1;
+    int first = l->n, cells = b->w / l->cx; if (cells < 1) cells = 1, b->w = l->cx;
+    int alpha = 0;
+    if (b->bpp == 32) for (int y = 0; y < b->h && !alpha; y++) for (int x = 0; x < b->w; x++) if (b->px[(size_t)y * b->w + x] >> 24) { alpha = 1; break; }
+    for (int k = 0; k < cells; k++) {
+        lbmp *o = calloc(1, sizeof *o); o->kind = 8; o->w = l->cx; o->h = l->cy;
+        o->px = calloc((size_t)l->cx * l->cy, 4);
+        for (int y = 0; y < l->cy && y < b->h; y++) for (int x = 0; x < l->cx; x++) {
+            uint32_t c = b->px[(size_t)y * b->w + k * l->cx + x];
+            int hide = alpha ? !(c >> 24) : (c & 0xffffff) == (mask & 0xffffff);
             o->px[(size_t)y * l->cx + x] = hide ? 0 : alpha ? c : c | 0xff000000;
         }
         imadd_cell(l, o);
@@ -2366,7 +2393,7 @@ static uint16_t *lvtext(lgwin *w, int i, int sub, uint16_t *buf, int n) {
     lview *t = w->ctl;
     if (!t || i < 0 || i >= t->n) return 0;
     if (t->i[i].s && sub >= 0 && sub < 64 && t->i[i].s[sub]) return t->i[i].s[sub];
-    if (!t->i[i].cb || sub < 0 || sub >= 64 || !t->i[i].cb[sub]) return 0;
+    if (!t->i[i].cb || sub < 0 || sub >= 64 || !(t->i[i].cb[sub] || (sub && t->i[i].cb[0]))) return 0;
     uint8_t b[128] = {0};
     *(uint32_t *)(b + 24) = 1;                                  /* LVIF_TEXT */
     *(int *)(b + 28) = i; *(int *)(b + 32) = sub;
@@ -2417,6 +2444,43 @@ static int lvicon(lgwin *w, gdc *d, void *il, int idx, int x, int y) {
     if (l->kind < 0 || l->cx <= 0) return 0;
     if (!lvdrawimg(w, d, il, idx, x, y)) return 0;
     return l->cx + 2;
+}
+/* ---- sorting ----------------------------------------------------------------------------------
+ * LVM_SORTITEMS hands the list view the program's own comparator and a context value; the
+ * comparator is Windows code (ms_abi) and sees each item's lParam - LVM_SORTITEMSEX gives it item
+ * indices instead. The host qsort sorts an index array through a thunk, and the items are permuted
+ * once at the end, so the comparator always sees the list as it was when the sort began: 7-Zip's
+ * comparator calls back into the list view (LVM_GETITEMTEXTW) to read the text it compares, and a
+ * half-permuted list would answer it from the wrong row. */
+static __thread WINAPI64 int (*g_lvcmp)(int64_t, int64_t, int64_t);
+static __thread int64_t g_lvsortp;
+static __thread int g_lvsortex;
+static __thread const lvi *g_lvitems;
+static int lvcmp_thunk(const void *a, const void *b) {
+    int ia = *(const int *)a, ib = *(const int *)b;
+    int64_t x = g_lvsortex ? ia : g_lvitems[ia].lp;
+    int64_t y = g_lvsortex ? ib : g_lvitems[ib].lp;
+    return g_lvcmp(x, y, g_lvsortp);
+}
+static int lvsort(lgwin *w, lview *t, int ex, int64_t ctx, void *fn) {
+    if (!t->n || !fn) return 0;
+    int *ord = malloc(sizeof(int) * (size_t)t->n);
+    lvi *nw = malloc(sizeof(lvi) * (size_t)t->n);
+    if (!ord || !nw) { free(ord); free(nw); return 0; }
+    for (int k = 0; k < t->n; k++) ord[k] = k;
+    int of = t->focus, om = t->mark;
+    g_lvcmp = (WINAPI64 int (*)(int64_t, int64_t, int64_t))fn; g_lvsortp = ctx; g_lvsortex = ex; g_lvitems = t->i;
+    qsort(ord, (size_t)t->n, sizeof(int), lvcmp_thunk);
+    g_lvcmp = 0; g_lvitems = 0;
+    for (int k = 0; k < t->n; k++) nw[k] = t->i[ord[k]];
+    memcpy(t->i, nw, sizeof(lvi) * (size_t)t->n);
+    free(nw);
+    /* the focused and marked items are identities, not positions: follow them to their new index */
+    t->focus = t->mark = -1;
+    for (int k = 0; k < t->n; k++) { if (ord[k] == of) t->focus = k; if (ord[k] == om) t->mark = k; }
+    free(ord);
+    lg_invalidate(w, 0, 0);
+    return 1;
 }
 static void lvneed(lview *t, int n) {
     if (n > t->cap) { int o = t->cap; t->cap = n * 2 + 16; t->i = realloc(t->i, sizeof(lvi) * t->cap); memset(t->i + o, 0, sizeof(lvi) * (size_t)(t->cap - o)); }
@@ -2507,6 +2571,12 @@ static int64_t WINAPI64 lv_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
     case 0x1036: { uint32_t o = t->exs; t->exs = wp ? (o & ~(uint32_t)wp) | ((uint32_t)lp & (uint32_t)wp) : (uint32_t)lp;
                    lg_invalidate(w, 0, 1); return o; }                    /* LVM_SETEXTENDEDLISTVIEWSTYLE */
     case 0x1037: return t->exs;
+    case 0x1030:                                                       /* LVM_SORTITEMS */
+        /* wParam is lParamSort and lParam the comparator - the message form is (WPARAM)ctx,
+         * (LPARAM)pfnCompare, the reverse of the C macro's argument order */
+        return lvsort(w, t, 0, (int64_t)wp, (void *)(uintptr_t)lp);
+    case 0x1051:                                                       /* LVM_SORTITEMSEX */
+        return lvsort(w, t, 1, (int64_t)wp, (void *)(uintptr_t)lp);
     case 0x1004: return t->n;                                           /* LVM_GETITEMCOUNT */
     case 0x102f: lvneed(t, (int)wp);                                   /* LVM_SETITEMCOUNT */
                  /* Not the item count for an ordinary list view: Windows only pre-allocates
@@ -2618,6 +2688,11 @@ static int64_t WINAPI64 lv_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
     case 0x101e: if (wp < (uint64_t)t->nc) { int v = (int)(int16_t)lp; t->c[wp].w = v < 0 ? 100 : v; lg_invalidate(w, 0, 1); } return 1;
     case 0x100: {                                                      /* WM_KEYDOWN */
         int vis = imax_(1, (w->ch - hd) / t->ih); i = t->focus;
+        /* The parent hears about every key first (LVN_KEYDOWN), and VK_RETURN is the "activate"
+         * key for a list view: NM_RETURN is what 7-Zip's panel opens a folder or an archive with. */
+        uint8_t kb[32] = {0}; *(uint16_t *)(kb + 24) = (uint16_t)wp;   /* NMLVKEYDOWN: hdr, wVKey, flags */
+        lvntf(w, -155, kb);                                         /* LVN_KEYDOWN */
+        if (wp == 0x0d) { uint8_t rb[24] = {0}; lvntf(w, -4, rb); return 0; }   /* NM_RETURN */
         if (wp == 0x26) i--; else if (wp == 0x28) i++; else if (wp == 0x21) i -= vis; else if (wp == 0x22) i += vis;
         else if (wp == 0x24) i = 0; else if (wp == 0x23) i = t->n - 1; else return 0;
         i = imax_(0, imin_(i, t->n - 1));
@@ -2626,6 +2701,16 @@ static int64_t WINAPI64 lv_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
     case 0x201: case 0x203: case 0x204: {                               /* clicks */
         int sub, x = (int16_t)lp, y = (int16_t)(lp >> 16);
         i = lvhit(w, t, x, y, &sub);
+        /* a click on the header row is the header's, not an item's: y < hd is above the first
+         * row, and lvhit answers -1 there. The program gets LVN_COLUMNCLICK with the column the
+         * x falls in, which is how a header sorts a list. */
+        if (i < 0 && y < hd && t->nc) {
+            int X = 0, col = t->nc - 1;
+            for (int k = 0; k < t->nc; k++) { if (x < X + t->c[k].w) { col = k; break; } X += t->c[k].w; }
+            uint8_t hb[72] = {0}; *(int *)(hb + 24) = -1; *(int *)(hb + 28) = col; *(int *)(hb + 44) = x; *(int *)(hb + 48) = y;
+            lvntf(w, -108, hb);                                     /* LVN_COLUMNCLICK */
+            return 0;
+        }
         if (i < 0) { for (int k = 0; k < t->n; k++) lvchg(w, t, k, 0, 2); }
         else lvone(w, t, i);
         uint8_t b[72] = {0}; *(int *)(b + 24) = i; *(int *)(b + 28) = sub; *(int *)(b + 44) = x; *(int *)(b + 48) = y;
@@ -2657,6 +2742,11 @@ static int64_t WINAPI64 lv_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
             for (int k = 0; k < t->nc; k++) {
                 uint16_t tb[512];
                 uint16_t *s = lvtext(w, i, k, tb, 512);
+                /* DAISY_LVDUMP=1: the rows as the list view itself resolved them - the text of a
+                 * callback item only exists here, inside the control, so this is how a run of a
+                 * real program (7zFM's panel) can be checked from the outside. */
+                if (s && getenv("DAISY_LVDUMP")) { char a[256]; u16_to_a(a, s, 256);
+                    fprintf(stderr, "u32: lv %p row %d col %d img %d '%s'\n", (void *)w, i, k, img, a); }
                 int x = X + 4;
                 /* the item's image, from the large list (LVSIL_NORMAL) when it has one, else the
                    small one: a row in report mode is one line tall, so a 32x32 icon is clipped to

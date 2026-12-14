@@ -119,6 +119,7 @@ int  lg_menu_pop_level(lgwin *w, int x, int y, int *item); /* deepest popup unde
 int  lg_menu_key(lgwin *w, uint32_t vk);  /* a keydown while the menu is live: 1 if the menu took it */
 void lg_active(lgwin *w, int on);
 uint64_t lg_now(void);
+int  lg_cls_dblclks(lgwin *w);            /* the window's class set CS_DBLCLKS (u32.c reads the registry) */
 void lg_timers(void);
 
 /* ---- g32.c ---- */
