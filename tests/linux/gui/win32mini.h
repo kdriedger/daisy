@@ -50,6 +50,16 @@ typedef struct { u32 mask; int iItem, iSubItem; u32 state, stateMask; int pad; w
 #define LVCF_TEXT 0x4
 #define LVCF_ORDER 0x20
 #define LVN_GETDISPINFOW ((u32)((0 - 100) - 77))
+#define LVN_COLUMNCLICK ((u32)((0 - 100) - 8))
+#define LVN_KEYDOWN ((u32)((0 - 100) - 55))
+#define NM_RETURN ((u32)(0 - 4))
+#define NM_DBLCLK ((u32)(0 - 3))
+#define LVM_GETITEMTEXTW (LVM_FIRST + 115)
+#define LVM_SORTITEMS (LVM_FIRST + 48)
+#define LVM_SETITEMSTATE (LVM_FIRST + 43)
+#define LVM_GETNEXTITEM (LVM_FIRST + 12)
+#define LVNI_FOCUSED 0x1
+#define LVIS_FOCUSED 0x1
 /* Direct3D 9: the one export, and the type it hands back (tests/linux/d3d9/d3d9.h declares the rest) */
 #define DAISY_WIN32_DECL_D3D9
 struct IDirect3D9;

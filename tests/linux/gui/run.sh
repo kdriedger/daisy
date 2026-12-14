@@ -10,7 +10,7 @@ set -u
 cd "$(dirname "$0")/../../.." || exit 1
 B=build/linux/gui; X=build/win; PY="python3 -I"
 mkdir -p $B $X
-IMPL="e1 e2 e3 e4 e5 e6 e7 e8 e10 e11 e12 e13 e14 e15"             # a milestone is only green when its section below exists
+IMPL="e1 e2 e3 e4 e5 e6 e7 e8 e10 e11 e12 e13 e14 e15 e16"             # a milestone is only green when its section below exists
 want="${*:-$IMPL}"
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
@@ -177,6 +177,22 @@ if sel e7; then
             count:4,18,20,36,00ff00,20 \
             && ok "e7: the list view asked for callback text and painted it, a stored subitem reads whole, and an item image draws from its image list" \
             || bad "e7: the captured frame has no list text, no item image, or the stored subitem drew short"
+    fi
+fi
+
+# ---- e16: the list view as a file panel - sorting, header clicks, and the open gestures --------
+# The messages 7zFM's panel lives on: a header click arrives as LVN_COLUMNCLICK, LVM_SORTITEMS
+# reorders through the program's own comparator (which reads the rows back while it runs, so an
+# in-place sort would show it a half-permuted list), the focus follows its item, a double click is
+# WM_LBUTTONDBLCLK -> NM_DBLCLK and VK_RETURN is LVN_KEYDOWN + NM_RETURN.
+if sel e16; then
+    echo "== e16 list view sorting and open gestures"
+    out=$(gui_exe e16 tests/linux/gui/e16_lvsort.c \
+        "300:move:100,48 320:down:1 340:up:1 400:move:100,48 420:down:1 440:up:1 500:move:100,70 520:down:1 540:up:1 560:down:1 580:up:1 700:keydown:0x0d 720:keyup:0x0d 800:close" 120); rc=$?
+    printf '%s\n' "$out" | tail -4
+    if [ $rc -ne 0 ]; then bad "e16: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'e16 ok'; then bad "e16: the program reported failed checks"
+    else ok "e16: a header click is LVN_COLUMNCLICK, LVM_SORTITEMS sorts through the program's comparator without half-permuting the list, the focus follows its item, and a double click and Enter arrive as NM_DBLCLK and NM_RETURN"
     fi
 fi
 
