@@ -147,7 +147,29 @@ idles in `GetMessage` instead of spinning. Commits `63035b6` (dirty vs pxdirty) 
    re-taken on the day, not trusted from an old PNG.
    Left: toolbar `TB_ADDBITMAP` buttons, `ImageList_Draw`'s mask/focus/selected styles, and
    non-32bpp mask handling beyond the alpha-or-mask path.
-9. `[ ]` **Open an archive.** Drive the real thing: open a .7z, list its entries in the panel, sort a column.
+9. `[x]` **Open an archive.** (`45332f6` `3b211c1` `bb006ce` `bdc68e6`) A real .7z opens and lists its entries.
+    `SDL_VIDEODRIVER=offscreen W64_ROOT=/tmp DAISY_EVENTS="1500:close" DAISY_SHOT=/tmp/7zfm_arch.png
+    build/linux/gui/gui-7zFM/gui-7zFM 'C:\daisy\test_daisy.7z'` exits 0 with a 768x576 shot, and the panel's rows
+    (`DAISY_LVDUMP=1`, which prints them from inside the list view where the callback text exists) are the
+    archive's own: `sub` 12 bytes `D` folder icon 0, `aaa.txt` 4 bytes icon 1, `mmm.bin` 300 bytes icon 1,
+    `zzz.log` 13 bytes icon 1 - compared with `py7zr`'s listing of the same file (`sub/`, `sub/deep/`, `aaa.txt` 4,
+    `mmm.bin` 300, `sub/deep/d.txt` 5, `sub/nested.txt` 7, `zzz.log` 13).
+    What made it work: `LVM_SORTITEMS`/`LVM_SORTITEMSEX` (the panel sorts through its own comparator, which
+    re-enters the list view - the sort permutes at the end so the comparator never sees a half-sorted list),
+    `LVN_COLUMNCLICK` on a header click, `LVN_KEYDOWN` + `NM_RETURN` on VK_RETURN (the panel's open key),
+    `WM_*BUTTONDBLCLK` synthesis gated on `CS_DBLCLKS`, keys delivered to the focused window instead of the top one,
+    the subitem text-callback fallback to column 0's callback, `GetLogicalDriveStringsW`, and three real bugs in
+    `SHGetFileInfoW`/`sys_imagelist`: the 64-bit `SHFILEINFOW` offsets (iIcon at 8, dwAttributes at 12 - every row
+    had icon 0), SysV function pointers into ms_abi w64 exports (a crash in `ImageList_AddMasked`), and
+    `SetPixel` given a bitmap instead of a DC (black icons).
+    Verified by `tests/linux/gui/run.sh` rung `e16` (a header click, the sort invariant, the focus following its
+    item, NM_DBLCLK, NM_RETURN) - the suite is 83 ok, 0 FAIL.
+    Not done: navigating INTO a folder with a double click or Enter. The panel gets both (WM_LBUTTONDBLCLK
+    reaches it as NM_DBLCLK, VK_RETURN as LVN_KEYDOWN + NM_RETURN, and 7-Zip answers by asking
+    LVM_GETNEXTITEM/LVNI_FOCUSED and LVM_GETITEMW for the focused row), but it re-lists the same entries:
+    after a double click on `sub` of `C:\daisy\fix\src` the list still holds `sub aaa.txt mmm.bin zzz.log`
+    and the only stat() of the subfolder is the panel's own directory scan. Also open: the Packed Size
+    column is blank where 7-Zip on Windows fills it.
 10. `[x]` **Exit cleanly.** (`1590b13`) `SDL_VIDEODRIVER=offscreen DAISY_EVENTS="1500:close" DAISY_SHOT=/tmp/7zfm_s1.png
     build/linux/gui/gui-7zFM/gui-7zFM` now exits 0 with no `UNHANDLED exception` line and writes the 768x576 shot
     from `lp_dump` on the way out - the same fix as item 4 (parent notified before its children die).
