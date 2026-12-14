@@ -170,9 +170,23 @@ idles in `GetMessage` instead of spinning. Commits `63035b6` (dirty vs pxdirty) 
     after a double click on `sub` of `C:\daisy\fix\src` the list still holds `sub aaa.txt mmm.bin zzz.log`
     and the only stat() of the subfolder is the panel's own directory scan. Also open: the Packed Size
     column is blank where 7-Zip on Windows fills it.
-10. `[x]` **Exit cleanly.** (`1590b13`) `SDL_VIDEODRIVER=offscreen DAISY_EVENTS="1500:close" DAISY_SHOT=/tmp/7zfm_s1.png
+10. `[x]` **Exit cleanly.** (`1590b13`, then `52b2fdd` for the final gate) `SDL_VIDEODRIVER=offscreen DAISY_EVENTS="1500:close" DAISY_SHOT=/tmp/7zfm_s1.png
     build/linux/gui/gui-7zFM/gui-7zFM` now exits 0 with no `UNHANDLED exception` line and writes the 768x576 shot
     from `lp_dump` on the way out - the same fix as item 4 (parent notified before its children die).
+    `52b2fdd` closes the last three gaps: Alt+F4 (plat.c posted WM_KEYDOWN for a key pressed with Alt held;
+    Windows sends WM_SYSKEYDOWN with the context code, which is the only shape the frame's default proc
+    closes on), MapVirtualKeyW (a missing import, needed to drive a menu by mnemonic), and the path bar's
+    black band (the "Edit"/"ComboBox" classes were registered with no background brush where Windows gives
+    them COLOR_WINDOW, so a subclassed combo that fell through to DefWindowProc never painted).
+    `bash tests/linux/gui/run.sh 7zfm` is the gate: it opens `/tmp/test_daisy.7z`, sorts a column, and closes
+    three ways - WM_CLOSE, Alt+F4, File -> Exit - each asserted to exit 0 with no timeout, no signal, no
+    UNHANDLED line, zero `w64: MISSING`, an automatic 768x576 shot, and that shot's regions (menu bar,
+    toolbar, rebar/path band, list view rows, status bar) checked by `pngcheck.py`. It skips cleanly when
+    `/tmp/7zip/7zFM.exe` is absent, so the default suite stays self-contained.
+    The four suites at that commit: gui 83 ok / 0 FAIL, d3d12 4 ok / 0 FAIL, d3d9 37 ok / 2 FAIL
+    (`g2 click` - the known one - and `g2 drag`), d3d11 3 ok / 2 FAIL (`h4`). d3d9 varies run to run on the
+    same binary (38/1, 36/3, 37/2 across three runs), so it is flaky, not a regression from this work;
+    `g2 click` fails every time and is left recorded.
 
 ## How to verify 7zfm
 
