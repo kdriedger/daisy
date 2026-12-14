@@ -294,6 +294,16 @@ NO(advapi32, DuplicateToken, 5, 0) NO(advapi32, GetNamedSecurityInfoW, 0, 5) NO(
 NO(imm32, ImmAssociateContextEx, 0, 1) NO(imm32, ImmGetDefaultIMEWnd, 0, 0) NO(imm32, ImmGetOpenStatus, 0, 0) NO(imm32, ImmGetVirtualKey, 0, 0)
 NO(ole32, OleSetClipboard, 0, 0) NO(ole32, OleGetClipboard, 0, 0x80004005) NO(ole32, OleFlushClipboard, 0, 0) NO(ole32, OleIsCurrentClipboard, 0, 1) NO(ole32, ReleaseStgMedium, 0, 0) NO(ole32, CoLockObjectExternal, 0, 0)
 W64(ole32, CoCreateGuid, uint32_t, uint8_t *u) { arc4random_buf(u, 16); u[7] = (u[7] & 15) | 0x40; u[8] = (u[8] & 63) | 0x80; return 0; }
+/* CoCreateInstance activates a class object out of the COM registry.  This runtime has no COM
+ * server registry and no class objects to hand out, so the honest answer is REGDB_E_CLASSNOTREG
+ * with the out pointer cleared - never S_OK and a NULL interface, which is what the missing-import
+ * stub used to return and which a caller may dereference.  7-zip.dll asks for a shell-integration
+ * object here; 7zFM's own archive browsing does not depend on it. */
+W64(ole32, CoCreateInstance, uint32_t, const uint8_t *clsid, void *outer, uint32_t ctx, const uint8_t *iid, void **out) {
+    (void)clsid; (void)outer; (void)ctx; (void)iid;
+    if (out) *out = 0;
+    return 0x80040154u;                                        /* REGDB_E_CLASSNOTREG */
+}
 W64(ole32, StringFromGUID2, int, const uint8_t *g, uint16_t *o, int n) { char b[48]; uint32_t a; uint16_t c, d; memcpy(&a, g, 4); memcpy(&c, g + 4, 2); memcpy(&d, g + 6, 2); int k = snprintf(b, 48, "{%08X-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}", a, c, d, g[8], g[9], g[10], g[11], g[12], g[13], g[14], g[15]); if (n < k + 1) return 0; n2w(b, o, n); return k + 1; }
 /* ---- shell icons
  * SHGetFileInfoW is how a file manager gets the system image list and the per-file icon index.

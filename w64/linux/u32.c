@@ -223,7 +223,21 @@ static void destroy_win(lgwin *w) {
     unreg(w); free(w);
 }
 
-static uint32_t brush_color(void *b) { return b ? (uint32_t)(uintptr_t)b : 0; }
+/* A class background brush is a Win32 HBRUSH, not a colour: a program sets it with
+ * (HBRUSH)(COLOR_BTNFACE+1) as often as with CreateSolidBrush.  A colour brush is a tagged value
+ * whose low 24 bits are the colour (g32.c's lg_brush); a small handle is a stock colour index,
+ * which is what the toolbar, the rebar and every other comctl32 control pass.  Casting the
+ * handle straight to a colour painted COLOR_BTNFACE+1 (0x10) as 0x000010 - near black - which
+ * is why the toolbar band came out black while its buttons drew nothing.
+ * GetSysColor is the table the rest of the layer reads, and it already swaps BGR to RGB. */
+static uint32_t WINAPI64 w_user32_GetSysColor(int i);
+static uint32_t brush_color(void *b) {
+    uintptr_t v = (uintptr_t)b;
+    if (!v) return 0;
+    if ((v & 0xf0000000u) == 0x10000000u) return (uint32_t)(v & 0xffffff);   /* a colour brush */
+    if (v < 0x10000) return w_user32_GetSysColor((int)v - 1);                 /* a stock colour index */
+    return 0;
+}
 
 static int64_t lg_defp(lgwin *w, uint32_t m, uint64_t wp, int64_t lp) {
     switch (m) {
@@ -759,10 +773,18 @@ U(WindowFromDC, void *, gdc *d) { (void)d; return 0; }
 U(BeginPaint, void *, void *h, uint8_t *ps) {
     lgwin *w = lg_win(h); if (!w || !ps) return 0;
     memset(ps, 0, 72);
+    /* Windows erases the background inside BeginPaint when the update region was invalidated
+     * with erase set, before handing the DC over - that is why a control can paint only its
+     * buttons and still get a filled band.  Consuming the flag without erasing left the surface
+     * at whatever it was allocated with (zero, which is black): the toolbar's buttons drew, but
+     * the band behind them stayed black.  The flag goes into the DC's fErase too, and the
+     * program's own WM_ERASEBKGND still runs if it wants a different fill. */
+    int erase = w->erase;
+    if (erase) { gdc *ed = lg_dc(w, 0, 0); if (ed) { lg_send(w, 0x0014, (uint64_t)(uintptr_t)ed, 0); lg_dc_free(ed); } }
     gdc *d = lg_dc(w, 0, 0);
     memcpy(ps, &d, 8);
     int32_t r[4] = {0, 0, w->cw, w->ch};
-    memcpy(ps + 8, &w->erase, 4);
+    memcpy(ps + 8, &erase, 4);
     memcpy(ps + 12, r, 16);
     w->dirty = 0; w->erase = 0;
     return d;
@@ -1037,6 +1059,36 @@ U(GetAsyncKeyState, int16_t, int vk) {
 U(GetKeyState, int16_t, int vk) { return vk > 0 && vk < 512 && g_lp_down[vk] ? (int16_t)0x8000 : 0; }
 U(GetKeyboardState, int, uint8_t *o) { for (int i = 0; i < 256; i++) o[i] = (uint8_t)(g_lp_down[i] ? 0x80 : 0); return 1; }
 U(GetKeyNameTextW, int, int32_t lp, uint16_t *o, int n) { if (n > 0) o[0] = 0; return 0; }
+/* MapVirtualKeyW: vk -> character (MAPVK_VK_TO_CHAR, 2) is what a menu or an accelerator table
+ * asks to print a shortcut or to match one; vk -> scan code (0) and the reverse (1) have no
+ * meaning without real hardware scancodes, and Windows itself returns 0 for a key it cannot
+ * map.  Only the printable set is answered, and it is answered exactly (letters uppercase, as
+ * Windows does - the shift state is the caller's business), because a wrong character would
+ * silently break a shortcut match. */
+U(MapVirtualKeyW, uint32_t, uint32_t code, uint32_t type) {
+    if (type == 2) {                                       /* MAPVK_VK_TO_CHAR */
+        if ((code >= 'A' && code <= 'Z') || (code >= '0' && code <= '9')) return code;
+        if (code >= 0x70 && code <= 0x87) return 0;         /* F1..F24 have no character */
+        switch (code) {
+        case 0x08: return 8;  case 0x09: return 9;  case 0x0d: return 13; case 0x1b: return 27;
+        case 0x20: return ' '; case 0x21: return 0; case 0x22: return 0;
+        case 0x6a: return '*'; case 0x6b: return '+'; case 0x6d: return '-'; case 0x6e: return '.';
+        case 0x6f: return '/'; case 0xba: return ';'; case 0xbb: return '='; case 0xbc: return ',';
+        case 0xbd: return '-'; case 0xbe: return '.'; case 0xbf: return '/'; case 0xc0: return '`';
+        case 0xdb: return '['; case 0xdc: return '\\'; case 0xdd: return ']'; case 0xde: return '\'';
+        default: return 0;
+        }
+    }
+    if (type == 0) {                                       /* MAPVK_VK_TO_VSC */
+        if ((code >= 'A' && code <= 'Z') || (code >= '0' && code <= '9')) return code;
+        switch (code) { case 0x0d: return 0x1c; case 0x1b: return 1; case 0x20: return 0x39;
+                        case 0x08: return 0x0e; case 0x09: return 0x0f; case 0x28: return 0x50;
+                        case 0x26: return 0x48; case 0x25: return 0x4b; case 0x27: return 0x4d; }
+        if (code >= 0x70 && code <= 0x87) return 0x3b + (code - 0x70);
+        return 0;
+    }
+    return 0;
+}
 U(GetCursorPos, int, int32_t *p) { if (p) { p[0] = g_lp_mx; p[1] = g_lp_my; } return 1; }
 /* ---- scroll bars ----
  * The numbers a window keeps for SB_HORZ/SB_VERT. This layer draws no scroll bar (there is no
@@ -3024,8 +3076,8 @@ static void sys_classes(void) {
     uint16_t n[32];
     u16_from_a(n, "SysListView32", 32); reg_cls(n, lv_proc, 8, 0, 0, 0, 0, 0, 0, 0, 1);
     u16_from_a(n, "SysHeader32", 32); reg_cls(n, lv_proc, 8, 0, 0, 0, 0, 0, 0, 0, 1);
-    u16_from_a(n, "ComboBox", 32); reg_cls(n, combo_proc, 0, 0, 0, 0, 0, 0, 0, 0, 1);
-    u16_from_a(n, "Edit", 32); reg_cls(n, edit_proc, 8, 0, 0, 0, 0, 0, 0, 0, 1);
+    u16_from_a(n, "ComboBox", 32); reg_cls(n, combo_proc, 0, 0, 0, 0, 0, 0, (void *)6, 0, 1);   /* COLOR_WINDOW, as Windows registers it */
+    u16_from_a(n, "Edit", 32); reg_cls(n, edit_proc, 8, 0, 0, 0, 0, 0, (void *)6, 0, 1);        /* COLOR_WINDOW */
 }
 
 /* InitCommonControlsEx only asks for the control classes; the Linux window layer registers them

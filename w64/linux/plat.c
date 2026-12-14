@@ -868,7 +868,13 @@ static void key_ev(uint32_t vk, int down, int repeat) {
     lgwin *w = lg_focus_get();
     if (!w || w->dead) w = top;
     int64_t lp = 1 | ((int64_t)(vk < 512 ? 0 : 0) << 16) | ((int64_t)(repeat ? 1 : 0) << 30);
-    lg_post((uint64_t)w, down ? 0x100 : 0x101, vk, lp);
+    /* Alt (or F10) held makes the next key a system key: Windows sends WM_SYSKEYDOWN/UP, not
+     * WM_KEYDOWN/UP, and that is the only way a program ever sees Alt+F4 - the frame's default
+     * proc closes the window on WM_SYSKEYDOWN with VK_F4.  Posting plain WM_KEYDOWN meant Alt+F4
+     * did nothing here.  Bit 29 of lParam is the context code, set exactly when Alt is down. */
+    int alt = vk != 0x12 && vk != 0x79 && g_lp_down[0x12];
+    if (alt) lp |= (int64_t)1 << 29;
+    lg_post((uint64_t)w, down ? (alt ? 0x104 : 0x100) : (alt ? 0x105 : 0x101), vk, lp);
 }
 
 static void resized(lgwin *w, int nw, int nh) {

@@ -182,9 +182,13 @@ DAISY_BUILD_ONLY=1 DAISY_PE_BASE=0x140000000 DAISY_DLLS="7z.dll 7-zip.dll" tools
 SDL_VIDEODRIVER=offscreen DAISY_SHOT=/tmp/7zfm.png timeout -s KILL 40 build/linux/gui/gui-7zFM/gui-7zFM
 ```
 
-The offscreen SDL driver never marks child windows shown, so the top window's frame is blank unless you compose it
-by hand in gdb: break on `lp_present`, set `shown = 1` on the kids, `call composite_kids(g_tops)`, then
-`dump binary memory` the top window's `px`. Convert with `/tmp/px2png.py <bin> <png> <w> <h>` (0x00RRGGBB, stride w).
+The shot is written automatically now: pass DAISY_SHOT and the frame is dumped on the way out (768x576), no gdb needed.
+`bash tests/linux/gui/run.sh 7zfm` drives the whole thing - open the archive, sort a column, close three ways
+(WM_CLOSE, Alt+F4, File -> Exit) - and asserts each shot region by region. It skips cleanly when
+/tmp/7zip/7zFM.exe is absent, so the default suite stays self-contained. The shot path must be ABSOLUTE
+(a relative DAISY_SHOT resolves against W64_ROOT). To compose a frame by hand anyway: break on `lp_present`,
+set `shown = 1` on the kids, `call composite_kids(g_tops)`, then `dump binary memory` the top window's `px`.
+Convert with `/tmp/px2png.py <bin> <png> <w> <h>` (0x00RRGGBB, stride w).
 
 ## Rules that always apply
 

@@ -10,8 +10,8 @@ set -u
 cd "$(dirname "$0")/../../.." || exit 1
 B=build/linux/gui; X=build/win; PY="python3 -I"
 mkdir -p $B $X
-IMPL="e1 e2 e3 e4 e5 e6 e7 e8 e10 e11 e12 e13 e14 e15 e16"             # a milestone is only green when its section below exists
-want="${*:-$IMPL}"
+IMPL="e1 e2 e3 e4 e5 e6 e7 e8 e10 e11 e12 e13 e14 e15 e16 7zfm"             # a milestone is only green when its section below exists
+want="${*:-${IMPL% 7zfm}}"                                             # 7zfm needs a real 7zFM.exe, so it is opt-in
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
 ok()  { echo "ok   $*"; }
@@ -424,6 +424,74 @@ if sel e15; then
     elif ! printf '%s\n' "$out" | grep -qx 'e15 imagelist prev 0000000000000000 get 0000000000001234'; then bad "e15: LVM_SET/GETIMAGELIST did not round-trip the small image list"
     elif ! printf '%s\n' "$out" | grep -qE '^e15 callback asked [1-9]'; then bad "e15: LVN_GETDISPINFOW was never asked for a callback image"
     else ok "e15: per-slot image lists and the LVN_GETDISPINFOW image callback"
+    fi
+fi
+
+# ---- 7zfm: the real 7-Zip file manager, opened on a real archive, sorted, and closed three ways --
+# Not part of the default suite: it needs a genuine 7zFM.exe (and its 7z.dll/7-zip.dll) which this
+# repository does not carry.  With /tmp/7zip/7zFM.exe absent the section skips cleanly, so the
+# default run stays self-contained.
+# Each close path must exit 0 - not time out, not die on a signal - with the shot written
+# automatically, no UNHANDLED exception, and no 'w64: MISSING' line (a stub answered a call the
+# program made).  The frame is then judged region by region: the menu bar and the status bar are
+# painted bands, the list view holds the archive's entries with icons, and the toolbar/rebar/path
+# band is face colour rather than the black an unpainted surface leaves.
+if sel 7zfm; then
+    echo "== 7zfm the file manager end to end"
+    Z7DIR=${DAISY_7ZIP:-/tmp/7zip}; AR=${DAISY_7Z_ARCHIVE:-/tmp/test_daisy.7z}
+    if [ ! -x "$Z7DIR/7zFM.exe" ] && [ ! -f "$Z7DIR/7zFM.exe" ]; then
+        echo "skip 7zfm: $Z7DIR/7zFM.exe not present (set DAISY_7ZIP to its directory)"
+    else
+        ZX=$B/7zFM; mkdir -p "$ZX"; ZX=$PWD/$ZX                    # DAISY_SHOT needs an absolute path
+        DAISY_BUILD_ONLY=1 DAISY_PE_BASE=0x140000000 DAISY_DLLS="7z.dll 7-zip.dll" \
+            tools/gui_run.sh "$Z7DIR/7zFM.exe" --offscreen > "$ZX/build.log" 2>&1 || bad "7zfm: build"
+        ZEXE=$B/gui-7zFM/gui-7zFM
+        [ -x "$ZEXE" ] || bad "7zfm: $ZEXE was not produced"
+        # run_close <name> <events>  -> exit code in $rc, log in $ZX/<name>.log, shot $ZX/<name>.png
+        run_close() {
+            local n=$1 ev=$2
+            rm -f "$ZX/$n.png"
+            env SDL_VIDEODRIVER=offscreen W64_ROOT="${Z7DIR%/7zip}" DAISY_EVENTS="$ev" DAISY_SHOT="$ZX/$n.png" \
+                timeout -s KILL 120 "$ZEXE" 'C:\daisy\test_daisy.7z' > "$ZX/$n.log" 2>&1
+            return $?
+        }
+        # the sorted frame: click the Name column header, which is LVN_COLUMNCLICK -> 7zFM's sort
+        SORT="900:move:168,175 1000:down:1 1020:up:1"
+        for path in wmclose altf4 fexit; do
+            case $path in
+            wmclose) ev="1200:close";;
+            altf4)   ev="$SORT 1200:keydown:0x12 1220:keydown:0x73 1240:keyup:0x73 1260:keyup:0x12";;
+            fexit)   ev="$SORT 1200:keydown:0x12 1220:keydown:0x46 1240:keyup:0x46 1260:keyup:0x12 1400:keydown:0x26 1420:keyup:0x26 1500:keydown:0x0d 1520:keyup:0x0d";;
+            esac
+            run_close "$path" "$ev"; rc=$?
+            if [ $rc -eq 124 ] || [ $rc -eq 137 ]; then bad "7zfm/$path: did not exit (timeout, $rc)"
+            elif [ $rc -ge 128 ]; then bad "7zfm/$path: died on signal $((rc - 128))"
+            elif [ $rc -ne 0 ]; then bad "7zfm/$path: exit $rc"
+            elif grep -q 'UNHANDLED' "$ZX/$path.log"; then bad "7zfm/$path: an unhandled exception"
+            elif grep -q 'w64: MISSING' "$ZX/$path.log"; then
+                bad "7zfm/$path: $(grep -c 'w64: MISSING' "$ZX/$path.log") missing import(s): $(grep 'w64: MISSING' "$ZX/$path.log" | head -1)"
+            elif ! grep -q "shot $ZX/$path.png 768x576" "$ZX/$path.log"; then bad "7zfm/$path: no 768x576 shot"
+            else
+                # region assertions on the real frame (768x576, boxes are x,y,W,H)
+                #   menu bar   rows 0..15  face colour with glyphs in it
+                #   toolbar    rows 24..47 face colour (drawn, not the calloc black)
+                #   path bar   rows 56..79 the rebar band: mostly white (the combo) over face
+                #                          colour - not black, which is an unpainted surface
+                #   list view  rows 96..499 white rows: the archive's entries with icons
+                #   status bar rows 556..575 face colour with text
+                if $PY tests/linux/gui/pngcheck.py "$ZX/$path.png" 768x576 \
+                        count:0,0,768,16,d4d0c8,1000 \
+                        ink:0,0,768,16,d4d0c8,40 \
+                        count:0,24,768,48,f0f0f0,10000 \
+                        count:0,56,768,80,ffffff,1000 \
+                        diff:0,56,768,80,000000,1000 \
+                        count:0,96,768,500,ffffff,100000 \
+                        diff:0,556,768,576,000000,1000; then
+                    ok "7zfm/$path: exit 0, no MISSING, 768x576 shot with the menu bar, the face-coloured toolbar/path band, the list view's rows and the status bar"
+                else bad "7zfm/$path: the shot's regions are wrong"
+                fi
+            fi
+        done
     fi
 fi
 

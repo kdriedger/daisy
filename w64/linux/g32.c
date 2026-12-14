@@ -747,6 +747,7 @@ G(CreateRectRgnIndirect, void *, const int32_t *r) { return (void *)0x3300; }
 G(CombineRgn, int, void *d, void *a, void *b, int m) { return 1; }
 G(DeleteRgn, int, void *r) { return 1; }
 G(SetWindowOrgEx, int, gdc *d, int x, int y, int32_t *o) { if (d) { if (o) { o[0] = d->ox; o[1] = d->oy; } d->ox = x; d->oy = y; } return 1; }
+G(OffsetWindowOrgEx, int, gdc *d, int x, int y, int32_t *o) { if (d) { if (o) { o[0] = d->ox; o[1] = d->oy; } d->ox += x; d->oy += y; } return 1; }
 G(GetNearestColor, uint32_t, gdc *d, uint32_t c) { return c & 0xffffff; }
 G(RealizePalette, uint32_t, gdc *d) { return 0; }
 G(SelectPalette, void *, gdc *d, void *p, int b) { return 0; }
