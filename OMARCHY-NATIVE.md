@@ -69,7 +69,7 @@ Before frame (Win9x chrome, captured before any of this work): `docs/omarchy-nat
    73 blended face/text pixels.  `e8` mnemonic band remeasured around Help at x 60
    (`8 + 28 + 16 + 8`).  `docs/omarchy-native/after-e19.png`, `after-e8.png`, `after-7zfm.png`.
 
-7. `[x]` **Thin scrollbars in theme colours.**
+7. `[x]` **Thin scrollbars in theme colours.** (`72db82e`)
    Overlay, not a non-client elevator: `WS_VSCROLL` / `WS_HSCROLL` / `ShowScrollBar` set `sbon[]`,
    and `lg_sb_paint` draws an 8 px strip on the client after children composite.  Track is
    `$T_BTNFACE`, 1 px outer border and the thumb are `$T_BORDER`.  `GetClientRect` stays the
