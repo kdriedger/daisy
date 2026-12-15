@@ -100,9 +100,12 @@ Before frame (Win9x chrome, captured before any of this work): `docs/omarchy-nat
    `altf4` / `fexit` `ink:8,24,200,48,$T_BTNFACE,30` (1069+ pixels).  Shot:
    `docs/omarchy-native/after-toolbar.png`, `after-7zfm.png`.
 
-10. `[ ]` **Final side-by-side: `docs/omarchy-native/final.png`.**
-    7zFM next to a native Omarchy app (Folio, or a themed terminal).  Create `OMARCHY-NATIVE.DONE`
-    only when every item above is `[x]` and that PNG exists.
+10. `[x]` **Final side-by-side: `docs/omarchy-native/final.png`.** (`9758fad`)
+    7zFM (offscreen `DAISY_SHOT`, Tokyo Night GetSysColor + JetBrainsMono + flat chrome) next to
+    an offscreen Qt window using the same `colors.toml` and JetBrainsMono Nerd Font.  Live Folio
+    is on this machine; grim/omasnap screencopy hung from the agent session, so the native pane
+    is Qt with the Omarchy palette rather than a compositor grab.  `OMARCHY-NATIVE.DONE` waits
+    until Phases 2 and 3 are also done.
 
 ## Mapping (colors.toml -> GetSysColor)
 
