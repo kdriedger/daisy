@@ -80,7 +80,7 @@ Before frame (Win9x chrome, captured before any of this work): `docs/omarchy-nat
    x=191 (just left of the 8 px bar) and x=184 (inside a 16 px elevator) as `$T_WINDOW`.
    `docs/omarchy-native/after-e20.png`.
 
-8. `[x]` **Consistent padding matching walker/waybar.**
+8. `[x]` **Consistent padding matching walker/waybar.** (`b541681`)
    `PAD_UI` is 8 px: Omarchy `Style.spacing.lg` / tray padding / the menu bar's existing label
    inset.  List cells, list headers, combo text, combo drop rows, edit text and popup item
    labels all use it (list/combo/edit were 4 or 2; popup labels sat at +24 for a Win32 check
