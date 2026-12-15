@@ -132,6 +132,7 @@ static void *find_native(const char *dll, const char *fn) {
     if (fn[0] == '#' && !strcasecmp(want, "comctl32.dll")) { int o = atoi(fn + 1); if (o == 380) fn = "LoadIconMetric"; else if (o == 381) fn = "LoadIconWithScaleDown"; }
     if (!strcasecmp(want, "ncrypt.dll") && !strncmp(fn, "BCrypt", 6)) want = "bcrypt.dll";   /* MPC-HC takes BCrypt from ncrypt, which forwards it */
     if (!strcasecmp(want, "shfolder.dll")) want = "shell32.dll"; if (!strcasecmp(want, "security.dll")) want = "secur32.dll";
+    if (!strcasecmp(want, "winspool.drv")) want = "winspool.dll";   /* the spooler is WINSPOOL.DRV on disk */
     char dash[96]; snprintf(dash, 96, "%s", want); for (char *q = dash; *q; q++) if (*q == '-') *q = '_'; want = dash;
     for (unsigned long i = 0; i < n / sizeof *r; i++) if (!strcasecmp(r[i].dll, want) && !strcmp(r[i].name, fn)) return r[i].fn;
     if (!strcasecmp(want, "ws2_32.dll")) return find_native("wsock32.dll", fn);

@@ -49,7 +49,11 @@ W64(msvcrt, abort, void, void) { abort(); }
 W64(msvcrt, _time64, int64_t, int64_t *t) { int64_t v = time(0); if (t) *t = v; return v; }
 void *w64_module(const char *), *w64_proc(void *, const char *);
 W64(KERNEL32, GetModuleHandleA, void *, const char *n) { return n ? w64_module(n) : 0; }
-W64(KERNEL32, GetProcAddress, void *, void *h, const char *n) { return w64_proc(h, n); }
+W64(KERNEL32, GetProcAddress, void *, void *h, const char *n) {
+    void *f = w64_proc(h, n);
+    if (getenv("DAISY_DBG")) fprintf(stderr, "k32: GetProcAddress %p %s -> %p\n", h, n ? n : "(null)", f);
+    return f;
+}
 W64(KERNEL32, LoadLibraryW, void *, const uint16_t *n) { char b[1024]; int i = 0; for (; n[i] && i < 1023; i++) b[i] = (char)n[i]; b[i] = 0; return w64_module(b); }
 W64(KERNEL32, IsProcessorFeaturePresent, int, uint32_t f) { return f == 6 || f == 10 || f == 13 || f == 17; }   /* SSE, SSE2, SSE3, XSAVE */
 W64(KERNEL32, IsDBCSLeadByteEx, int, uint32_t cp, uint8_t c) { return 0; }

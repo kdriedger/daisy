@@ -14,6 +14,10 @@
  * around a label (Commons/Style.qml controlGap, Tray padding).  List cells and combo text
  * used 4 px, which read tight against walker / waybar. */
 #define PAD_UI 8
+static int dpi_px(int v) { int d = lp_dpi(); return d > 96 ? (v * d + 48) / 96 : v; }
+static void *ui_font(void) { return lg_font(-dpi_px(12), 400, 0, 0); }
+typedef int64_t (WINAPI64 *dlgproc_t)(void *, uint32_t, uint64_t, int64_t);
+typedef struct { dlgproc_t proc; int ended; int64_t res; int defid; } dlg_st;
 /* A combo box is one row tall when it is closed - the height it is created with is the size of
  * the DROPPED list, not of the window. comctl32's ComboBoxEx32 is a frame around a combo and has
  * no proc of ours, so the rule is enforced here, in the window layer, for both classes. It
@@ -35,6 +39,25 @@ static int name_is(const char *cn, const char *want) {
 }
 static int combo_cls(const char *cn) { return name_is(cn, "ComboBox") || name_is(cn, "ComboBoxEx32"); }
 static int combo_h(int ch) { return (!g_cb_drop && ch > CB_CLOSED_H) ? CB_CLOSED_H : ch; }
+
+/* WH_CBT (5) is how MFC attaches a CWnd to an HWND: AfxHookWindowCreate installs the filter,
+ * CreateWindow then delivers HCBT_CREATEWND before WM_NCCREATE so Attach + GWLP_WNDPROC subclass
+ * happen on a live handle.  A stub that swallowed the hook left CDialog::m_hWnd NULL and the
+ * first GetDlgItem threw CInvalidArgException (CPU-Z). */
+typedef int64_t (WINAPI64 *hookproc_t)(int, uint64_t, int64_t);
+static struct { int id; hookproc_t fn; } g_hk[16];
+static int g_nhk, g_hk_cur = -1;
+static int64_t fire_hooks(int id, int code, uint64_t wp, int64_t lp) {
+    int i;
+    for (i = g_nhk - 1; i >= 0; i--) if (g_hk[i].fn && g_hk[i].id == id) break;
+    if (getenv("DAISY_DBG") && (id == 5 || i >= 0)) fprintf(stderr, "u32: fire_hooks id %d code %d hit %d fn %p\n", id, code, i, i >= 0 ? (void *)g_hk[i].fn : 0);
+    if (i < 0 || !g_hk[i].fn) return 0;
+    int saved = g_hk_cur;
+    g_hk_cur = i;
+    int64_t r = g_hk[i].fn(code, wp, lp);
+    g_hk_cur = saved;
+    return r;
+}
 
 #include <stdarg.h>
 #include <ctype.h>
@@ -152,6 +175,7 @@ static lcls g_cls[512];
 static int cls_find(const uint16_t *n) { for (int i = 0; i < 512; i++) if (g_cls[i].used && !wcscmp_l(n, g_cls[i].name)) return i; return -1; }
 static void u16copy(uint16_t *o, const uint16_t *s, int n) { int i = 0; for (; s && s[i] && i < n - 1; i++) o[i] = s[i]; o[i] = 0; }
 static void u16_from_a(uint16_t *o, const char *s, int n) { int i = 0; for (; s && s[i] && i < n - 1; i++) o[i] = (uint8_t)s[i]; o[i] = 0; }
+static uint16_t *u16dup(const uint16_t *s) { if (!s) return 0; int n = u16_len(s); uint16_t *o = malloc((size_t)(n + 1) * 2); if (o) memcpy(o, s, (size_t)(n + 1) * 2); return o; }
 /* the reverse, for trace lines: a UTF-16 name as ASCII, non-ASCII as '?' */
 void u16_to_a(char *o, const uint16_t *s, int n) { int i = 0; for (; s && s[i] && i < n - 1; i++) o[i] = s[i] < 0x80 ? (char)s[i] : '?'; o[i] = 0; }
 static int u16_len(const uint16_t *s) { int n = 0; while (s && s[n]) n++; return n; }
@@ -559,6 +583,10 @@ static lgwin *create_win(uint32_t ex, const void *cls, const void *title, uint32
     *(int *)(cs + 32) = ch; *(int *)(cs + 36) = cw; *(int *)(cs + 40) = y; *(int *)(cs + 44) = x;
     *(uint32_t *)(cs + 48) = style; *(const uint16_t **)(cs + 56) = t; *(const uint16_t **)(cs + 64) = c;
     *(uint32_t *)(cs + 72) = ex;
+    /* HCBT_CREATEWND (3): MFC's filter Attach()s the CWnd and subclasses GWLP_WNDPROC here,
+     * before WM_NCCREATE.  A nonzero return refuses the window, as on Windows. */
+    { uint8_t cbt[16]; memset(cbt, 0, 16); *(void **)cbt = cs;
+      if (fire_hooks(5, 3, (uint64_t)(uintptr_t)w, (int64_t)(uintptr_t)cbt)) { destroy_win(w); return 0; } }
     if (!lg_send(w, 0x0081, 0, (int64_t)(uintptr_t)cs)) { destroy_win(w); return 0; }   /* WM_NCCREATE */
     if (lg_send(w, 0x0001, 0, (int64_t)(uintptr_t)cs) == -1) { destroy_win(w); return 0; }   /* WM_CREATE */
     if (style & 0x10000000) { w->shown = 1; lp_show(w, 1); }
@@ -708,6 +736,15 @@ U(GetWindowThreadProcessId, uint32_t, void *h, uint32_t *pid) {
     return tf ? tf() : 0;
 }
 U(GetDesktopWindow, void *, void) { static lgwin d; d.magic = LGW_MAGIC; d.cw = 1920; d.ch = 1080; return &d; }
+U(GetTopWindow, void *, void *h) {
+    if (!h) {
+        for (lgwin *w = g_all; w; w = w->allnext)
+            if (!w->dead && !w->parent && w->shown) return w;
+        return g_all;
+    }
+    lgwin *w = lg_win(h);
+    return w ? w->kids : 0;
+}
 
 U(ShowWindow, int, void *h, int cmd) {
     lgwin *w = lg_win(h); if (!w) return 0;
@@ -887,6 +924,13 @@ U(GetDpiForSystem, uint32_t, void) { return (uint32_t)lp_dpi(); }
 U(MonitorFromPoint, void *, int32_t x, int32_t y, uint32_t f) { (void)x; (void)y; (void)f; return (void *)1; }
 U(MonitorFromRect, void *, int32_t *r, uint32_t f) { (void)r; (void)f; return (void *)1; }
 U(MonitorFromWindow, void *, void *h, uint32_t f) { (void)h; (void)f; return (void *)1; }
+U(EnumDisplayMonitors, int, void *hdc, void *clip, WINAPI64 int (*fn)(void *, void *, int32_t *, int64_t), int64_t data) {
+    int32_t r[4]; int dw = 0, dh = 0; lp_desktop(&dw, &dh);
+    r[0] = 0; r[1] = 0; r[2] = dw; r[3] = dh;
+    (void)clip;
+    if (fn) fn((void *)1, hdc, r, data);
+    return 1;
+}
 U(GetMonitorInfoW, int, void *m, int32_t *mi) {
     if (!mi) return 0;
     int dw = 0, dh = 0; lp_desktop(&dw, &dh);
@@ -1377,6 +1421,15 @@ U(SetWindowLongPtrW, uint64_t, void *h, int idx, uint64_t v) {
     case -21: { uint64_t o = w->userdata; w->userdata = v; return o; }
     case -4: { uint64_t o = (uint64_t)(uintptr_t)w->proc; w->proc = (wndproc)(uintptr_t)v; return o; }
     case -12: { uint64_t o = w->extra[0]; w->extra[0] = v; return o; }
+    case 8:
+        if (wcsicmp_a(w->cls, "#32770") == 0 && w->ctl) {
+            dlg_st *ds = w->ctl;
+            uint64_t o = (uint64_t)(uintptr_t)ds->proc;
+            ds->proc = (dlgproc_t)(uintptr_t)v;
+            w->extra[1] = v;
+            return o;
+        }
+        /* fall through */
     default: if (idx >= 0 && idx < 64) { uint64_t o = w->extra[idx / 8]; w->extra[idx / 8] = v; return o; } return 0;
     }
 }
@@ -1386,6 +1439,9 @@ U(GetWindowLongPtrW, uint64_t, void *h, int idx) {
     switch (idx) {
     case -16: return w->style; case -20: return w->ex; case -21: return w->userdata;
     case -4: return (uint64_t)(uintptr_t)w->proc; case -12: return w->extra[0];
+    case 8:
+        if (wcsicmp_a(w->cls, "#32770") == 0 && w->ctl) return (uint64_t)(uintptr_t)((dlg_st *)w->ctl)->proc;
+        /* fall through */
     default: return idx >= 0 && idx < 64 ? w->extra[idx / 8] : 0;
     }
 }
@@ -1395,21 +1451,76 @@ U(GetClassLongPtrW, uint64_t, void *h, int idx) { return 0; }
 U(SetWindowLongPtrA, uint64_t, void *h, int i, uint64_t v) { return w_user32_SetWindowLongPtrW(h, i, v); }
 U(GetWindowLongPtrA, uint64_t, void *h, int i) { return w_user32_GetWindowLongPtrW(h, i); }
 U(GetDialogBaseUnits, uint32_t, void) { return ((uint32_t)16 << 16) | 8; }   /* the system font's average char box */
-U(GetClassInfoW, int, void *inst, const uint16_t *n, uint8_t *wc) {
-    int i = cls_find(n);
+static int fill_cls_info(void *inst, const uint16_t *n, uint8_t *wc, int ex) {
+    sys_classes();
+    uint16_t tmp[128];
+    const uint16_t *qn = cls_name(n, tmp, 128);
+    int i = cls_find(qn);
     if (i < 0 || !g_cls[i].used) return 0;
     lcls *c = &g_cls[i];
-    memset(wc, 0, 72);                       /* WNDCLASSEXW/WNDCLASSW share the leading fields */
-    *(uint32_t *)wc = c->style;
-    *(uint64_t *)(wc + 8) = (uint64_t)(uintptr_t)c->proc;
-    *(int *)(wc + 16) = c->cextra; *(int *)(wc + 20) = c->wextra;
-    *(void **)(wc + 24) = c->inst ? c->inst : inst;
-    *(void **)(wc + 32) = c->icon; *(void **)(wc + 40) = c->cur;
-    *(void **)(wc + 48) = c->bk; *(void **)(wc + 56) = c->menu;
-    *(const uint16_t **)(wc + 64) = c->name;
+    if (!wc) return 1;
+    if (ex) {
+        memset(wc, 0, 80);
+        *(uint32_t *)wc = 80;
+        *(uint32_t *)(wc + 4) = c->style;
+        *(uint64_t *)(wc + 8) = (uint64_t)(uintptr_t)c->proc;
+        *(int *)(wc + 16) = c->cextra; *(int *)(wc + 20) = c->wextra;
+        *(void **)(wc + 24) = c->inst ? c->inst : inst;
+        *(void **)(wc + 32) = c->icon; *(void **)(wc + 40) = c->cur;
+        *(void **)(wc + 48) = c->bk; *(void **)(wc + 56) = c->menu;
+        *(const uint16_t **)(wc + 64) = c->name;
+    } else {
+        memset(wc, 0, 72);
+        *(uint32_t *)wc = c->style;
+        *(uint64_t *)(wc + 8) = (uint64_t)(uintptr_t)c->proc;
+        *(int *)(wc + 16) = c->cextra; *(int *)(wc + 20) = c->wextra;
+        *(void **)(wc + 24) = c->inst ? c->inst : inst;
+        *(void **)(wc + 32) = c->icon; *(void **)(wc + 40) = c->cur;
+        *(void **)(wc + 48) = c->bk; *(void **)(wc + 56) = c->menu;
+        *(const uint16_t **)(wc + 64) = c->name;
+    }
     return 1;
 }
-U(GetClassInfoA, int, void *inst, const char *n, uint8_t *wc) { uint16_t b[128]; u16_from_a(b, n, 128); return w_user32_GetClassInfoW(inst, b, wc); }
+U(GetClassInfoW, int, void *inst, const uint16_t *n, uint8_t *wc) { return fill_cls_info(inst, n, wc, 0); }
+U(GetClassInfoA, int, void *inst, const char *n, uint8_t *wc) {
+    if ((uintptr_t)n < 0x10000) return fill_cls_info(inst, (const uint16_t *)(uintptr_t)n, wc, 0);
+    uint16_t b[128]; u16_from_a(b, n, 128);
+    return fill_cls_info(inst, b, wc, 0);
+}
+U(GetClassInfoExW, int, void *inst, const uint16_t *n, uint8_t *wc) { return fill_cls_info(inst, n, wc, 1); }
+U(GetClassInfoExA, int, void *inst, const char *n, uint8_t *wc) {
+    if ((uintptr_t)n < 0x10000) return fill_cls_info(inst, (const uint16_t *)(uintptr_t)n, wc, 1);
+    uint16_t b[128]; u16_from_a(b, n, 128);
+    return fill_cls_info(inst, b, wc, 1);
+}
+U(SetWindowsHookExW, void *, int id, void *fn, void *mod, uint32_t tid) {
+    (void)mod; (void)tid;
+    if (getenv("DAISY_DBG")) fprintf(stderr, "u32: SetWindowsHookEx id %d fn %p\n", id, fn);
+    if (!fn || g_nhk >= 16) return 0;
+    g_hk[g_nhk].id = id;
+    g_hk[g_nhk].fn = (hookproc_t)fn;
+    return (void *)(uintptr_t)(++g_nhk);
+}
+U(SetWindowsHookExA, void *, int id, void *fn, void *mod, uint32_t tid) { return w_user32_SetWindowsHookExW(id, fn, mod, tid); }
+U(UnhookWindowsHookEx, int, void *h) {
+    int i = (int)(uintptr_t)h - 1;
+    if (i < 0 || i >= g_nhk) return 0;
+    g_hk[i].fn = 0;
+    return 1;
+}
+U(CallNextHookEx, int64_t, void *h, int code, uint64_t wp, int64_t lp) {
+    (void)h;
+    int i = g_hk_cur;
+    if (i < 0) return 0;
+    int id = g_hk[i].id;
+    for (int j = i - 1; j >= 0; j--) if (g_hk[j].fn && g_hk[j].id == id) {
+        g_hk_cur = j;
+        int64_t r = g_hk[j].fn(code, wp, lp);
+        g_hk_cur = i;
+        return r;
+    }
+    return 0;
+}
 U(GetWindowPlacement, int, void *h, uint8_t *pl) {
     lgwin *w = lg_win(h);
     if (!w || !pl) return 0;
@@ -1440,9 +1551,18 @@ U(MessageBoxW, int, void *h, const uint16_t *t, const uint16_t *c, uint32_t type
     for (int i = 0; c && c[i] && i < 1023; i++) cb[i] = c[i] < 128 ? (char)c[i] : '?';
     for (int i = 0; t && t[i] && i < 1023; i++) tb[i] = t[i] < 128 ? (char)t[i] : '?';
     fprintf(stderr, "daisy: message box [%s] %s\n", tb, cb); fflush(stderr);
-    return 1;
+    (void)h;
+    uint32_t kind = type & 0xf;
+    if (kind == 4 || kind == 3) return 7;   /* MB_YESNO / YESNOCANCEL: IDNO, so CPU-Z does not try to open a log */
+    if (kind == 2) return 2;                /* MB_ABORTRETRYIGNORE: IDCANCEL */
+    return 1;                               /* IDOK */
 }
-U(MessageBoxA, int, void *h, const char *t, const char *c, uint32_t type) { fprintf(stderr, "daisy: message box [%s] %s\n", t ? t : "", c ? c : ""); return 1; }
+U(MessageBoxA, int, void *h, const char *t, const char *c, uint32_t type) {
+    uint16_t wt[1024] = {0}, wc[512] = {0};
+    if (t) u16_from_a(wt, t, 1024);
+    if (c) u16_from_a(wc, c, 512);
+    return w_user32_MessageBoxW(h, t ? wt : 0, c ? wc : 0, type);
+}
 U(MessageBeep, int, uint32_t t) { return 1; }
 
 /* ---- resources ---------------------------------------------------------------------------------
@@ -1484,10 +1604,37 @@ static const uint8_t *rres(void *inst, uint32_t type, uint32_t id, uint32_t *len
  * entry (an HRSRC is that pointer, exactly the rdata a LoadResource reads), and LoadResource /
  * SizeofResource already exist under that DLL.  A string name is not supported here - every caller
  * in 7-Zip passes an integer MAKEINTRESOURCE - so only the id form is matched. */
+static int res_name_eq(const uint8_t *rdir, uint32_t ent, const void *want) {
+    if (!want) return 1;
+    if ((uintptr_t)want < 0x10000) return !(ent & 0x80000000) && ent == (uint32_t)(uintptr_t)want;
+    if (!(ent & 0x80000000)) return 0;
+    const uint8_t *s = rdir + (ent & 0x7fffffff);
+    uint16_t n = *(const uint16_t *)s;
+    const uint16_t *p = (const uint16_t *)(s + 2), *w = want;
+    int i = 0;
+    for (; i < n && w[i]; i++) {
+        uint16_t a = p[i], b = w[i];
+        if (a >= 'A' && a <= 'Z') a = (uint16_t)(a + 32);
+        if (b >= 'A' && b <= 'Z') b = (uint16_t)(b + 32);
+        if (a != b) return 0;
+    }
+    return i == n && !w[i];
+}
 U(FindResourceW, void *, void *m, const uint16_t *name, const uint16_t *type) {
-    if ((uintptr_t)name >= 0x10000 || (uintptr_t)type >= 0x10000) return 0;
     /* An HRSRC is the resource directory entry at the data level - what LoadResource reads a
-     * BITMAPINFOHEADER-sized {rva, size} pair out of - so the three levels are walked here. */
+     * BITMAPINFOHEADER-sized {rva, size} pair out of - so the three levels are walked here.
+     * Integer MAKEINTRESOURCE and string names are both matched (MFC looks up named types). */
+    if (getenv("DAISY_DBG")) {
+        if ((uintptr_t)type < 0x10000 && (uintptr_t)name < 0x10000)
+            fprintf(stderr, "u32: FindResourceW type %u name %u\n", (unsigned)(uintptr_t)type, (unsigned)(uintptr_t)name);
+        else {
+            char tn[64] = {0}, nn[64] = {0};
+            if ((uintptr_t)type >= 0x10000) w64_wide(type, tn, 64); else snprintf(tn, 64, "#%u", (unsigned)(uintptr_t)type);
+            if ((uintptr_t)name >= 0x10000) w64_wide(name, nn, 64); else snprintf(nn, 64, "#%u", (unsigned)(uintptr_t)name);
+            fprintf(stderr, "u32: FindResourceW type %s name %s\n", tn, nn);
+        }
+    }
+    if (!m && w64_main) m = (void *)(uintptr_t)w64_main->base;
     const uint8_t *b = m;
     if (!b || (uintptr_t)b < 0x10000 || *(const uint16_t *)b != 0x5a4d) return 0;
     uint32_t pe = *(const uint32_t *)(b + 0x3c);
@@ -1495,7 +1642,8 @@ U(FindResourceW, void *, void *m, const uint16_t *name, const uint16_t *type) {
     uint32_t rr = *(const uint32_t *)(b + pe + 24 + 112 + 2 * 8);
     if (!rr) return 0;
     const uint8_t *r = b + rr;
-    uint32_t off = 0, want[3] = {(uint32_t)(uintptr_t)type, (uint32_t)(uintptr_t)name, 0};
+    uint32_t off = 0;
+    const void *want[3] = {type, name, 0};
     for (int lvl = 0; lvl < 3; lvl++) {
         const uint8_t *d = r + off;
         int nn = *(const uint16_t *)(d + 12), ni = *(const uint16_t *)(d + 14);
@@ -1503,18 +1651,31 @@ U(FindResourceW, void *, void *m, const uint16_t *name, const uint16_t *type) {
         for (int i = 0; i < nn + ni; i++) {
             const uint8_t *e = d + 16 + 8 * i;
             uint32_t id = *(const uint32_t *)e;
-            if (lvl == 2 || (!(id & 0x80000000) && id == want[lvl])) { hit = e; break; }
+            if (lvl == 2 || res_name_eq(r, id, want[lvl])) { hit = e; break; }
         }
         if (!hit) return 0;
         off = *(const uint32_t *)(hit + 4);
         if (lvl < 2) { if (!(off & 0x80000000)) return 0; off &= 0x7fffffff; }
     }
-    return (void *)(r + off);
+    void *hr = (void *)(r + off);
+    if (getenv("DAISY_DBG")) fprintf(stderr, "u32: FindResourceW -> %p size %u\n", hr, hr ? *(const uint32_t *)((const uint8_t *)hr + 4) : 0);
+    return hr;
 }
+U(FindResourceA, void *, void *m, const char *name, const char *type) {
+    uint16_t tn[128], nn[128];
+    const uint16_t *pt = (uintptr_t)type < 0x10000 ? (const uint16_t *)(uintptr_t)type : (u16_from_a(tn, type, 128), tn);
+    const uint16_t *pn = (uintptr_t)name < 0x10000 ? (const uint16_t *)(uintptr_t)name : (u16_from_a(nn, name, 128), nn);
+    return w_user32_FindResourceW(m, pn, pt);
+}
+W64ALIAS(user32, KERNEL32, FindResourceA)
 /* LoadResource / SizeofResource / LockResource are KERNEL32's too, and an HRSRC is the data-level
  * directory entry {rva, size, codepage, reserved}: the resource's bytes are the image at that RVA,
  * because a DAISY module is mapped at its base with its sections in place. */
-U(LoadResource, void *, void *m, const uint8_t *r) { return r ? (uint8_t *)m + *(const uint32_t *)r : 0; }
+U(LoadResource, void *, void *m, const uint8_t *r) {
+    void *p = r ? (uint8_t *)m + *(const uint32_t *)r : 0;
+    if (getenv("DAISY_DBG")) fprintf(stderr, "u32: LoadResource m %p r %p -> %p\n", m, (void *)r, p);
+    return p;
+}
 U(SizeofResource, uint32_t, void *m, const uint8_t *r) { return r ? *(const uint32_t *)(r + 4) : 0; }
 U(LockResource, void *, void *r) { return r; }
 /* FreeResource is the 16-bit era's pair for LoadResource: a loaded resource is the image's own
@@ -2331,17 +2492,98 @@ U(TranslateAcceleratorW, int, void *h, void *acc, msg64 *msg) {
     }
 }
 
-U(CreateDialogParamW, void *, void *inst, const uint16_t *tpl, void *parent, void *proc, int64_t param) { return 0; }
-U(DialogBoxParamW, int64_t, void *inst, const uint16_t *tpl, void *parent, void *proc, int64_t param) { return -1; }
-U(EndDialog, int, void *h, int64_t r) { lgwin *w = lg_win(h); if (w) w_user32_DestroyWindow(w); return 1; }
-U(GetDlgItem, void *, void *h, int id) { return 0; }
-U(SetDlgItemTextW, int, void *h, int id, const uint16_t *t) { return 0; }
-U(SetDlgItemTextA, int, void *h, int id, const char *t) { return 0; }
-U(GetDlgItemTextW, uint32_t, void *h, int id, uint16_t *o, int n) { return 0; }
-U(GetDlgItemTextA, uint32_t, void *h, int id, char *o, int n) { return 0; }
-U(CheckDlgButton, int, void *h, int id, uint32_t c) { return 1; }
-U(IsDlgButtonChecked, uint32_t, void *h, int id) { return 0; }
-U(SendDlgItemMessageW, int64_t, void *h, int id, uint32_t m, uint64_t a, int64_t b) { return 0; }
+static lgwin *mkdlg(void *inst, const uint8_t *t, lgwin *own, dlgproc_t f, int64_t lp, int show_now);
+static int is_dlg_msg(lgwin *d, msg64 *o);
+static int64_t rundlg(void *inst, const uint8_t *t, void *own_h, dlgproc_t f, int64_t lp);
+
+U(CreateDialogIndirectParamW, void *, void *inst, const uint8_t *t, void *parent, void *proc, int64_t param) {
+    if (getenv("DAISY_DBG")) fprintf(stderr, "u32: CreateDialogIndirectParamW t %p parent %p proc %p\n", (void *)t, parent, proc);
+    return mkdlg(inst, t, lg_win(parent), (dlgproc_t)proc, param, 0);
+}
+U(CreateDialogIndirectParamA, void *, void *inst, const uint8_t *t, void *parent, void *proc, int64_t param) {
+    return mkdlg(inst, t, lg_win(parent), (dlgproc_t)proc, param, 0);
+}
+U(CreateDialogParamW, void *, void *inst, const uint16_t *tpl, void *parent, void *proc, int64_t param) {
+    if (!inst) { if (w64_main) inst = (void *)(uintptr_t)w64_main->base; }
+    uint32_t len = 0; const uint8_t *t = rres(inst, 5, (uint32_t)(uintptr_t)tpl, &len);
+    return mkdlg(inst, t, lg_win(parent), (dlgproc_t)proc, param, 0);
+}
+U(CreateDialogParamA, void *, void *inst, const char *tpl, void *parent, void *proc, int64_t param) {
+    return w_user32_CreateDialogParamW(inst, (const uint16_t *)(uintptr_t)tpl, parent, proc, param);
+}
+U(DialogBoxIndirectParamW, int64_t, void *inst, const uint8_t *t, void *parent, void *proc, int64_t param) {
+    return rundlg(inst, t, parent, (dlgproc_t)proc, param);
+}
+U(DialogBoxIndirectParamA, int64_t, void *inst, const uint8_t *t, void *parent, void *proc, int64_t param) {
+    return rundlg(inst, t, parent, (dlgproc_t)proc, param);
+}
+U(DialogBoxParamW, int64_t, void *inst, const uint16_t *tpl, void *parent, void *proc, int64_t param) {
+    if (!inst) { if (w64_main) inst = (void *)(uintptr_t)w64_main->base; }
+    uint32_t len = 0; const uint8_t *t = rres(inst, 5, (uint32_t)(uintptr_t)tpl, &len);
+    return rundlg(inst, t, parent, (dlgproc_t)proc, param);
+}
+U(DialogBoxParamA, int64_t, void *inst, const char *tpl, void *parent, void *proc, int64_t param) {
+    return w_user32_DialogBoxParamW(inst, (const uint16_t *)(uintptr_t)tpl, parent, proc, param);
+}
+U(EndDialog, int, void *h, int64_t r) {
+    lgwin *d = lg_win(h); if (!d) return 0;
+    if (wcsicmp_a(d->cls, "#32770") == 0 && d->ctl) {
+        dlg_st *ds = d->ctl; ds->ended = 1; ds->res = r;
+        w_user32_ShowWindow(d, 0);
+        return 1;
+    }
+    destroy_win(d); return 1;
+}
+U(GetDlgItem, void *, void *h, int id) {
+    lgwin *w = lg_win(h);
+    if (getenv("DAISY_DBG")) fprintf(stderr, "u32: GetDlgItem h %p (%s) id %d\n", h, w ? "ok" : "null", id);
+    if (!w) return 0;
+    for (lgwin *k = w->kids; k; k = k->next) if ((int)(intptr_t)k->menu == id) return k;
+    return 0;
+}
+U(SetDlgItemTextW, int, void *h, int id, const uint16_t *t) { return w_user32_SetWindowTextW(w_user32_GetDlgItem(h, id), t); }
+U(SetDlgItemTextA, int, void *h, int id, const char *t) { return w_user32_SetWindowTextA(w_user32_GetDlgItem(h, id), t); }
+U(GetDlgItemTextW, uint32_t, void *h, int id, uint16_t *o, int n) { return (uint32_t)w_user32_GetWindowTextW(w_user32_GetDlgItem(h, id), o, n); }
+U(GetDlgItemTextA, uint32_t, void *h, int id, char *o, int n) { return (uint32_t)w_user32_GetWindowTextA(w_user32_GetDlgItem(h, id), o, n); }
+U(SendDlgItemMessageW, int64_t, void *h, int id, uint32_t m, uint64_t a, int64_t b) { return w_user32_SendMessageW(w_user32_GetDlgItem(h, id), m, a, b); }
+U(SendDlgItemMessageA, int64_t, void *h, int id, uint32_t m, uint64_t a, int64_t b) { return w_user32_SendMessageA(w_user32_GetDlgItem(h, id), m, a, b); }
+U(CheckDlgButton, int, void *h, int id, uint32_t c) { w_user32_SendDlgItemMessageW(h, id, 0xf1, c, 0); return 1; }
+U(IsDlgButtonChecked, uint32_t, void *h, int id) { return (uint32_t)w_user32_SendDlgItemMessageW(h, id, 0xf0, 0, 0); }
+U(CheckRadioButton, int, void *h, int first, int last, int check) {
+    lgwin *w = lg_win(h); if (!w) return 0;
+    for (lgwin *k = w->kids; k; k = k->next) {
+        int id = (int)(intptr_t)k->menu;
+        if (id >= first && id <= last) lg_send(k, 0xf1, id == check ? 1 : 0, 0);
+    }
+    return 1;
+}
+U(SetDlgItemInt, int, void *h, int id, uint32_t v, int sg) {
+    char b[16]; snprintf(b, 16, sg ? "%d" : "%u", sg ? (int)v : v);
+    return w_user32_SetDlgItemTextA(h, id, b);
+}
+U(MapDialogRect, int, void *h, int32_t *r) {
+    if (!lg_win(h) || !r) return 0;
+    int bx = dpi_px(7), by = dpi_px(15);
+    r[0] = r[0] * bx / 4; r[2] = r[2] * bx / 4;
+    r[1] = r[1] * by / 8; r[3] = r[3] * by / 8;
+    return 1;
+}
+U(GetNextDlgTabItem, void *, void *d, void *c, int back) {
+    lgwin *w = lg_win(d); if (!w) return 0;
+    lgwin *cur = lg_win(c), *first = 0, *prev = 0, *hit = 0;
+    for (lgwin *k = w->kids; k; k = k->next) {
+        if (!(k->style & 0x10000) || !(k->style & 0x10000000) || (k->style & 0x08000000)) continue;
+        if (!first) first = k;
+        if (k == cur) hit = back ? prev : 0;
+        else if (prev == cur && !back) hit = k;
+        prev = k;
+    }
+    if (!cur) return first;
+    if (!hit) hit = back ? prev : first;
+    return hit;
+}
+U(IsDialogMessageW, int, void *d, msg64 *o) { return is_dlg_msg(lg_win(d), o); }
+U(IsDialogMessageA, int, void *d, msg64 *o) { return is_dlg_msg(lg_win(d), o); }
 
 U(CharUpperW, uint16_t *, uint16_t *s) { if ((uintptr_t)s < 0x10000) return (uint16_t *)(uintptr_t)(uint32_t)toupper((int)(uintptr_t)s & 0xff);
     for (uint16_t *p = s; *p; p++) *p = (uint16_t)toupper(*p < 128 ? *p : 'x'); return s; }
@@ -2373,7 +2615,48 @@ U(IsRectEmpty, int, const int32_t *r) { return r[2] <= r[0] || r[3] <= r[1]; }
 U(PtInRect, int, const int32_t *r, int32_t p) { int x = (int16_t)p, y = (int16_t)(p >> 16); return x >= r[0] && y >= r[1] && x < r[2] && y < r[3]; }
 U(GetSysColor, uint32_t, int i) { return lg_syscolor(i); }
 U(GetSysColorBrush, void *, int i) { return (i >= 0 && i < 31) ? lg_brush(lg_syscolor(i)) : 0; }
-U(SystemParametersInfoW, int, uint32_t a, uint32_t b, void *c, uint32_t d) { return 1; }
+U(SystemParametersInfoW, int, uint32_t a, uint32_t b, void *c, uint32_t d) { (void)a; (void)b; (void)c; (void)d; return 1; }
+U(SystemParametersInfoA, int, uint32_t a, uint32_t b, void *c, uint32_t d) { return w_user32_SystemParametersInfoW(a, b, c, d); }
+U(DrawFocusRect, int, gdc *d, const int32_t *r) {
+    if (!d || !r) return 0;
+    uint32_t c = lg_syscolor_rgb(13);
+    lg_fill_rect(d, r[0], r[1], r[2] - r[0], 1, c);
+    lg_fill_rect(d, r[0], r[3] - 1, r[2] - r[0], 1, c);
+    lg_fill_rect(d, r[0], r[1], 1, r[3] - r[1], c);
+    lg_fill_rect(d, r[2] - 1, r[1], 1, r[3] - r[1], c);
+    return 1;
+}
+U(DrawFrameControl, int, gdc *d, int32_t *r, uint32_t t, uint32_t s) {
+    (void)t; (void)s;
+    if (!d || !r) return 0;
+    uint32_t face = lg_syscolor_rgb(15), edge = lg_syscolor_rgb(6);
+    lg_fill_rect(d, r[0], r[1], r[2] - r[0], r[3] - r[1], face);
+    lg_fill_rect(d, r[0], r[1], r[2] - r[0], 1, edge);
+    lg_fill_rect(d, r[0], r[3] - 1, r[2] - r[0], 1, edge);
+    lg_fill_rect(d, r[0], r[1], 1, r[3] - r[1], edge);
+    lg_fill_rect(d, r[2] - 1, r[1], 1, r[3] - r[1], edge);
+    return 1;
+}
+U(DrawIcon, int, gdc *d, int x, int y, void *ic) { (void)d; (void)x; (void)y; (void)ic; return 1; }
+U(CreateCursor, void *, void *inst, int hx, int hy, int w, int h, const void *and, const void *xor) {
+    (void)inst; (void)hx; (void)hy; (void)w; (void)h; (void)and; (void)xor;
+    return (void *)32512;
+}
+U(DestroyCursor, int, void *c) { (void)c; return 1; }
+U(TrackPopupMenu, int, void *m, uint32_t f, int x, int y, int z, void *w, void *r) {
+    (void)m; (void)f; (void)x; (void)y; (void)z; (void)w; (void)r; return 0;
+}
+U(SetMenuItemBitmaps, int, void *h, uint32_t p, uint32_t f, void *a, void *b) {
+    (void)h; (void)p; (void)f; (void)a; (void)b; return 1;
+}
+U(GetLastActivePopup, void *, void *h) { return h; }
+U(ModifyMenuW, int, void *m, uint32_t p, uint32_t f, uint64_t nid, const uint16_t *s) {
+    (void)m; (void)p; (void)f; (void)nid; (void)s; return 1;
+}
+U(WindowFromPoint, void *, int32_t p) {
+    (void)p;
+    return lg_top();
+}
 /* The sizes a program lays its interface out with.  A DAISY window has no Windows frame - the
  * caption, border and edge sizes are 0 - so a program that adds them up gets the client size it
  * asked for.  SM_MENUBARHEIGHT and the scroll bar, icon, cursor, small-icon and double-click sizes
@@ -2620,7 +2903,6 @@ static uint32_t l32(const void *p, int o) { uint32_t v = 0; if (p) memcpy(&v, (c
 static uint64_t l64(const void *p, int o) { uint64_t v = 0; if (p) memcpy(&v, (const char *)p + o, 8); return v; }
 static int imax_(int a, int b) { return a > b ? a : b; }
 static int imin_(int a, int b) { return a < b ? a : b; }
-static uint16_t *u16dup(const uint16_t *s) { if (!s) return 0; int n = u16_len(s); uint16_t *o = malloc((size_t)(n + 1) * 2); if (o) memcpy(o, s, (size_t)(n + 1) * 2); return o; }
 static uint64_t lvid(lgwin *w) { return (uint64_t)(uintptr_t)w->menu; }
 static int64_t lvntf(lgwin *w, int code, uint8_t *b) {
     if (!w->parent) return 0;
@@ -3433,6 +3715,683 @@ static int64_t WINAPI64 tb_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
     return m >= 0x400 ? 0 : lg_defp(w, m, wp, lp);
 }
 
+/* ---- Button / Static / dialog / SysTabControl32 ---------------------------------------------- */
+typedef struct { int chk, push, hot, cap; void *img; } lbtn_st;
+static int64_t WINAPI64 button_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
+    lgwin *w = hw; lbtn_st *b = w->ctl; int ty = w->style & 15;
+    if (!b) {
+        if (m == 0x81) { b = w->ctl = calloc(1, sizeof *b); }
+        return lg_defp(w, m, wp, lp);
+    }
+    switch (m) {
+    case 0x82: free(b); w->ctl = 0; return 0;
+    case 0x30: lg_invalidate(w, 0, 1); return 0;
+    case 0x31: return 0;
+    case 0xc: lg_defp(w, m, wp, lp); lg_invalidate(w, 0, 1); return 1;
+    case 0x87: return ty == 0 ? 0x2020 : ty == 1 ? 0x2010 : ty == 7 ? 0x100 : (ty == 4 || ty == 9) ? 0x2040 : 0x2000;
+    case 0xf4: w->style = (w->style & ~0xffffu) | ((uint32_t)wp & 0xffffu); lg_invalidate(w, 0, 1); return 0;
+    case 0xf0: return b->chk;
+    case 0xf1: if (b->chk != (int)wp) { b->chk = (int)wp; lg_invalidate(w, 0, 1); } return 0;
+    case 0xf2: return (b->push ? 4 : 0) | b->chk | (lg_focus_get() == w ? 8 : 0);
+    case 0xf3: b->push = (int)wp; lg_invalidate(w, 0, 1); return 0;
+    case 0xf7: { void *o = b->img; b->img = (void *)(uintptr_t)lp; lg_invalidate(w, 0, 1); return (int64_t)(uintptr_t)o; }
+    case 0xf6: return (int64_t)(uintptr_t)b->img;
+    case 7: case 8: lg_invalidate(w, 0, 0); return 0;
+    case 0xa: lg_invalidate(w, 0, 1); return 0;
+    case 0x14: return 1;
+    case 0x84: return ty == 7 ? -1 : 1;
+    case 0x215:
+        if (b->cap || b->push) { b->cap = 0; b->push = 0; lg_invalidate(w, 0, 0); }
+        return 0;
+    case 0x201: case 0x203:
+        if (w->style & 0x08000000u) return 0;
+        b->cap = 1; b->push = 1; g_cap = w; lg_focus_set(w); lg_invalidate(w, 0, 0); return 0;
+    case 0x200: {
+        int lx = (int)(int16_t)lp, ly = (int)(int16_t)(lp >> 16);
+        if (b->cap) {
+            int in = lx >= 0 && ly >= 0 && lx < w->cw && ly < w->ch;
+            if (in != b->push) { b->push = in; lg_invalidate(w, 0, 0); }
+        } else if (!b->hot) { b->hot = 1; w->trk = 1; lg_invalidate(w, 0, 0); }
+        return 0; }
+    case 0x2a3: b->hot = 0; lg_invalidate(w, 0, 0); return 0;
+    case 0x202: {
+        if (!b->cap) return 0;
+        b->cap = 0;
+        if (g_cap == w) g_cap = 0;
+        int lx = (int)(int16_t)lp, ly = (int)(int16_t)(lp >> 16);
+        int inside = b->push || (lx >= 0 && ly >= 0 && lx < w->cw && ly < w->ch);
+        b->push = 0; lg_invalidate(w, 0, 0);
+        if (!inside || (w->style & 0x08000000u)) return 0;
+        /* fall through */ }
+    case 0xf5: {
+        if (m == 0xf5 && (w->style & 0x08000000u)) return 0;
+        if (ty == 3) b->chk = !b->chk;
+        else if (ty == 6) b->chk = (b->chk + 1) % 3;
+        else if (ty == 9) {
+            b->chk = 1;
+            if (w->parent) {
+                for (lgwin *k = w->parent->kids; k; k = k->next)
+                    if (k != w && !wcsicmp_a(k->cls, "Button") && (k->style & 15) == 9)
+                        lg_send(k, 0xf1, 0, 0);
+            }
+        }
+        lg_invalidate(w, 0, 0);
+        if (w->parent) lg_send(w->parent, 0x111, (uint64_t)(uint16_t)w_user32_GetDlgCtrlID(w), (int64_t)(uintptr_t)w);
+        return 0; }
+    case 0x100: if (wp == 0x20 && !(w->style & 0x08000000u)) lg_send(w, 0xf5, 0, 0); return 0;
+    case 0xf: {
+        uint8_t ps[72]; gdc *d = w_user32_BeginPaint(w, ps);
+        if (!d) return 0;
+        lg_dc_font(d, ui_font());
+        int W = w->cw, H = w->ch, en = !(w->style & 0x08000000u);
+        uint16_t lab[256]; int ln = menu_label(w->title, lab, 256);
+        uint32_t face = lg_syscolor_rgb(15), ink = en ? lg_syscolor_rgb(18) : lg_syscolor_rgb(17);
+        uint32_t edge = lg_syscolor_rgb(6), hi = lg_syscolor_rgb(13), win = lg_syscolor_rgb(5);
+        if (ty == 7) {
+            lg_fill_rect(d, 0, 0, W, H, face);
+            int y0 = dpi_px(7);
+            lg_fill_rect(d, 0, y0, W, 1, edge);
+            lg_fill_rect(d, 0, H - 1, W, 1, edge);
+            lg_fill_rect(d, 0, y0, 1, H - y0, edge);
+            lg_fill_rect(d, W - 1, y0, 1, H - y0, edge);
+            if (ln > 0) {
+                int32_t sz[2] = {0, 0}; lg_text_size(d, lab, ln, sz);
+                lg_fill_rect(d, dpi_px(6), 0, sz[0] + dpi_px(6), (sz[1] * 5 + 3) / 4, face);
+                lg_text_colors(d, ink, face);
+                lg_text(d, dpi_px(9), 0, lab, ln);
+            }
+        } else if (((ty >= 2 && ty <= 6) || ty == 9) && !(w->style & 0x1000)) {
+            lg_fill_rect(d, 0, 0, W, H, face);
+            int s = dpi_px(13), y = (H - s) / 2, ins = imax_(2, dpi_px(3));
+            lg_fill_rect(d, 0, y, s, s, en ? win : face);
+            lg_fill_rect(d, 0, y, s, 1, edge); lg_fill_rect(d, 0, y + s - 1, s, 1, edge);
+            lg_fill_rect(d, 0, y, 1, s, edge); lg_fill_rect(d, s - 1, y, 1, s, edge);
+            if (b->chk) lg_fill_rect(d, ins, y + ins, s - 2 * ins, s - 2 * ins, hi);
+            lg_text_colors(d, ink, face);
+            int32_t sz[2] = {0, 0}; lg_text_size(d, lab, ln, sz);
+            if (ln > 0) lg_text(d, s + dpi_px(5), (H - sz[1]) / 2, lab, ln);
+        } else {
+            int on = b->push || b->chk;
+            uint32_t bg = on ? hi : (b->hot && en ? lg_syscolor_rgb(29) : face);
+            uint32_t bd = (ty == 1 || lg_focus_get() == w) ? hi : edge;
+            lg_fill_rect(d, 0, 0, W, H, bg);
+            lg_fill_rect(d, 0, 0, W, 1, bd); lg_fill_rect(d, 0, H - 1, W, 1, bd);
+            lg_fill_rect(d, 0, 0, 1, H, bd); lg_fill_rect(d, W - 1, 0, 1, H, bd);
+            if (ln > 0) {
+                int32_t sz[2] = {0, 0}; lg_text_size(d, lab, ln, sz);
+                lg_text_colors(d, on ? lg_syscolor_rgb(14) : ink, bg);
+                lg_text(d, (W - sz[0]) / 2, (H - sz[1]) / 2, lab, ln);
+            }
+        }
+        w_user32_EndPaint(w, ps); return 0; }
+    }
+    return lg_defp(w, m, wp, lp);
+}
+
+static void static_draw_text(gdc *d, const uint16_t *s, int W, int H, int align, uint32_t col, uint32_t bg) {
+    if (!s || !s[0] || W <= 0 || H <= 0) return;
+    lg_text_colors(d, col, bg);
+    int32_t msz[2] = {0, 0}; lg_text_size(d, (const uint16_t *)u"A", 1, msz);
+    int lh = msz[1] > 0 ? (msz[1] * 5 + 3) / 4 : dpi_px(15);
+    int y = 0;
+    const uint16_t *p = s;
+    while (*p && y < H) {
+        if (*p == '\r') { p++; continue; }
+        if (*p == '\n') { p++; y += lh; continue; }
+        int len = 0;
+        while (p[len] && p[len] != '\r' && p[len] != '\n') len++;
+        int off = 0;
+        while (off < len && y < H) {
+            int fit = len - off, last_sp = -1;
+            int32_t sz[2] = {0, 0};
+            for (int k = 1; k <= len - off; k++) {
+                if (p[off + k - 1] == ' ') last_sp = k;
+                lg_text_size(d, p + off, k, sz);
+                if (sz[0] > W && k > 1) { fit = (last_sp > 1) ? last_sp : (k - 1); break; }
+            }
+            int draw_n = fit;
+            while (draw_n > 0 && p[off + draw_n - 1] == ' ') draw_n--;
+            lg_text_size(d, p + off, draw_n, sz);
+            int x = align == 1 ? (W - sz[0]) / 2 : align == 2 ? (W - sz[0]) : 0;
+            if (x < 0) x = 0;
+            if (draw_n > 0) lg_text(d, x, y, p + off, draw_n);
+            off += fit;
+            while (off < len && p[off] == ' ') off++;
+            y += lh;
+        }
+        p += len;
+        if (*p == '\r') p++;
+        if (*p == '\n') p++;
+    }
+}
+static int64_t WINAPI64 static_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
+    lgwin *w = hw; int ty = w->style & 31;
+    switch (m) {
+    case 0x81: return 1;
+    case 0x30: lg_invalidate(w, 0, 1); return 0;
+    case 0x31: return 0;
+    case 0xc: lg_defp(w, m, wp, lp); lg_invalidate(w, 0, 1); return 1;
+    case 0x170: case 0x172: {
+        void *o = w->ctl; w->ctl = (void *)(uintptr_t)(m == 0x170 ? wp : lp);
+        lg_invalidate(w, 0, 1); return (int64_t)(uintptr_t)o; }
+    case 0x171: case 0x173: return (int64_t)(uintptr_t)w->ctl;
+    case 0x84: return (w->style & 0x100) ? 1 : -1;
+    case 0x87: return 0x100;
+    case 0x14: return 1;
+    case 0xa: lg_invalidate(w, 0, 1); return 0;
+    case 0x201:
+        if ((w->style & 0x100) && w->parent)
+            lg_send(w->parent, 0x111, (uint64_t)(uint16_t)w_user32_GetDlgCtrlID(w), (int64_t)(uintptr_t)w);
+        return 0;
+    case 0xf: {
+        uint8_t ps[72]; gdc *d = w_user32_BeginPaint(w, ps);
+        if (!d) return 0;
+        lg_dc_font(d, ui_font());
+        int W = w->cw, H = w->ch;
+        uint32_t face = lg_syscolor_rgb(15), ink = lg_syscolor_rgb(8);
+        if (ty >= 4 && ty <= 6) {
+            lg_fill_rect(d, 0, 0, W, H, ty == 4 ? 0 : ty == 5 ? lg_syscolor_rgb(16) : lg_syscolor_rgb(5));
+        } else {
+            lg_fill_rect(d, 0, 0, W, H, face);
+            simg *bm = w->ctl;
+            if ((ty == 3 || ty == 14) && (uintptr_t)bm > 0x10000 && (bm->kind == 1 || bm->kind == 8) && bm->px && bm->w > 0 && bm->h > 0) {
+                int sh = bm->h < 0 ? -bm->h : bm->h;
+                int dw = (ty == 3 && W > 0) ? imin_(W, bm->w) : bm->w;
+                int dh = (ty == 3 && H > 0) ? imin_(H, sh) : sh;
+                for (int y = 0; y < dh; y++) {
+                    int sy = y * sh / dh;
+                    for (int x = 0; x < dw; x++) {
+                        int sx = x * bm->w / dw;
+                        uint32_t c = bm->px[(size_t)sy * bm->w + sx];
+                        uint32_t a = c >> 24; if (!a && bm->kind == 8) continue;
+                        if (!a) a = 255;
+                        uint32_t r = (((c >> 16) & 255) * a + ((face >> 16) & 255) * (255 - a)) / 255;
+                        uint32_t g = (((c >> 8) & 255) * a + ((face >> 8) & 255) * (255 - a)) / 255;
+                        uint32_t bl = ((c & 255) * a + (face & 255) * (255 - a)) / 255;
+                        lg_fill_rect(d, x, y, 1, 1, (r << 16) | (g << 8) | bl);
+                    }
+                }
+            } else {
+                uint16_t lab[512];
+                const uint16_t *txt = w->title;
+                if (!(w->style & 0x80) && txt && txt[0]) { menu_label(txt, lab, 512); txt = lab; }
+                static_draw_text(d, txt, W, H, ty == 1 ? 1 : ty == 2 ? 2 : 0,
+                                 (w->style & 0x08000000u) ? lg_syscolor_rgb(17) : ink, face);
+            }
+        }
+        w_user32_EndPaint(w, ps); return 0; }
+    }
+    return lg_defp(w, m, wp, lp);
+}
+
+static int64_t WINAPI64 dlg_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp);
+static int64_t dlg_def(lgwin *w, uint32_t m, uint64_t wp, int64_t lp) {
+    if (!w) return 0;
+    dlg_st *s = wcsicmp_a(w->cls, "#32770") == 0 ? w->ctl : 0;
+    uint32_t face = lg_syscolor_rgb(15);
+    switch (m) {
+    case 0x10: {                                                       /* WM_CLOSE */
+        lgwin *c = w_user32_GetDlgItem(w, 2);
+        if (c && (c->style & 0x08000000u)) return 0;
+        lg_send(w, 0x111, 2, (int64_t)(uintptr_t)c);
+        if (lg_win(w) && s && !s->ended) w_user32_EndDialog(w, 2);
+        else if (lg_win(w) && !s) destroy_win(w);
+        return 0; }
+    case 0x14: lg_fill_rect((void *)(uintptr_t)wp, 0, 0, w->cw, w->ch, face); return 1;
+    case 0xf: {
+        uint8_t ps[72]; gdc *d = w_user32_BeginPaint(w, ps);
+        if (d) { lg_fill_rect(d, 0, 0, w->cw, w->ch, face); w_user32_EndPaint(w, ps); }
+        return 0; }
+    case 0x400: return (s && s->defid) ? (0x534b0000 | (s->defid & 0xffff)) : 0;
+    case 0x401: if (s) s->defid = (int)(wp & 0xffff); return 1;
+    case 7:
+        for (lgwin *k = w->kids; k; k = k->next) {
+            if ((k->style & 0x10000) && (k->style & 0x10000000) && !(k->style & 0x08000000)) {
+                lg_focus_set(k); break;
+            }
+        }
+        return 0;
+    }
+    return lg_defp(w, m, wp, lp);
+}
+static int64_t WINAPI64 dlg_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
+    lgwin *w = hw;
+    if (m == 0x81) { if (!w->ctl) w->ctl = calloc(1, sizeof(dlg_st)); return lg_defp(w, m, wp, lp); }
+    if (m == 0x82) { free(w->ctl); w->ctl = 0; return 0; }
+    dlg_st *s = w->ctl;
+    if (s && s->proc) {
+        w->extra[0] = 0;
+        int64_t r = WCALL(s->proc, w, m, wp, lp);
+        if (!lg_win(w)) return r;
+        if ((m >= 0x132 && m <= 0x138) || m == 0x39 || m == 0x2e || m == 0x2f || m == 0x37 || m == 0x110) {
+            if (r || m == 0x110) return r;
+            return dlg_def(w, m, wp, lp);
+        }
+        if (r) return (int64_t)w->extra[0];
+    }
+    return dlg_def(w, m, wp, lp);
+}
+
+static const uint8_t *dlg_sz(const uint8_t *p, const uint16_t **s, int *ord) {
+    const uint16_t *q = (const uint16_t *)p;
+    *ord = 0; *s = 0;
+    if (*q == 0) return p + 2;
+    if (*q == 0xffff) { *ord = q[1]; return p + 4; }
+    *s = q;
+    return p + 2 * (size_t)u16_len(q) + 2;
+}
+static void dlg_base_units(int *bx, int *by) {
+    static const uint16_t a[] = u"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    gdc *d = lg_dc(0, 0, 0);
+    if (!d) { *bx = dpi_px(7); *by = dpi_px(15); return; }
+    lg_dc_font(d, ui_font());
+    int32_t sz[2] = {0, 0}; lg_text_size(d, a, 52, sz);
+    lg_dc_free(d);
+    *bx = sz[0] > 0 ? (sz[0] / 26 + 1) / 2 : dpi_px(7);
+    *by = sz[1] > 0 ? (sz[1] * 5 + 3) / 4 : dpi_px(15);
+}
+static lgwin *mkdlg(void *inst, const uint8_t *t, lgwin *own, dlgproc_t f, int64_t lp, int show_now) {
+    if (getenv("DAISY_DBG")) fprintf(stderr, "u32: mkdlg t %p nctl-hdr %s own %p\n", (void *)t, t ? "yes" : "NULL", (void *)own);
+    if (!t) return 0;
+    if (!inst) { if (w64_main) inst = (void *)(uintptr_t)w64_main->base; }
+    const uint8_t *b = t, *p = t;
+    int ex = *(const uint16_t *)(p + 2) == 0xffff;
+    uint32_t st, xs;
+    if (ex) { xs = l32(p, 8); st = l32(p, 12); p += 16; }
+    else { st = l32(p, 0); xs = l32(p, 4); p += 8; }
+    int n = *(const uint16_t *)p;
+    int16_t v[4]; memcpy(v, p + 2, 8); p += 10;
+    const uint16_t *mn, *cl, *ti; int mo, co_, to;
+    p = dlg_sz(p, &mn, &mo); p = dlg_sz(p, &cl, &co_); p = dlg_sz(p, &ti, &to);
+    if (st & 0x40) {
+        p += 2;
+        if (ex) p += 4;
+        const uint16_t *fc = (const uint16_t *)p;
+        p += 2 * (size_t)u16_len(fc) + 2;
+    }
+    int bx, by; dlg_base_units(&bx, &by);
+    int x = v[0] * bx / 4, y = v[1] * by / 8, cw = imax_(64, v[2] * bx / 4), ch = imax_(40, v[3] * by / 8);
+    int child = (st & 0x40000000u) != 0;
+    lgwin *otop = own;
+    while (otop && otop->parent) otop = otop->parent;
+    uint32_t wst = st & ~0x10000000u;
+    if (!child) {
+        if (own && !(st & 1)) { int ox = 0, oy = 0; win_client_origin(own, &ox, &oy); x += ox; y += oy; }
+        if ((st & 0x1800) || (!v[0] && !v[1])) {
+            if (otop) {
+                x = otop->x + (otop->ww - cw) / 2; y = otop->y + (otop->wh - ch) / 2;
+            } else {
+                int dw = 0, dh = 0; lp_desktop(&dw, &dh);
+                x = (dw - cw) / 2; y = (dh - ch) / 2;
+            }
+        }
+        if (x < 0) x = 0;
+        if (y < 0) y = 0;
+    }
+    uint16_t def_cls[16]; u16_from_a(def_cls, "#32770", 16);
+    const void *cn = cl ? (const void *)cl : (co_ ? (const void *)(uintptr_t)co_ : (const void *)def_cls);
+    lgwin *d = create_win(xs, cn, ti ? ti : (const uint16_t *)u"", wst, x, y, cw, ch, child ? own : 0, 0, inst, 0, 0);
+    if (!d) return 0;
+    if (!d->ctl) d->ctl = calloc(1, sizeof(dlg_st));
+    dlg_st *ds = d->ctl;
+    ds->proc = f;   /* DWLP_DLGPROC is live before children, as CreateDialogIndirectParam sets it */
+    for (int i = 0; i < n; i++) {
+        p = b + (((size_t)(p - b) + 3) & ~3);
+        uint32_t is, ix, id;
+        if (ex) { ix = l32(p, 4); is = l32(p, 8); p += 12; }
+        else { is = l32(p, 0); ix = l32(p, 4); p += 8; }
+        memcpy(v, p, 8); p += 8;
+        if (ex) { id = l32(p, 0); p += 4; }
+        else { id = *(const uint16_t *)p; p += 2; }
+        const uint16_t *c, *t2; int o1, o2;
+        p = dlg_sz(p, &c, &o1); p = dlg_sz(p, &t2, &o2);
+        uint16_t xn = *(const uint16_t *)p; p += 2 + xn;
+        static const char *on[] = {"Button", "Edit", "Static", "ListBox", "ScrollBar", "ComboBox"};
+        uint16_t nm[32]; const void *kcls = c;
+        if (o1 >= 0x80 && o1 <= 0x85) { u16_from_a(nm, on[o1 - 0x80], 32); kcls = nm; }
+        else if (!c && o1) kcls = (const void *)(uintptr_t)o1;
+        int X = v[0] * bx / 4, Y = v[1] * by / 8;
+        int W_ = (v[0] + v[2]) * bx / 4 - X, H_ = (v[1] + v[3]) * by / 8 - Y;
+        lgwin *k = create_win(ix, kcls, o2 ? (const uint16_t *)u"" : (t2 ? t2 : (const uint16_t *)u""), (is & ~0x10000000u) | 0x40000000u,
+                              X, Y, W_, H_, d, (void *)(uintptr_t)id, inst, 0, 0);
+        if (!k) continue;
+        if (o2 && !wcsicmp_a(k->cls, "Static")) {
+            if ((is & 31) == 3) lg_send(k, 0x170, (uint64_t)(uintptr_t)w_user32_LoadImageW(inst, (const uint16_t *)(uintptr_t)o2, 1, imax_(16, imin_(W_, 32)), imax_(16, imin_(H_, 32)), 0), 0);
+            else if ((is & 31) == 14) lg_send(k, 0x172, 0, (int64_t)(uintptr_t)w_user32_LoadBitmapW(inst, (const uint16_t *)(uintptr_t)o2));
+        }
+        if (is & 0x10000000u) { k->style |= 0x10000000u; k->shown = 1; lg_invalidate(k, 0, 1); }
+    }
+    for (lgwin *k = d->kids; k; k = k->next) {
+        if (!wcsicmp_a(k->cls, "Button") && (k->style & 15) == 1) { ds->defid = (int)(intptr_t)k->menu; break; }
+    }
+    lgwin *fo = 0;
+    for (lgwin *k = d->kids; k; k = k->next) {
+        if ((k->style & 0x10000) && (k->style & 0x10000000) && !(k->style & 0x08000000)) fo = k;
+    }
+    int64_t r = (f || d->proc != dlg_proc) ? lg_send(d, 0x110, (uint64_t)(uintptr_t)fo, lp) : 1;
+    if (!lg_win(d)) return 0;
+    if (r && lg_win(fo) && !child) d->lastf = fo;
+    if (!ds->ended && ((st & 0x10000000u) || show_now)) {
+        d->style |= 0x10000000u;
+        w_user32_ShowWindow(d, 5);
+        if (r && lg_win(fo) && !child) lg_focus_set(fo);
+    }
+    return d;
+}
+static int is_dlg_msg(lgwin *d, msg64 *o) {
+    lgwin *w = lg_win(o->h);
+    if (!lg_win(d) || !w) return 0;
+    int child = (w == d);
+    if (!child) { for (lgwin *k = w; k; k = k->parent) if (k == d) { child = 1; break; } }
+    if (!child) return 0;
+    if (o->m == 0x100) {
+        char ca[32]; u16_to_a(ca, w->cls, 32);
+        int dropped = combo_cls(ca) && lg_send(w, 0x156, 0, 0);
+        if (o->w == 0x1b && !dropped) {
+            lg_send(d, 0x111, 2, (int64_t)(uintptr_t)w_user32_GetDlgItem(d, 2));
+            return 1;
+        }
+        if (o->w == 0x0d && !dropped) {
+            int64_t df = lg_send(d, 0x400, 0, 0);
+            int id = (df >> 16 == 0x534b) ? (int)(df & 0xffff) : 1;
+            lgwin *btn = w_user32_GetDlgItem(d, id);
+            if (!btn || !(btn->style & 0x08000000u)) lg_send(d, 0x111, (uint64_t)id, (int64_t)(uintptr_t)btn);
+            return 1;
+        }
+    }
+    w_user32_TranslateMessage(o);
+    disp(o);
+    return 1;
+}
+static int64_t rundlg(void *inst, const uint8_t *t, void *own_h, dlgproc_t f, int64_t lp) {
+    lgwin *own = lg_win(own_h), *otop = own;
+    while (otop && otop->parent) otop = otop->parent;
+    lgwin *d = mkdlg(inst, t, own, f, lp, 1);
+    if (!d) return -1;
+    dlg_st *ds = d->ctl;
+    int was = 0;
+    if (ds && !ds->ended) {
+        if (otop && !(otop->style & 0x08000000u)) { was = 1; w_user32_EnableWindow(otop, 0); }
+        msg64 q;
+        while (lg_win(d) && !ds->ended) {
+            int gm = w_user32_GetMessageW(&q, 0, 0, 0);
+            if (gm <= 0) { w_user32_PostQuitMessage((int)q.w); break; }
+            if (!is_dlg_msg(d, &q)) { w_user32_TranslateMessage(&q); disp(&q); }
+        }
+    }
+    int64_t r = (lg_win(d) && ds) ? ds->res : 0;
+    if (was && lg_win(otop)) w_user32_EnableWindow(otop, 1);
+    if (lg_win(d)) destroy_win(d);
+    if (lg_win(otop) && otop->shown) lg_active(otop, 1);
+    return r;
+}
+
+typedef struct { uint16_t *s; int img, x, w; uint32_t st; uint8_t data[64]; } tab_item;
+typedef struct { tab_item *t; int n, cap, sel, ex; } tab_st;
+static int tab_h(void) { return dpi_px(22); }
+static void tab_layout(lgwin *w, tab_st *t) {
+    (void)w;
+    gdc *d = lg_dc(0, 0, 0);
+    if (d) lg_dc_font(d, ui_font());
+    int x = dpi_px(2);
+    for (int i = 0; i < t->n; i++) {
+        int tw = 0;
+        if (t->t[i].s && t->t[i].s[0] && d) {
+            int32_t sz[2] = {0, 0};
+            lg_text_size(d, t->t[i].s, -1, sz);
+            tw = sz[0];
+        }
+        t->t[i].x = x;
+        t->t[i].w = imax_(dpi_px(36), tw + dpi_px(14));
+        x += t->t[i].w;
+    }
+    if (d) lg_dc_free(d);
+}
+static void tab_read_item(tab_st *t, tab_item *it, const uint8_t *p, int wide) {
+    if (!p) return;
+    uint32_t mk = 0;
+    memcpy(&mk, p, 4);
+    if (mk & 1) {
+        const void *sp = 0;
+        memcpy(&sp, p + 16, 8);
+        free(it->s); it->s = 0;
+        if (sp && (uintptr_t)sp > 0x10000) {
+            if (wide) it->s = u16dup((const uint16_t *)sp);
+            else {
+                uint16_t buf[256]; u16_from_a(buf, (const char *)sp, 256);
+                it->s = u16dup(buf);
+            }
+        }
+    }
+    if (mk & 2) memcpy(&it->img, p + 28, 4);
+    if ((mk & 8) && t->ex > 0) memcpy(it->data, p + 32, (size_t)t->ex);
+    if (mk & 0x10) memcpy(&it->st, p + 4, 4);
+}
+static int64_t tab_notify(lgwin *w, int code) {
+    if (!w->parent) return 0;
+    uint8_t b[24] = {0};
+    *(void **)b = w;
+    *(uint64_t *)(b + 8) = (uint64_t)(uintptr_t)w->menu;
+    *(uint32_t *)(b + 16) = (uint32_t)code;
+    return lg_send(w->parent, 0x4e, (uint64_t)(uintptr_t)w->menu, (int64_t)(uintptr_t)b);
+}
+static int64_t WINAPI64 tab_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
+    lgwin *w = hw;
+    if (m == 0x81) {
+        tab_st *t = calloc(1, sizeof *t);
+        if (!t) return 0;
+        t->sel = -1; t->ex = 8;
+        w->ctl = t;
+        return 1;
+    }
+    if (m == 0x82) {
+        tab_st *t = w->ctl;
+        if (t) {
+            for (int i = 0; i < t->n; i++) free(t->t[i].s);
+            free(t->t); free(t); w->ctl = 0;
+        }
+        return 0;
+    }
+    tab_st *t = w->ctl;
+    if (!t) return lg_defp(w, m, wp, lp);
+    switch (m) {
+    case 0x1304: return t->n;
+    case 0x1307: case 0x133e: {
+        int at = imax_(0, imin_((int)wp, t->n));
+        if (t->n == t->cap) t->t = realloc(t->t, sizeof(tab_item) * (size_t)(t->cap = t->cap * 2 + 8));
+        if (at < t->n) memmove(&t->t[at + 1], &t->t[at], sizeof(tab_item) * (size_t)(t->n - at));
+        memset(&t->t[at], 0, sizeof(tab_item));
+        t->t[at].img = -1;
+        tab_read_item(t, &t->t[at], (const uint8_t *)(uintptr_t)lp, m == 0x133e);
+        t->n++;
+        if (t->sel < 0) t->sel = 0;
+        else if (at <= t->sel) t->sel++;
+        lg_invalidate(w, 0, 1);
+        return at;
+    }
+    case 0x1306: case 0x133d:
+        if (wp < (uint64_t)t->n) {
+            tab_read_item(t, &t->t[wp], (const uint8_t *)(uintptr_t)lp, m == 0x133d);
+            lg_invalidate(w, 0, 1);
+            return 1;
+        }
+        return 0;
+    case 0x1305: case 0x133c: {
+        if (wp >= (uint64_t)t->n || !lp) return 0;
+        tab_item *it = &t->t[wp];
+        uint8_t *p = (uint8_t *)(uintptr_t)lp;
+        uint32_t mk = 0; memcpy(&mk, p, 4);
+        if (mk & 1) {
+            int cap = 0; memcpy(&cap, p + 24, 4);
+            void *dst = 0; memcpy(&dst, p + 16, 8);
+            if (dst && cap > 0) {
+                if (m == 0x133c) u16copy((uint16_t *)dst, it->s ? it->s : (const uint16_t *)u"", cap);
+                else u16_to_a((char *)dst, it->s ? it->s : (const uint16_t *)u"", cap);
+            }
+        }
+        if (mk & 2) memcpy(p + 28, &it->img, 4);
+        if ((mk & 8) && t->ex > 0) memcpy(p + 32, it->data, (size_t)t->ex);
+        if (mk & 0x10) {
+            uint32_t st = it->st | (t->sel == (int)wp ? 1u : 0u);
+            memcpy(p + 4, &st, 4);
+        }
+        return 1;
+    }
+    case 0x1308:
+        if (wp < (uint64_t)t->n) {
+            free(t->t[wp].s);
+            if ((int)wp + 1 < t->n) memmove(&t->t[wp], &t->t[wp + 1], sizeof(tab_item) * (size_t)(t->n - (int)wp - 1));
+            t->n--;
+            if (t->sel == (int)wp) t->sel = t->n > 0 ? imin_((int)wp, t->n - 1) : -1;
+            else if (t->sel > (int)wp) t->sel--;
+            lg_invalidate(w, 0, 1);
+            return 1;
+        }
+        return 0;
+    case 0x1309:
+        for (int i = 0; i < t->n; i++) free(t->t[i].s);
+        t->n = 0; t->sel = -1;
+        lg_invalidate(w, 0, 1);
+        return 1;
+    case 0x130a: {
+        if (wp >= (uint64_t)t->n || !lp) return 0;
+        tab_layout(w, t);
+        int32_t *r = (int32_t *)(uintptr_t)lp;
+        r[0] = t->t[wp].x; r[1] = dpi_px(2);
+        r[2] = t->t[wp].x + t->t[wp].w; r[3] = dpi_px(2) + tab_h();
+        return 1;
+    }
+    case 0x130b: case 0x132f: return t->sel;
+    case 0x130c: case 0x1330: {
+        int o = t->sel;
+        if ((int)wp >= -1 && (int)wp < t->n) t->sel = (int)wp;
+        lg_invalidate(w, 0, 1);
+        return m == 0x130c ? o : 0;
+    }
+    case 0x130d: {
+        if (!lp) return -1;
+        tab_layout(w, t);
+        int32_t *p = (int32_t *)(uintptr_t)lp;
+        int hit = -1, top = dpi_px(2), bot = top + tab_h();
+        if (p[1] >= 0 && p[1] < bot) {
+            for (int i = 0; i < t->n; i++)
+                if (p[0] >= t->t[i].x && p[0] < t->t[i].x + t->t[i].w) { hit = i; break; }
+        }
+        p[2] = hit >= 0 ? 6 : 1;
+        return hit;
+    }
+    case 0x130e: t->ex = imax_(0, imin_(64, (int)wp)); return 1;
+    case 0x1328: {
+        int32_t *q = (int32_t *)(uintptr_t)lp;
+        int h = dpi_px(2) + tab_h(), bdr = dpi_px(4);
+        if (q) {
+            if (wp) { q[0] -= bdr; q[1] -= h + bdr; q[2] += bdr; q[3] += bdr; }
+            else { q[0] += bdr; q[1] += h + bdr; q[2] -= bdr; q[3] -= bdr; }
+        }
+        return 0;
+    }
+    case 0x132c: return t->n > 0 ? 1 : 0;
+    case 0x1332: case 0x1333: case 0x1334: case 0x1335: return 0;
+    case 0x30: lg_invalidate(w, 0, 1); return 0;
+    case 0x31: return (int64_t)(uintptr_t)ui_font();
+    case 0x201: case 0x203: {
+        tab_layout(w, t);
+        int x = (int)(int16_t)lp, y = (int)(int16_t)(lp >> 16);
+        int bot = dpi_px(2) + tab_h(), hit = -1;
+        if (y >= 0 && y < bot) {
+            for (int i = 0; i < t->n; i++)
+                if (x >= t->t[i].x && x < t->t[i].x + t->t[i].w) { hit = i; break; }
+        }
+        if (hit >= 0 && hit != t->sel) {
+            if (!tab_notify(w, -552)) {
+                t->sel = hit;
+                lg_invalidate(w, 0, 1);
+                tab_notify(w, -551);
+            }
+        }
+        return 0;
+    }
+    case 0x100:
+        if ((wp == 0x25 || wp == 0x27) && t->n > 0) {
+            int nxt = t->sel + (wp == 0x27 ? 1 : -1);
+            if (nxt >= 0 && nxt < t->n && !tab_notify(w, -552)) {
+                t->sel = nxt; lg_invalidate(w, 0, 1); tab_notify(w, -551);
+            }
+        }
+        return 0;
+    case 0x14: return 1;
+    case 0x0f: {
+        uint8_t ps[72]; gdc *d = w_user32_BeginPaint(w, ps);
+        if (!d) return 0;
+        lg_dc_font(d, ui_font());
+        tab_layout(w, t);
+        int W = w->cw, H = w->ch, py = dpi_px(2) + tab_h();
+        uint32_t face = lg_syscolor_rgb(15), edge = lg_syscolor_rgb(6), ink = lg_syscolor_rgb(8);
+        uint32_t hi = lg_syscolor_rgb(13), dim = lg_syscolor_rgb(16);
+        lg_fill_rect(d, 0, 0, W, H, face);
+        if (H > py + 2 && W > 2) {
+            lg_fill_rect(d, 0, py, W, 1, edge);
+            lg_fill_rect(d, 0, H - 1, W, 1, edge);
+            lg_fill_rect(d, 0, py, 1, H - py, edge);
+            lg_fill_rect(d, W - 1, py, 1, H - py, edge);
+        }
+        for (int pass = 0; pass < 2; pass++) {
+            for (int i = 0; i < t->n; i++) {
+                if ((i == t->sel) != pass) continue;
+                int tx = t->t[i].x, tw = t->t[i].w;
+                int ty = pass ? 0 : dpi_px(2), th = (pass ? py + 1 : py - ty);
+                if (tx >= W || tw <= 0) continue;
+                lg_fill_rect(d, tx, ty, tw, th, pass ? face : dim);
+                lg_fill_rect(d, tx, ty, tw, 1, pass ? hi : edge);
+                lg_fill_rect(d, tx, ty, 1, th, edge);
+                lg_fill_rect(d, tx + tw - 1, ty, 1, th, edge);
+                if (!pass) lg_fill_rect(d, tx, py, tw, 1, edge);
+                if (t->t[i].s && t->t[i].s[0]) {
+                    int32_t sz[2] = {0, 0}; lg_text_size(d, t->t[i].s, -1, sz);
+                    lg_text_colors(d, pass ? ink : lg_syscolor_rgb(17), pass ? face : dim);
+                    lg_text(d, tx + imax_(dpi_px(4), (tw - sz[0]) / 2), ty + imax_(1, (th - sz[1]) / 2), t->t[i].s, -1);
+                }
+            }
+        }
+        w_user32_EndPaint(w, ps);
+        return 0;
+    }
+    }
+    return lg_defp(w, m, wp, lp);
+}
+
+typedef struct { int lo, hi, pos, step; } pbar_st;
+static int64_t WINAPI64 pbar_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
+    lgwin *w = hw;
+    pbar_st *p = w->ctl;
+    if (!p) { if (m == 0x81) { p = w->ctl = calloc(1, sizeof *p); p->hi = 100; p->step = 10; return 1; } return lg_defp(w, m, wp, lp); }
+    switch (m) {
+    case 0x81: return 1;
+    case 0x401: p->lo = (int)(short)lp; p->hi = (int)(short)(lp >> 16); if (p->hi <= p->lo) p->hi = p->lo + 1; lg_invalidate(w, 0, 1); return 1;
+    case 0x406: p->lo = (int)wp; p->hi = (int)lp; if (p->hi <= p->lo) p->hi = p->lo + 1; lg_invalidate(w, 0, 1); return 1;
+    case 0x402: { int o = p->pos; p->pos = (int)wp; if (p->pos < p->lo) p->pos = p->lo; if (p->pos > p->hi) p->pos = p->hi; lg_invalidate(w, 0, 1); return o; }
+    case 0x403: { int o = p->pos; p->pos += (int)wp; if (p->pos < p->lo) p->pos = p->lo; if (p->pos > p->hi) p->pos = p->hi; lg_invalidate(w, 0, 1); return o; }
+    case 0x404: { int o = p->step; p->step = (int)wp; return o; }
+    case 0x405: { int o = p->pos; p->pos += p->step; if (p->pos > p->hi) p->pos = p->lo; lg_invalidate(w, 0, 1); return o; }
+    case 0x407: return (lp ? (p->lo) : p->hi);
+    case 0x408: return p->pos;
+    case 0xf: {
+        uint8_t ps[72]; gdc *d = w_user32_BeginPaint(w, ps);
+        if (!d) return 0;
+        int W = w->cw, H = w->ch, span = p->hi - p->lo; if (span < 1) span = 1;
+        uint32_t face = lg_syscolor_rgb(15), fill = lg_syscolor_rgb(13), edge = lg_syscolor_rgb(6);
+        lg_fill_rect(d, 0, 0, W, H, face);
+        lg_fill_rect(d, 0, 0, W, 1, edge); lg_fill_rect(d, 0, H - 1, W, 1, edge);
+        lg_fill_rect(d, 0, 0, 1, H, edge); lg_fill_rect(d, W - 1, 0, 1, H, edge);
+        int fw = (int)((int64_t)(p->pos - p->lo) * (W - 2) / span);
+        if (fw > 0) lg_fill_rect(d, 1, 1, fw, H - 2, fill);
+        w_user32_EndPaint(w, ps);
+        return 0;
+    }
+    }
+    return lg_defp(w, m, wp, lp);
+}
+
 static void sys_classes(void) {
     static int once; if (once) return; once = 1;
     uint16_t n[32];
@@ -3441,12 +4400,19 @@ static void sys_classes(void) {
     u16_from_a(n, "ToolbarWindow32", 32); reg_cls(n, tb_proc, 8, 0, 0, 0, 0, 0, (void *)16, 0, 1); /* COLOR_BTNFACE */
     u16_from_a(n, "ComboBox", 32); reg_cls(n, combo_proc, 0, 0, 0, 0, 0, 0, (void *)6, 0, 1);   /* COLOR_WINDOW, as Windows registers it */
     u16_from_a(n, "Edit", 32); reg_cls(n, edit_proc, 8, 0, 0, 0, 0, 0, (void *)6, 0, 1);        /* COLOR_WINDOW */
+    u16_from_a(n, "Button", 32); reg_cls(n, button_proc, 8, 0, 0, 0, 0, 0, (void *)16, 0, 1);
+    u16_from_a(n, "Static", 32); reg_cls(n, static_proc, 8, 0, 0, 0, 0, 0, (void *)16, 0, 1);
+    u16_from_a(n, "#32770", 32); reg_cls(n, dlg_proc, 8, 0, 0, 0, 0, 0, (void *)16, 0, 1);
+    u16_from_a(n, "SysTabControl32", 32); reg_cls(n, tab_proc, 8, 0, 0, 0, 0, 0, (void *)16, 0, 1);
+    u16_from_a(n, "ListBox", 32); reg_cls(n, static_proc, 8, 0, 0, 0, 0, 0, (void *)6, 0, 1);
+    u16_from_a(n, "msctls_progress32", 32); reg_cls(n, pbar_proc, 8, 0, 0, 0, 0, 0, (void *)16, 0, 1);
 }
 
 /* InitCommonControlsEx only asks for the control classes; the Linux window layer registers them
    itself (sys_classes), so the answer is that they are there. Ordinal 17 (InitCommonControls) is
    the same request with no ICC mask, and resolves by name only. */
 W64(comctl32, InitCommonControlsEx, int, const uint8_t *icc) { (void)icc; sys_classes(); return 1; }
+W64(comctl32, InitCommonControls, void, void) { sys_classes(); }
 /* CreateToolbarEx is what a program that does not send TB_* itself uses.  7zFM builds the bar
  * through CreateWindowEx("ToolbarWindow32") plus TB_SETIMAGELIST, so the class above is the path
  * that paints; this export still has to exist or the IAT of anything that does call it is MISSING. */

@@ -102,7 +102,13 @@ const char *w64_cwdwin(void) { static __thread char b[1100]; char c[1024], r[102
 int w64_fullpath(const char *n, char *o, int c) { char t[2300]; if (!strncmp(n, "\\\\", 2) || !strncmp(n, "//", 2)) { int k = snprintf(o, c, "%s", n); return k; } if (n[0] && n[1] == ':') snprintf(t, sizeof t, "%s", n); else if (n[0] == '\\' || n[0] == '/') snprintf(t, sizeof t, "C:%s", n); else snprintf(t, sizeof t, "%s\\%s", w64_cwdwin(), n); int slash = 0, k = 0; for (char *q = t; *q; q++) if (*q == '/') *q = '\\'; size_t tl = strlen(t); slash = tl > 3 && t[tl - 1] == '\\';
     o[0] = t[0]; o[1] = ':'; k = 2; char *p = t + 2, *seg; while ((seg = strsep(&p, "\\"))) { if (!*seg || !strcmp(seg, ".")) continue; if (!strcmp(seg, "..")) { while (k > 2 && o[--k] != '\\') ; if (k < 2) k = 2; continue; } if (k + (int)strlen(seg) + 2 >= c) break; o[k++] = '\\'; strcpy(o + k, seg); k += strlen(seg); } if (k == 2 || slash) o[k++] = '\\'; o[k] = 0; return k; }
 static void nar(const uint16_t *w, char *b, int n) { int i = 0; for (; w[i] && i < n - 1; i++) b[i] = (char)w[i]; b[i] = 0; }
-K(GetModuleHandleW, void *, const uint16_t *n) { if (!n) return (void *)(w64_main ? w64_main->base : 0); char b[128]; nar(n, b, 128); return w64_module(b); }
+K(GetModuleHandleW, void *, const uint16_t *n) {
+    if (!n) return (void *)(w64_main ? w64_main->base : 0);
+    char b[128]; nar(n, b, 128);
+    void *h = w64_module(b);
+    if (getenv("DAISY_DBG")) fprintf(stderr, "k32: GetModuleHandleW %s -> %p\n", b, h);
+    return h;
+}
 K(LoadLibraryExW, void *, const uint16_t *n, void *f, uint32_t fl) { char b[1024]; nar(n, b, 1024); void *h = w64_module(b); if (!h) err(126); return h; }
 K(LoadLibraryExA, void *, const char *n, void *f, uint32_t fl) { void *h = w64_module(n); if (!h) err(126); return h; }
 K(FreeLibrary, int, void *h) { return 1; }
@@ -189,6 +195,8 @@ K(GetEnvironmentVariableA, uint32_t, const char *n, char *b, uint32_t c) { const
 K(OutputDebugStringA, void, const char *s) { fprintf(stderr, "%s", s); }
 K(GetVersion, uint32_t, void) { return 0x4a61000a; }
 K(lstrcmpiA, int, const char *a, const char *b) { return strcasecmp(a, b); }
+K(lstrcmpA, int, const char *a, const char *b) { return strcmp(a ? a : "", b ? b : ""); }
+K(WinExec, uint32_t, const char *c, uint32_t s) { (void)c; (void)s; return 32; }   /* >31 is success; we do not launch */
 /* There is no registry, except the values Steam sets on Windows, which the Steam bridge (steam64.m) gives when a
    game has it; these weak definitions answer "missing" for every other program. */
 __attribute__((weak)) int w64_steam_regkey(const char *k) { return 0; }
@@ -559,7 +567,10 @@ K(ReleaseSemaphore, int, sobj *o, int n, int32_t *p) { pthread_mutex_lock(&g_sm)
 static uint64_t mkmtx(int own) { sobj *o = calloc(1, sizeof *o); o->kind = EV + 2; if (own) { o->owner = pthread_self(); o->depth = 1; } err(0); return (uint64_t)o; }
 K(CreateMutexA, uint64_t, void *s, int own, const void *n) { return named(3, n, 0, make_mtx, &(two_ints){own, 0}); }
 K(CreateMutexW, uint64_t, void *s, int own, const void *n) { return named(3, n, 1, make_mtx, &(two_ints){own, 0}); }
-K(ReleaseMutex, int, sobj *o) { pthread_mutex_lock(&g_sm); int ok = o->depth && pthread_equal(o->owner, pthread_self()); if (ok && !--o->depth) pthread_cond_broadcast(&g_sc); pthread_mutex_unlock(&g_sm); if (!ok) err(288); return ok; }
+K(ReleaseMutex, int, sobj *o) {
+    if (!o || (uintptr_t)o < 0x10000) { err(6); return 0; }
+    pthread_mutex_lock(&g_sm); int ok = o->kind == EV + 2 && o->depth && pthread_equal(o->owner, pthread_self()); if (ok && !--o->depth) pthread_cond_broadcast(&g_sc); pthread_mutex_unlock(&g_sm); if (!ok) err(288); return ok;
+}
 K(InitializeCriticalSectionEx, int, pthread_mutex_t **c, uint32_t n, uint32_t f) { return w_KERNEL32_InitializeCriticalSectionAndSpinCount(c, n); }
 K(TryEnterCriticalSection, int, pthread_mutex_t **c) { return !pthread_mutex_trylock(*c); }
 /* slim locks: the program's 8 bytes hold a pointer, made on first use */
@@ -657,7 +668,48 @@ K(GetExitCodeThread, int, obj *o, uint32_t *c) { *c = o->done ? o->code : 259; r
 void w64_sleep_ms(uint32_t); K(SleepEx, uint32_t, uint32_t ms, int a) { w64_sleep_ms(ms); return 0; }
 K(EnumResourceNamesW, int, void *m, void *t, void *f, int64_t l) { err(1813); return 0; }
 K(SetEnvironmentVariableA, int, const char *n, const char *v) { int r = v ? !setenv(n, v, 1) : !unsetenv(n); w64_penv_changed(); return r; }
-K(GetLocaleInfoA, int, uint32_t l, uint32_t t, char *o, int n) { const char *v = (t & 0xffff) == 0x59 ? "en" : (t & 0xffff) == 0x5a ? "US" : "en"; if (n) snprintf(o, n, "%s", v); return (int)strlen(v) + 1; }
+static const char *locstr(uint32_t t, uint32_t *num) {
+    uint32_t ty = t & 0xffff; *num = ~0u;
+    switch (ty) {
+    case 0x0001: case 0x0009: return "0409";
+    case 0x0002: return "English (United States)";
+    case 0x0003: return "ENU";
+    case 0x0004: return "English";
+    case 0x0005: case 0x000A: return "1";
+    case 0x0006: case 0x1002: return "United States";
+    case 0x0007: return "USA";
+    case 0x000B: *num = 1252; return "1252";
+    case 0x000C: return ",";
+    case 0x000D: return "0";
+    case 0x000E: return ".";
+    case 0x000F: return ",";
+    case 0x0010: return "3;0";
+    case 0x0011: return "2";
+    case 0x0012: return "1";
+    case 0x0013: return "0123456789";
+    case 0x0014: return "$";
+    case 0x0015: return "USD";
+    case 0x001F: return "M/d/yyyy";
+    case 0x0020: return "dddd, MMMM d, yyyy";
+    case 0x0028: return "AM";
+    case 0x0029: return "PM";
+    case 0x0059: return "en";
+    case 0x005A: return "US";
+    case 0x005C: return "en-US";
+    case 0x1001: return "English";
+    case 0x1003: return "h:mm:ss tt";
+    case 0x1004: *num = 1252; return "1252";
+    default: return "en-US";
+    }
+}
+K(GetLocaleInfoA, int, uint32_t l, uint32_t t, char *o, int n) {
+    (void)l; uint32_t num = ~0u; const char *v = locstr(t, &num);
+    if (t & 0x20000000) { if (n && o) memcpy(o, &num, 4); return n ? 4 : 4; }
+    int k = (int)strlen(v) + 1;
+    if (!n) return k;
+    if (n < k) { err(122); return 0; }
+    memcpy(o, v, (size_t)k); return k;
+}
 K(GetTimeZoneInformation, uint32_t, uint8_t *o) { memset(o, 0, 172); time_t t = time(0); struct tm *l = localtime(&t); int32_t b = (int32_t)(-l->tm_gmtoff / 60); memcpy(o, &b, 4); return 0; }
 K(GetSystemTime, void, uint16_t *o) { struct timeval v; gettimeofday(&v, 0); struct tm *t = gmtime(&v.tv_sec); o[0] = t->tm_year + 1900; o[1] = t->tm_mon + 1; o[2] = t->tm_wday; o[3] = t->tm_mday; o[4] = t->tm_hour; o[5] = t->tm_min; o[6] = t->tm_sec; o[7] = v.tv_usec / 1000; }
 K(SystemTimeToFileTime, int, const uint16_t *s, uint64_t *f) { struct tm t = {0}; t.tm_year = s[0] - 1900; t.tm_mon = s[1] - 1; t.tm_mday = s[3]; t.tm_hour = s[4]; t.tm_min = s[5]; t.tm_sec = s[6]; *f = ft(timegm(&t)) + s[7] * 10000ull; return 1; }
@@ -798,9 +850,30 @@ K(SetThreadContext, int, obj *h, const uint8_t *c) { obj *o = tobj(h); if (!o ||
 #endif
 K(OpenThread, void *, uint32_t a, int i, uint32_t t) { obj *r = 0; if (t == *(uint32_t *)(w64_teb() + 0x48)) return cur(); pthread_mutex_lock(&g_thm); for (int k = 0; k < 1024; k++) if (g_th[k] && !g_th[k]->done && g_th[k]->tid == t) r = g_th[k]; pthread_mutex_unlock(&g_thm); if (!r) err(87); return r; }
 K(DuplicateHandle, int, void *a, uint64_t h, void *b, uint64_t *o, uint32_t x, int i, uint32_t f) { if (h >= 0x100 && h < 0x10000) { int d = dup(FD(h)); if (d < 0) return 0; *o = 0x100 + d; } else if (h == (uint64_t)-2) *o = (uint64_t)cur(); else *o = h; return 1; }
-K(GetVersionExA, int, uint32_t *o) { o[1] = 10; o[2] = 0; o[3] = 19045; o[4] = 2; return 1; }
-K(GetVersionExW, int, uint32_t *o) { o[1] = 10; o[2] = 0; o[3] = 19045; o[4] = 2; return 1; }
-K(GetWindowsDirectoryW, uint32_t, uint16_t *o, uint32_t n) { const char *s = "C:\\Windows"; for (int i = 0; i < 11; i++) o[i] = s[i]; return 10; }
+K(GetVersionExA, int, uint32_t *o) {
+    if (!o) return 0;
+    o[1] = 10; o[2] = 0; o[3] = 19045; o[4] = 2;
+    if (o[0] >= 24) { uint32_t n = o[0] - 20; if (n > 128) n = 128; memset((uint8_t *)o + 20, 0, n); }
+    return 1;
+}
+K(GetVersionExW, int, uint32_t *o) {
+    if (!o) return 0;
+    o[1] = 10; o[2] = 0; o[3] = 19045; o[4] = 2;
+    if (o[0] >= 24) { uint32_t n = o[0] - 20; if (n > 256) n = 256; memset((uint8_t *)o + 20, 0, n); }
+    if (o[0] >= 284) { ((uint8_t *)o)[282] = 1; }   /* VER_NT_WORKSTATION in OSVERSIONINFOEXW */
+    return 1;
+}
+K(GetWindowsDirectoryW, uint32_t, uint16_t *o, uint32_t n) {
+    const char *s = "C:\\Windows";
+    if (!o || n < 11) return 11;
+    for (int i = 0; i < 11; i++) o[i] = s[i];
+    return 10;
+}
+K(GetSystemWindowsDirectoryW, uint32_t, uint16_t *o, uint32_t n) { return w_KERNEL32_GetWindowsDirectoryW(o, n); }
+K(GetSystemWindowsDirectoryA, uint32_t, char *o, uint32_t n) {
+    if (!o || n < 11) return 11;
+    return (uint32_t)snprintf(o, n, "C:\\Windows");
+}
 K(GetSystemDirectoryW, uint32_t, uint16_t *o, uint32_t n) { const char *s = "C:\\Windows\\System32"; int i = 0; for (; s[i]; i++) o[i] = s[i]; o[i] = 0; return i; }
 K(GetSystemDirectoryA, uint32_t, char *o, uint32_t n) { return snprintf(o, n, "C:\\Windows\\System32"); }
 K(GetDriveTypeW, uint32_t, const void *p) { return 3; }
@@ -821,13 +894,36 @@ K(GetLogicalDriveStringsA, uint32_t, uint32_t n, char *o) {
 }
 K(AreFileApisANSI, int, void) { return 1; }
 K(GetStringTypeW, int, uint32_t t, const uint16_t *s, int n, uint16_t *o) { if (n < 0) n = w_KERNEL32_lstrlenW(s) + 1; for (int i = 0; i < n; i++) { uint16_t c = s[i]; o[i] = c > 127 ? (t == 1 ? 0x100 : 0) : t != 1 ? 0 : (isupper(c) ? 1 : 0) | (islower(c) ? 2 : 0) | (isdigit(c) ? 4 : 0) | (isspace(c) ? 8 : 0) | (ispunct(c) ? 16 : 0) | (iscntrl(c) ? 32 : 0) | (c == ' ' ? 64 : 0) | (isxdigit(c) ? 128 : 0) | (isalpha(c) ? 256 : 0); } return 1; }
+K(GetStringTypeA, int, uint32_t cp, uint32_t t, const char *s, int n, uint16_t *o) {
+    (void)cp;
+    if (!s || !o) return 0;
+    if (n < 0) n = (int)strlen(s) + 1;
+    uint16_t *w = malloc((size_t)n * 2);
+    if (!w) return 0;
+    for (int i = 0; i < n; i++) w[i] = (uint8_t)s[i];
+    int r = w_KERNEL32_GetStringTypeW(t, w, n, o);
+    free(w);
+    return r;
+}
 K(LCMapStringEx, int, void *l, uint32_t f, const uint16_t *s, int n, uint16_t *o, int c, void *a, void *b, int64_t d) { return w_KERNEL32_LCMapStringW(0, f, s, n, o, c); }
 static int cmpw(const uint16_t *a, int n, const uint16_t *b, int m, int ic) { if (n < 0) n = w_KERNEL32_lstrlenW(a); if (m < 0) m = w_KERNEL32_lstrlenW(b); for (int i = 0; i < n && i < m; i++) { int x = a[i], y = b[i]; if (ic && x < 128) x = tolower(x); if (ic && y < 128) y = tolower(y); if (x != y) return x < y ? 1 : 3; } return n < m ? 1 : n > m ? 3 : 2; }
 K(CompareStringW, int, uint32_t l, uint32_t f, const uint16_t *a, int n, const uint16_t *b, int m) { return cmpw(a, n, b, m, f & 1); }
 K(CompareStringEx, int, void *l, uint32_t f, const uint16_t *a, int n, const uint16_t *b, int m, void *x, void *y, int64_t z) { return cmpw(a, n, b, m, f & 1); }
 K(CompareStringOrdinal, int, const uint16_t *a, int n, const uint16_t *b, int m, int i) { return cmpw(a, n, b, m, i); }
-K(GetLocaleInfoW, int, uint32_t l, uint32_t t, uint16_t *o, int n) { const char *v = (t & 0xffff) == 0x59 ? "en" : (t & 0xffff) == 0x5a ? "US" : "en"; if (n > 2) { o[0] = v[0]; o[1] = v[1]; o[2] = 0; } return 3; }
+K(GetLocaleInfoW, int, uint32_t l, uint32_t t, uint16_t *o, int n) {
+    (void)l; uint32_t num = ~0u; const char *v = locstr(t, &num);
+    if (t & 0x20000000) { if (n && o) memcpy(o, &num, 4); return 2; }
+    int k = (int)strlen(v) + 1;
+    if (!n) return k;
+    if (n < k) { err(122); return 0; }
+    for (int i = 0; i < k; i++) o[i] = (uint8_t)v[i];
+    return k;
+}
 K(GetLocaleInfoEx, int, void *l, uint32_t t, uint16_t *o, int n) { return w_KERNEL32_GetLocaleInfoW(0, t, o, n); }
+K(ConvertDefaultLocale, uint32_t, uint32_t l) {
+    if (l == 0 || l == 0x400 || l == 0x800 || l == 0x0c00 || l == 0x1000) return 0x0409;
+    return l;
+}
 K(GetUserDefaultLCID, uint32_t, void) { return 0x409; }
 K(GetUserDefaultUILanguage, uint16_t, void) { return 0x409; }
 K(GetUserDefaultLangID, uint16_t, void) { return 0x409; }

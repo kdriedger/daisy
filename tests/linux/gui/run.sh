@@ -14,8 +14,8 @@ mkdir -p $B $X
 # assertion names a theme colour instead of a Win9x beige.  Classic table if no colors.toml.
 eval "$($PY tests/linux/gui/omarchy_theme.py --export)"
 eval "$($PY tests/linux/gui/omarchy_font.py --export)"
-IMPL="e1 e2 e3 e4 e5 e6 e7 e8 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 e20 e21 7zfm"         # a milestone is only green when its section below exists
-want="${*:-${IMPL% 7zfm}}"                                             # 7zfm needs a real 7zFM.exe, so it is opt-in
+IMPL="e1 e2 e3 e4 e5 e6 e7 e8 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 e20 e21 e22 7zfm cpuz"         # a milestone is only green when its section below exists
+want="${*:-${IMPL% 7zfm cpuz}}"                                        # 7zfm and cpuz need real EXEs, so they are opt-in
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
 ok()  { echo "ok   $*"; }
@@ -556,6 +556,28 @@ if sel e21; then
     fi
 fi
 
+# ---- e22: Button / Static / #32770 / SysTabControl32 (CPU-Z's window is a dialog of these) ------
+if sel e22; then
+    echo "== e22 dialog tab button static"
+    out=$(gui_exe e22 tests/linux/gui/e22_dialog.c "400:cmove:64,214 420:cdown:1 440:cup:1 520:close" 120); rc=$?
+    printf '%s\n' "$out" | grep -E '^e22 ' | tail -8
+    if [ $rc -ne 0 ]; then bad "e22: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'e22 ok'; then bad "e22: the program reported failed checks"
+    elif ! printf '%s\n' "$out" | grep -q 'e22 classes Button Static SysTabControl32 #32770'; then bad "e22: GetClassInfoExW"
+    elif ! printf '%s\n' "$out" | grep -q 'e22 tabs 3 sel 0 -> 1'; then bad "e22: TCM_INSERTITEM / SETCURSEL"
+    elif ! printf '%s\n' "$out" | grep -q 'e22 dlgitem ok'; then bad "e22: CreateDialogIndirectParamW / GetDlgItem"
+    elif ! printf '%s\n' "$out" | grep -q 'e22 bm_click command .* id 1'; then bad "e22: BM_CLICK did not post WM_COMMAND 1"
+    else
+        $PY tests/linux/gui/pngcheck.py "$B/e22.png" 400x240 \
+            count:0,0,400,240,$T_BTNFACE,15000 \
+            ink:8,8,200,36,$T_BTNFACE,20 \
+            ink:16,56,120,80,$T_BTNFACE,20 \
+            ink:16,200,112,228,$T_BTNFACE,10 \
+            && ok "e22: dialog classes paint theme face with tab/static/button ink, CreateDialogIndirectParamW is live" \
+            || bad "e22: the captured frame has no dialog chrome"
+    fi
+fi
+
 # ---- 7zfm: the real 7-Zip file manager, opened on a real archive, sorted, and closed three ways --
 # Not part of the default suite: it needs a genuine 7zFM.exe (and its 7z.dll/7-zip.dll) which this
 # repository does not carry.  With /tmp/7zip/7zFM.exe absent the section skips cleanly, so the
@@ -622,6 +644,62 @@ if sel 7zfm; then
                 fi
             fi
         done
+    fi
+fi
+
+# ---- cpuz: CPU-Z 1.98 from the mounted Windows drive (opt-in, like 7zfm) -------------------------
+# Copy is read-only from /mnt/windows into the ignored build dir.  cpuz.ini disables the
+# Windows driver probes (PCI/DMI/Sensor/SMBus) so the CPU tab can fill from CPUID and the
+# process can exit.  Tabs are walked with VK_RIGHT; the shot is theme-coloured chrome.
+if sel cpuz; then
+    echo "== cpuz CPU-Z"
+    CPUZ_WIN="/mnt/windows/Program Files/CPUID/CPU-Z/cpuz.exe"
+    CPUZ_DIR=$B/cpuz-src
+    mkdir -p "$CPUZ_DIR"
+    if [ ! -f "$CPUZ_DIR/cpuz.exe" ]; then
+        if [ -f "$CPUZ_WIN" ]; then
+            cp "$CPUZ_WIN" "$CPUZ_DIR/cpuz.exe"
+        else
+            echo "skip cpuz: $CPUZ_WIN not present"
+            CPUZ_DIR=
+        fi
+    fi
+    if [ -n "$CPUZ_DIR" ] && [ -f "$CPUZ_DIR/cpuz.exe" ]; then
+        cp tests/linux/gui/cpuz.ini "$CPUZ_DIR/cpuz.ini"
+        CPUZ_DIR=$(readlink -f "$CPUZ_DIR")
+        DAISY_BUILD_ONLY=1 DAISY_PE_BASE=0x140000000 \
+            tools/gui_run.sh "$CPUZ_DIR/cpuz.exe" --offscreen > "$B/cpuz.build" 2>&1 || bad "cpuz: build"
+        ZEXE=$B/gui-cpuz/gui-cpuz
+        if [ ! -x "$ZEXE" ]; then bad "cpuz: $ZEXE was not produced"
+        else
+            # VK_RIGHT (0x27) walks SysTabControl32; close is WM_CLOSE.
+            TABS="800:keydown:0x27 820:keyup:0x27 1100:keydown:0x27 1120:keyup:0x27 1400:keydown:0x27 1420:keyup:0x27 1700:keydown:0x27 1720:keyup:0x27 2000:keydown:0x27 2020:keyup:0x27 2300:keydown:0x27 2320:keyup:0x27 2600:keydown:0x27 2620:keyup:0x27"
+            rm -f "$B/cpuz.png" docs/omarchy-native/cpuz-cpu.png
+            env SDL_VIDEODRIVER=offscreen W64_ROOT="$CPUZ_DIR" DAISY_EVENTS="$TABS 3000:close" \
+                DAISY_SHOT="$PWD/docs/omarchy-native/cpuz-cpu.png" \
+                timeout -s KILL 60 "$ZEXE" > "$B/cpuz.log" 2>&1
+            rc=$?
+            tail -20 "$B/cpuz.log"
+            if [ $rc -eq 124 ] || [ $rc -eq 137 ]; then bad "cpuz: did not exit (timeout, $rc)"
+            elif [ $rc -ge 128 ]; then bad "cpuz: died on signal $((rc - 128))"
+            elif grep -q 'UNHANDLED' "$B/cpuz.log"; then bad "cpuz: an unhandled exception"
+            elif grep -q 'w64: MISSING' "$B/cpuz.log"; then
+                bad "cpuz: $(grep -c 'w64: MISSING' "$B/cpuz.log") missing import(s): $(grep 'w64: MISSING' "$B/cpuz.log" | head -3)"
+            elif [ ! -f docs/omarchy-native/cpuz-cpu.png ]; then bad "cpuz: no shot"
+            else
+                cp docs/omarchy-native/cpuz-cpu.png "$B/cpuz.png"
+                sz=$(grep -oE '[0-9]+x[0-9]+' "$B/cpuz.log" | tail -1)
+                [ -n "$sz" ] || sz=$(python3 -I -c "import struct; p=open('build/linux/gui/cpuz.png','rb').read(); print('%dx%d'%struct.unpack('>II', p[16:24]))")
+                # size is whatever CPU-Z created; require theme face + glyph ink, not Win9x beige
+                if $PY tests/linux/gui/pngcheck.py "$B/cpuz.png" "$sz" \
+                        count:0,0,40,40,$T_BTNFACE,50 \
+                        ink:0,0,200,40,$T_BTNFACE,10 \
+                        absent:0,0,80,40,d4d0c8; then
+                    ok "cpuz: exit $rc, no MISSING, theme face chrome (not Win9x beige)"
+                else bad "cpuz: the shot is not Omarchy chrome"
+                fi
+            fi
+        fi
     fi
 fi
 

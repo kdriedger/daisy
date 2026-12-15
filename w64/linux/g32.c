@@ -435,6 +435,9 @@ G(GetStockObject, void *, int i) {
     }
 }
 G(DeleteObject, int, void *h) { gobj *o = obj_of(h); if (o) obj_del(o); return 1; }
+G(PtVisible, int, gdc *d, int x, int y) { (void)d; (void)x; (void)y; return 1; }
+G(SetMapMode, int, gdc *d, int m) { (void)d; return m ? m : 1; }
+G(GetSystemPaletteEntries, uint32_t, gdc *d, uint32_t i, uint32_t n, void *o) { (void)d; (void)i; (void)n; (void)o; return 0; }
 G(CreateFontW, void *, int h, int w, int e, int o, int wt, uint32_t it, uint32_t u, uint32_t s, uint32_t cs, uint32_t op, uint32_t cp, uint32_t q, uint32_t pf, const uint16_t *f) { return lg_font(h, wt, it != 0, f); }
 G(CreateFontA, void *, int h, int w, int e, int o, int wt, uint32_t it, uint32_t u, uint32_t s, uint32_t cs, uint32_t op, uint32_t cp, uint32_t q, uint32_t pf, const char *c) {
     uint16_t f[32] = {0};

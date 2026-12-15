@@ -129,6 +129,9 @@ W64(SensApi, IsNetworkAlive, int, uint32_t *f) { if (f) *f = 1; return 1; }   /*
 FAILV(SensApi, IsDestinationReachableW, 1231, 0)
 FAILV(WININET, InternetCrackUrlW, 12006, 0)   /* ERROR_INTERNET_UNRECOGNIZED_SCHEME: programs then skip their update check */
 W64(SHELL32, DragQueryPoint, int, void *h, int32_t *pt) { if (pt) pt[0] = pt[1] = 0; return 1; }
+/* MFC 14 CreateDlgIndirect ENSUREs this export and then calls it; without it CPU-Z throws
+ * CInvalidArgException before CreateDialogIndirectParamW.  On Windows it registers WC_NETADDRESS. */
+W64(SHELL32, InitNetworkAddressControl, int, void) { return 1; }
 FAILV(SHELL32, SHOpenFolderAndSelectItems, 0, 0x80004005u) FAILV(SHELL32, SHParseDisplayName, 0, 0x80004005u)
 /* SHCreateDirectory (SHELL32 ordinal 165): make every missing folder on the path */
 W64(SHELL32, SHCreateDirectory, int, void *w, const uint16_t *p) { char a[1024], h[1024]; if (!p || !w64_wide(p, a, 1024) || !w64_hpath(a, h, 1024)) return 3;

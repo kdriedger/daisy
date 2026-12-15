@@ -266,6 +266,49 @@ W64(OLEAUT32, VariantCopy, uint32_t, uint16_t *d, const uint16_t *s) {
     if (s[0] == 8) { void *b = *(void **)(s + 4); *(void **)(d + 4) = b ? bstr_make(b, bstr_len(b)) : 0; }
     return 0;
 }
+W64(OLEAUT32, VariantCopyInd, uint32_t, uint16_t *d, const uint16_t *s) { return w_OLEAUT32_VariantCopy(d, s); }
+W64(OLEAUT32, VariantChangeType, uint32_t, uint16_t *d, const uint16_t *s, uint16_t flags, uint16_t vt) {
+    (void)flags;
+    if (!d || !s) return 0x80070057u;
+    uint16_t src[12]; memcpy(src, s, 24);
+    if ((src[0] & 0xfff) == vt) return w_OLEAUT32_VariantCopy(d, src);
+    if (d != s) w_OLEAUT32_VariantClear(d);
+    uint16_t st = src[0] & 0xfff;
+    int64_t n = 0; int got = 0;
+    if (st == 2) { n = *(int16_t *)(src + 4); got = 1; }
+    else if (st == 3 || st == 19 || st == 22 || st == 23) { n = *(int32_t *)(src + 4); got = 1; }
+    else if (st == 11) { n = *(int16_t *)(src + 4) ? 1 : 0; got = 1; }
+    else if (st == 17) { n = *((uint8_t *)src + 8); got = 1; }
+    if (vt == 8 && got) {
+        char b[32]; snprintf(b, 32, "%lld", (long long)n);
+        uint16_t w[32]; int i = 0; for (; b[i]; i++) w[i] = (uint8_t)b[i]; w[i] = 0;
+        memset(d, 0, 24); d[0] = 8; *(void **)(d + 4) = bstr_make(w, (uint32_t)i * 2);
+        return 0;
+    }
+    if (got && (vt == 3 || vt == 2 || vt == 19 || vt == 11 || vt == 22)) {
+        memset(d, 0, 24); d[0] = vt;
+        if (vt == 2 || vt == 11) *(int16_t *)(d + 4) = (int16_t)n;
+        else *(int32_t *)(d + 4) = (int32_t)n;
+        return 0;
+    }
+    if (st == 8 && vt == 3) {
+        const uint16_t *bs = *(const uint16_t **)(src + 4); int v = 0;
+        if (bs) for (; *bs >= '0' && *bs <= '9'; bs++) v = v * 10 + (*bs - '0');
+        memset(d, 0, 24); d[0] = 3; *(int32_t *)(d + 4) = v; return 0;
+    }
+    return 0x80020005u;                                 /* DISP_E_TYPEMISMATCH */
+}
+W64(OLEAUT32, SafeArrayCreate, void *, uint16_t vt, uint32_t dims, void *bound) { (void)vt; (void)dims; (void)bound; return 0; }
+W64(OLEAUT32, SafeArrayDestroy, uint32_t, void *a) { (void)a; return 0; }
+W64(OLEAUT32, SafeArrayGetElemsize, uint32_t, void *a) { (void)a; return 4; }
+W64(OLEAUT32, SafeArrayGetElement, uint32_t, void *a, int32_t *idx, void *o) { (void)a; (void)idx; (void)o; return 0x8002000Bu; }
+W64(OLEAUT32, SafeArrayGetUBound, uint32_t, void *a, uint32_t dim, int32_t *u) { (void)a; (void)dim; if (u) *u = 0; return 0x8002000Bu; }
+W64(OLEAUT32, VarI4FromUI1, uint32_t, uint8_t v, int32_t *o) { if (o) *o = v; return 0; }
+W64(oleacc, LresultFromObject, int64_t, const void *iid, uintptr_t w, void *p) { (void)iid; (void)w; (void)p; return 0; }
+W64(oleacc, CreateStdAccessibleObject, uint32_t, void *h, int32_t id, const void *iid, void **o) { if (o) *o = 0; (void)h; (void)id; (void)iid; return 0x80004001u; }
+W64(ole32, CoInitializeSecurity, uint32_t, void *a, int32_t b, void *c, void *d, uint32_t e, uint32_t f, void *g, uint32_t h, void *i) {
+    (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)g; (void)h; (void)i; return 0;
+}
 W64(SETUPAPI, SetupDiGetDeviceRegistryPropertyW, int, void *s, void *d, uint32_t p, uint32_t *t, void *b, uint32_t n, uint32_t *need) { err(13); return 0; }
 /* the benchmark ships no Bink video library: opening a movie fails, so the movie is skipped */
 W64(bink2w64, BinkOpen, void *, const char *n, uint32_t f) { return 0; }
@@ -438,7 +481,36 @@ W64(SHLWAPI, StrIsIntlEqualW, int, int cs, const uint16_t *a, const uint16_t *b,
 /* a definite answer, each as Windows gives it when the thing is not there */
 FAIL(advapi32, LookupAccountNameW, 1332)          /* ERROR_NONE_MAPPED: no such account (Flameshot) */
 FAIL(advapi32, OpenSCManagerW, 5)                 /* access denied: no service manager to open (OBS) */
+W64(advapi32, OpenSCManagerA, void *, const char *m, const char *d, uint32_t a) { (void)m; (void)d; (void)a; err(5); return 0; }
+W64(advapi32, OpenServiceA, void *, void *scm, const char *n, uint32_t a) { (void)scm; (void)n; (void)a; err(5); return 0; }
+W64(advapi32, OpenServiceW, void *, void *scm, const uint16_t *n, uint32_t a) { (void)scm; (void)n; (void)a; err(5); return 0; }
+W64(advapi32, CreateServiceW, void *, void *scm, const uint16_t *n, const uint16_t *d, uint32_t a, uint32_t t, uint32_t st, uint32_t errc, const uint16_t *bin, const uint16_t *grp, uint32_t *tag, const uint16_t *dep, const uint16_t *user, const uint16_t *pw) {
+    (void)scm; (void)n; (void)d; (void)a; (void)t; (void)st; (void)errc; (void)bin; (void)grp; (void)tag; (void)dep; (void)user; (void)pw;
+    err(5); return 0;
+}
+W64(advapi32, StartServiceA, int, void *s, uint32_t n, void *a) { (void)s; (void)n; (void)a; err(1056); return 0; }
+W64(advapi32, ControlService, int, void *s, uint32_t c, void *st) { (void)s; (void)c; (void)st; err(1062); return 0; }
+W64(advapi32, DeleteService, int, void *s) { (void)s; err(5); return 0; }
+W64(advapi32, CloseServiceHandle, int, void *s) { (void)s; return 1; }
+W64(advapi32, ImpersonateSelf, int, uint32_t l) { (void)l; return 1; }
+W64(advapi32, IsValidSecurityDescriptor, int, void *sd) { return sd != 0; }
+W64(advapi32, LookupPrivilegeValueA, int, const char *s, const char *n, void *luid) { (void)s; (void)n; if (luid) memset(luid, 0, 8); return 1; }
+W64(advapi32, AdjustTokenPrivileges, int, void *t, int dis, void *n, uint32_t l, void *p, uint32_t *ret) {
+    (void)t; (void)dis; (void)n; (void)l; (void)p; if (ret) *ret = 0; return 1;
+}
+W64(advapi32, AddAccessAllowedAce, int, void *acl, uint32_t rev, uint32_t acc, void *sid) {
+    (void)acl; (void)rev; (void)acc; (void)sid; return 1;
+}
+W64(advapi32, AddAce, int, void *acl, uint32_t rev, uint32_t idx, void *ace, uint32_t len) {
+    (void)acl; (void)rev; (void)idx; (void)ace; (void)len; return 1;
+}
+W64(advapi32, InitializeAcl, int, void *acl, uint32_t len, uint32_t rev) { (void)acl; (void)len; (void)rev; return 1; }
 W64(advapi32, RegOpenCurrentUser, int, uint32_t a, uint64_t *h) { if (!h) return 87; *h = 0x80000001; return 0; }   /* HKEY_CURRENT_USER */
+W64(winspool, OpenPrinterW, int, const uint16_t *n, void **h, void *d) { (void)n; (void)d; if (h) *h = 0; err(1801); return 0; }
+W64(winspool, ClosePrinter, int, void *h) { (void)h; return 1; }
+W64(winspool, DocumentPropertiesW, int32_t, void *wnd, void *prn, uint16_t *dev, void *out, void *in, uint32_t m) {
+    (void)wnd; (void)prn; (void)dev; (void)out; (void)in; (void)m; err(1801); return -1;
+}
 K(IsValidLanguageGroup, int, uint32_t g, uint32_t f) { return g >= 1 && g <= 17; }
 W64(secur32, AcquireCredentialsHandleW, uint32_t, void *a, void *b, uint32_t c, void *d, void *e, void *f, void *g, void *h, void *i) { return 0x80090305; }   /* SEC_E_SECPKG_NOT_FOUND */
 W64(secur32, AcquireCredentialsHandleA, uint32_t, void *a, void *b, uint32_t c, void *d, void *e, void *f, void *g, void *h, void *i) { return 0x80090305; }
