@@ -229,13 +229,13 @@ static void destroy_win(lgwin *w) {
  * which is what the toolbar, the rebar and every other comctl32 control pass.  Casting the
  * handle straight to a colour painted COLOR_BTNFACE+1 (0x10) as 0x000010 - near black - which
  * is why the toolbar band came out black while its buttons drew nothing.
- * GetSysColor is the table the rest of the layer reads, and it already swaps BGR to RGB. */
-static uint32_t WINAPI64 w_user32_GetSysColor(int i);
+ * GetSysColor answers COLORREF (0x00BBGGRR).  lg_fill_rect wants framebuffer RGB, so a stock
+ * colour index is swapped here; a tagged brush already stored the swapped bits. */
 static uint32_t brush_color(void *b) {
     uintptr_t v = (uintptr_t)b;
     if (!v) return 0;
     if ((v & 0xf0000000u) == 0x10000000u) return (uint32_t)(v & 0xffffff);   /* a colour brush */
-    if (v < 0x10000) return w_user32_GetSysColor((int)v - 1);                 /* a stock colour index */
+    if (v < 0x10000) return lg_syscolor_rgb((int)v - 1);                       /* a stock colour index */
     return 0;
 }
 
@@ -1645,21 +1645,21 @@ void lg_menu_paint(lgwin *w) {
     gdc *d = lg_dc_window(w);
     if (!d) return;
     w->mh = MENU_BAR_H;
-    /* the bar's face, and the track under the hot item: Windows' own colours (BTNFACE, HIGHLIGHT) */
-    lg_fill_rect(d, 0, 0, w->cw, MENU_BAR_H, 0xd4d0c8);
+    /* the bar's face, and the track under the hot item: COLOR_MENUBAR / COLOR_MENUHILIGHT */
+    lg_fill_rect(d, 0, 0, w->cw, MENU_BAR_H, lg_syscolor_rgb(30));
     /* the hot item is lit below the bar, not around it: rows 0..1 stay the bar's edge, so a
      * pointer at surface row 0 or 1 lights nothing and a hit test at the item's top row agrees
      * with the picture. */
     if (w->mhot >= 0 && w->mhot < m->n) {
         int x0, x1;
-        if (menu_item_rect(m, w->mhot, &x0, &x1)) lg_fill_rect(d, x0, 2, x1 - x0, MENU_BAR_H - 2, 0x0a246a);
+        if (menu_item_rect(m, w->mhot, &x0, &x1)) lg_fill_rect(d, x0, 2, x1 - x0, MENU_BAR_H - 2, lg_syscolor_rgb(29));
     }
     int asc = 0;
     for (int i = 0; i < m->n; i++) {
         int x0, x1;
         if (!menu_item_rect(m, i, &x0, &x1) || !m->i[i].str) continue;
         int hot = i == w->mhot;
-        lg_text_colors(d, hot ? 0xffffff : 0x000000, 0);
+        lg_text_colors(d, hot ? lg_syscolor_rgb(14) : lg_syscolor_rgb(7), 0);
         uint16_t lab[64]; int ln = menu_label(m->i[i].str, lab, 64);
         int32_t sz[2] = {0, 0}; lg_text_size(d, lab, ln, sz);
         if (!asc) asc = sz[1];
@@ -1729,25 +1729,25 @@ static void pop_paint_d(lgwin *w, gdc *d, int dep) {
     hmenu *p = menu_at(w, dep);
     if (!p) return;
     int x0 = pop_x0(w, dep), y0 = pop_y(w, dep), pw = 160, ph = p->n * MENU_POP_H;
-    lg_fill_rect(d, x0, y0, pw, ph, 0xd4d0c8);
-    /* the drop shadow's edge, then the raised border: light top/left, dark bottom/right */
-    lg_fill_rect(d, x0 + pw, y0 + 2, 2, ph, 0x404040);
-    lg_fill_rect(d, x0 + 2, y0 + ph, pw, 2, 0x404040);
-    lg_fill_rect(d, x0, y0, pw, 1, 0xffffff); lg_fill_rect(d, x0, y0, 1, ph, 0xffffff);
-    lg_fill_rect(d, x0, y0 + ph - 1, pw, 1, 0x808080); lg_fill_rect(d, x0 + pw - 1, y0, 1, ph, 0x808080);
+    uint32_t face = lg_syscolor_rgb(4), border = lg_syscolor_rgb(6);   /* COLOR_MENU, COLOR_WINDOWFRAME */
+    uint32_t ink = lg_syscolor_rgb(7), hi = lg_syscolor_rgb(29), hit = lg_syscolor_rgb(14);
+    lg_fill_rect(d, x0, y0, pw, ph, face);
+    /* 1px theme border, no Win9x bevel and no drop shadow: walker / waybar popups are flat */
+    lg_fill_rect(d, x0, y0, pw, 1, border); lg_fill_rect(d, x0, y0 + ph - 1, pw, 1, border);
+    lg_fill_rect(d, x0, y0, 1, ph, border); lg_fill_rect(d, x0 + pw - 1, y0, 1, ph, border);
     int hot = w->mp[dep + 1];   /* the row that opened the next level stays lit, as on Windows */
     for (int i = 0; i < p->n; i++) {
         int y = y0 + i * MENU_POP_H;
-        if (!p->i[i].str && !p->i[i].sub) { lg_fill_rect(d, x0 + 4, y + 9, pw - 8, 1, 0x808080); continue; }
-        if (i == hot) lg_fill_rect(d, x0 + 2, y + 1, pw - 4, MENU_POP_H - 2, 0x0a246a);
+        if (!p->i[i].str && !p->i[i].sub) { lg_fill_rect(d, x0 + 4, y + 9, pw - 8, 1, border); continue; }
+        if (i == hot) lg_fill_rect(d, x0 + 2, y + 1, pw - 4, MENU_POP_H - 2, hi);
         if (p->i[i].str) {
-            lg_text_colors(d, i == hot ? 0xffffff : 0x000000, 0);
+            lg_text_colors(d, i == hot ? hit : ink, 0);
             uint16_t lab[64]; int ln = menu_label(p->i[i].str, lab, 64);
             int32_t sz[2] = {0, 0}; lg_text_size(d, lab, ln, sz);
             lg_text(d, x0 + 24, y + (MENU_POP_H - sz[1]) / 2, lab, ln);
         }
         if (p->i[i].sub)     /* the arrow every submenu row carries: a right-pointing triangle */
-            for (int k = 0; k < 4; k++) lg_fill_rect(d, x0 + pw - 14 + k, y + 10 - k, 1, 1 + 2 * k, 0x000000);
+            for (int k = 0; k < 4; k++) lg_fill_rect(d, x0 + pw - 14 + k, y + 10 - k, 1, 1 + 2 * k, i == hot ? hit : ink);
     }
 }
 void lg_menu_pop_paint(lgwin *w) {
@@ -2192,8 +2192,8 @@ U(CopyRect, int, int32_t *a, const int32_t *b) { memcpy(a, b, 16); return 1; }
 U(SetRectEmpty, int, int32_t *r) { memset(r, 0, 16); return 1; }
 U(IsRectEmpty, int, const int32_t *r) { return r[2] <= r[0] || r[3] <= r[1]; }
 U(PtInRect, int, const int32_t *r, int32_t p) { int x = (int16_t)p, y = (int16_t)(p >> 16); return x >= r[0] && y >= r[1] && x < r[2] && y < r[3]; }
-U(GetSysColor, uint32_t, int i) { static const uint32_t c[31] = {0xc8c8c8, 0, 0xd1b499, 0xdbcdbf, 0xf0f0f0, 0xffffff, 0x646464, 0, 0, 0, 0xb4b4b4, 0xfcf7f4, 0xababab, 0xd77800, 0xffffff, 0xf0f0f0, 0xa0a0a0, 0x6d6d6d, 0, 0, 0xffffff, 0x696969, 0xe3e3e3, 0, 0xe1ffff, 0, 0xcc6600, 0xead1b9, 0xf2e4d7, 0xd77800, 0xf0f0f0}; return i >= 0 && i < 31 ? c[i] : 0; }
-U(GetSysColorBrush, void *, int i) { static void *b[31]; if (i < 0 || i > 30) return 0; if (!b[i]) b[i] = lg_brush(w_user32_GetSysColor(i)); return b[i]; }
+U(GetSysColor, uint32_t, int i) { return lg_syscolor(i); }
+U(GetSysColorBrush, void *, int i) { return (i >= 0 && i < 31) ? lg_brush(lg_syscolor(i)) : 0; }
 U(SystemParametersInfoW, int, uint32_t a, uint32_t b, void *c, uint32_t d) { return 1; }
 /* The sizes a program lays its interface out with.  A DAISY window has no Windows frame - the
  * caption, border and edge sizes are 0 - so a program that adds them up gets the client size it
@@ -2590,7 +2590,7 @@ static int lvhit(lgwin *w, lview *t, int x, int y, int *sub) {
 static int64_t WINAPI64 lv_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
     lgwin *w = hw;
     lview *t = w->ctl; int i;
-    if (!t) { if (m == 0x81) { t = w->ctl = calloc(1, sizeof *t); t->ih = 18; t->focus = t->mark = -1; t->bk = 0xffffff; } else return lg_defp(w, m, wp, lp); }
+    if (!t) { if (m == 0x81) { t = w->ctl = calloc(1, sizeof *t); t->ih = 18; t->focus = t->mark = -1; t->bk = lg_syscolor(5); t->fg = lg_syscolor(8); } else return lg_defp(w, m, wp, lp); }
     int hd = lvhead(t);
     switch (m) {
     case 0x82:                                                          /* WM_NCDESTROY */
@@ -2787,22 +2787,25 @@ static int64_t WINAPI64 lv_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
         if (!d) return 0;
         lg_dc_font(d, lg_font(-12, 400, 0, 0));   /* nothing selected a font: gdi draws no text without one */
         int32_t cr[4]; w_user32_GetClientRect(w, cr); int W = cr[2], H = cr[3];
-        lg_fill_rect(d, 0, 0, W, H, t->bk);
+        uint32_t win = lg_cref_rgb(t->bk), txt = lg_cref_rgb(t->fg);
+        uint32_t face = lg_syscolor_rgb(15), ink = lg_syscolor_rgb(18), edge = lg_syscolor_rgb(6);
+        uint32_t hi = lg_syscolor_rgb(13), hit = lg_syscolor_rgb(14);
+        lg_fill_rect(d, 0, 0, W, H, win);
         if (hd) {
-            lg_fill_rect(d, 0, 0, W, hd, 0xf0f0f0);
-            lg_fill_rect(d, 0, hd - 1, W, 1, 0xc0c0c0);
-            lg_text_colors(d, 0x202020, 0xf0f0f0);
+            lg_fill_rect(d, 0, 0, W, hd, face);
+            lg_fill_rect(d, 0, hd - 1, W, 1, edge);
+            lg_text_colors(d, ink, face);
             int X = 0;
             for (int k = 0; k < t->nc; k++) {
                 if (t->c[k].s) lg_text(d, X + 4, 2, t->c[k].s, -1);
-                X += t->c[k].w; lg_fill_rect(d, X - 1, 0, 1, hd, 0xc0c0c0);
+                X += t->c[k].w; lg_fill_rect(d, X - 1, 0, 1, hd, edge);
             }
         }
         for (i = t->top; i < t->n; i++) {
             int y = hd + (i - t->top) * t->ih; if (y >= H) break;
             int on = t->i[i].st & 2;
-            if (on) { lg_fill_rect(d, 0, y, W, t->ih, 0x0078d7); lg_text_colors(d, 0xffffff, 0x0078d7); }
-            else lg_text_colors(d, t->fg, t->bk);
+            if (on) { lg_fill_rect(d, 0, y, W, t->ih, hi); lg_text_colors(d, hit, hi); }
+            else lg_text_colors(d, txt, win);
             int X = 0;
             int img = lvimg(w, i);
             for (int k = 0; k < t->nc; k++) {
@@ -2823,7 +2826,6 @@ static int64_t WINAPI64 lv_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
                 if (s) lg_text(d, x, y + 1, s, -1);
                 X += t->c[k].w;
             }
-            lg_fill_rect(d, 0, y + t->ih - 1, W, 1, 0xe8e8e8);
         }
         w_user32_EndPaint(w, ps); return 0; }
     }
@@ -2957,26 +2959,28 @@ static int64_t WINAPI64 combo_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp
         lg_dc_font(d, lg_font(-12, 400, 0, 0));
         int32_t cr[4]; w_user32_GetClientRect(w, cr);
         int W = cr[2], H = cr[3], bh = CB_ITEM_H;
-        lg_fill_rect(d, 0, 0, W, bh, 0xffffff);
-        lg_fill_rect(d, 0, 0, W, 1, 0x808080); lg_fill_rect(d, 0, bh - 1, W, 1, 0x808080);
-        lg_fill_rect(d, 0, 1, 1, bh - 2, 0x808080); lg_fill_rect(d, W - 1, 1, 1, bh - 2, 0x808080);
-        lg_text_colors(d, 0, 0xffffff);
+        uint32_t win = lg_syscolor_rgb(5), txt = lg_syscolor_rgb(8), edge = lg_syscolor_rgb(6);
+        uint32_t face = lg_syscolor_rgb(15), hi = lg_syscolor_rgb(13), hit = lg_syscolor_rgb(14);
+        lg_fill_rect(d, 0, 0, W, bh, win);
+        lg_fill_rect(d, 0, 0, W, 1, edge); lg_fill_rect(d, 0, bh - 1, W, 1, edge);
+        lg_fill_rect(d, 0, 1, 1, bh - 2, edge); lg_fill_rect(d, W - 1, 1, 1, bh - 2, edge);
+        lg_text_colors(d, txt, win);
         const uint16_t *s = c->cur >= 0 && c->cur < c->n ? c->it[c->cur] : c->text;
         if (s) lg_text(d, 4, 2, s, -1);
-        /* the drop button: a bevel with a triangle, so a combo is recognizable in a frame */
-        lg_fill_rect(d, W - 17, 1, 16, bh - 2, 0xd4d0c8);
-        lg_fill_rect(d, W - 17, 1, 1, bh - 2, 0xffffff);
+        /* the drop button: flat face, 1px theme border, a triangle so a combo is still a combo */
+        lg_fill_rect(d, W - 17, 1, 16, bh - 2, face);
+        lg_fill_rect(d, W - 17, 1, 1, bh - 2, edge);
         { int cx = W - 9, cy = bh / 2;
-          for (int i = 0; i < 4; i++) lg_fill_rect(d, cx - i, cy - 2 + i, 1 + 2 * i, 1, 0); }
+          for (int i = 0; i < 4; i++) lg_fill_rect(d, cx - i, cy - 2 + i, 1 + 2 * i, 1, txt); }
         if (c->shown_drop) {
             int y = bh, rows = c->n < (c->drop > 0 ? c->drop : 8) ? c->n : (c->drop > 0 ? c->drop : 8);
             int h = rows * bh + 2;
-            lg_fill_rect(d, 0, y, W, h, 0xffffff);
-            lg_fill_rect(d, 0, y, W, 1, 0x808080); lg_fill_rect(d, 0, y + h - 1, W, 1, 0x808080);
+            lg_fill_rect(d, 0, y, W, h, win);
+            lg_fill_rect(d, 0, y, W, 1, edge); lg_fill_rect(d, 0, y + h - 1, W, 1, edge);
             for (int i = 0; i < rows; i++) {
                 int ry = y + 1 + i * bh;
-                if (i == c->cur) { lg_fill_rect(d, 1, ry, W - 2, bh, 0x0078d7); lg_text_colors(d, 0xffffff, 0x0078d7); }
-                else lg_text_colors(d, 0, 0xffffff);
+                if (i == c->cur) { lg_fill_rect(d, 1, ry, W - 2, bh, hi); lg_text_colors(d, hit, hi); }
+                else lg_text_colors(d, txt, win);
                 if (c->it[i]) lg_text(d, 4, ry + 2, c->it[i], -1);
             }
         }
@@ -3057,13 +3061,14 @@ static int64_t WINAPI64 edit_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp)
         lg_dc_font(d, lg_font(-12, 400, 0, 0));
         int32_t cr[4]; w_user32_GetClientRect(w, cr);
         int W = cr[2], H = cr[3];
-        lg_fill_rect(d, 0, 0, W, H, 0xffffff);
-        lg_text_colors(d, 0, 0xffffff);
+        uint32_t win = lg_syscolor_rgb(5), txt = lg_syscolor_rgb(8);
+        lg_fill_rect(d, 0, 0, W, H, win);
+        lg_text_colors(d, txt, win);
         if (e->t) lg_text(d, 2 - e->scroll, 2, e->t, -1);
         if ((int64_t)(lg_now() / 500) % 2 == 0) {                      /* the caret, blinking at half a second */
             int cx = 2 - e->scroll;
             for (int i = 0; i < e->a && e->t && e->t[i]; i++) { int32_t sz[2] = {0, 0}; lg_text_size(d, e->t + i, 1, sz); cx += sz[0]; }
-            lg_fill_rect(d, cx, 2, 1, H - 4, 0);
+            lg_fill_rect(d, cx, 2, 1, H - 4, txt);
         }
         w_user32_EndPaint(w, ps);
         return 0; }

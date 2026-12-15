@@ -257,6 +257,10 @@ int lp_init(void) {
         return 0;
     }
     SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "0");
+    /* Hyprland draws the window border; libdecor / SDL client-side title bars would be a second,
+     * fake caption on top of it.  Offscreen has no compositor, so this is a no-op there. */
+    SDL_SetHint("SDL_VIDEO_WAYLAND_ALLOW_LIBDECOR", "0");
+    SDL_SetHint("SDL_VIDEO_WAYLAND_PREFER_LIBDECOR", "0");
     g_inited = 1; g_t0 = SDL_GetTicks(); g_lp_running = 1;
     atexit(lp_dump);
     return 1;
@@ -327,10 +331,11 @@ void lp_attach(lgwin *w) {
     if (w->client) return;
     if (!lp_init()) return;
     char title[1024]; utf8_title(w->title, title, sizeof title);
-    SDL_WindowFlags f = SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    SDL_WindowFlags f = SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_BORDERLESS;
     int lw = w->ww > 0 ? w->ww : 640, lh = w->wh > 0 ? w->wh : 480;
     w->sw = SDL_CreateWindow(*title ? title : "daisy", lw, lh, f);
     if (!w->sw) { lg_warn("CreateWindow: %s", SDL_GetError()); return; }
+    SDL_SetWindowBordered(w->sw, false);            /* Hyprland's border, not SDL's title bar */
     w->ren = SDL_CreateRenderer(w->sw, NULL);
     if (!w->ren) lg_warn("renderer: %s", SDL_GetError());
     /* Which ruler the size the program passed is in. A DPI-unaware program is measured in the
@@ -445,6 +450,7 @@ static void composite_kids(lgwin *w) {
  * no-op, and the outer present uploads what the inner one painted. */
 static int g_in_present;
 void lp_present(lgwin *w) {
+    lg_theme_poll();                    /* colors.toml changed: the next frame uses the new table */
     /* w->dying: a window being torn down must not present. Its children are destroyed mid-frame,
      * and a present from inside destroy_win would overwrite g_snap - the last frame atexit(lp_dump)
      * writes to DAISY_SHOT - with a half-destroyed one. */

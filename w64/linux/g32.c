@@ -486,55 +486,31 @@ G(RectVisible, int, gdc *d, const int32_t *r) {
     }
     return r[0] < cl[2] && r[2] > cl[0] && r[1] < cl[3] && r[3] > cl[1];
 }
-/* DrawEdge: the 3D border a button, a field or a panel is drawn with.  `edge` is the *style* - a
- * combination of BDR_RAISEDOUTER 0x1, BDR_SUNKENOUTER 0x2, BDR_RAISEDINNER 0x4, BDR_SUNKENINNER 0x8
- * (and BDR_RAISED/BDR_SUNKEN as their sums) - and `flags` says which *sides* to draw: BF_LEFT 1,
- * BF_TOP 2, BF_RIGHT 4, BF_BOTTOM 8, BF_RECT the four, BF_MIDDLE 0x800 to fill the inside with
- * COLOR_BTNFACE, BF_ADJUST 0x2000 to shrink the rectangle to what is left.  Each drawn side is two
- * one-pixel bevels: the outer line in the darker shade for a raised edge and the lighter one for a
- * sunken edge, the inner line the other way round.  A side too small for two lines gets one, and
- * the return value says whether the style was recognised at all, as on Windows. */
+/* DrawEdge: a 1px theme border, not a Win9x bevel.  `edge` still names the style Windows asked
+ * for (BDR_RAISEDOUTER 1, BDR_SUNKENOUTER 2, BDR_RAISEDINNER 4, BDR_SUNKENINNER 8) so a program
+ * that distinguishes raised from sunken keeps working, but both draw the same COLOR_WINDOWFRAME
+ * line: Omarchy chrome is flat.  `flags` still picks sides (BF_LEFT 1, BF_TOP 2, BF_RIGHT 4,
+ * BF_BOTTOM 8, BF_RECT the four), BF_MIDDLE 0x800 fills COLOR_BTNFACE, and BF_ADJUST 0x2000
+ * shrinks *r by one pixel per drawn side. */
 G(DrawEdge, int, gdc *d, int32_t *r, uint32_t edge, uint32_t flags) {
     if (!d || !r) return 0;
     int x0 = r[0], y0 = r[1], x1 = r[2], y1 = r[3];
     if (x1 <= x0 || y1 <= y0) return 0;
-    /* the system colours are USER32's, and g32 is linked beside it, so ask for the export by name
-     * rather than duplicating its table here.  WINAPI64 is not decoration: the callee is compiled
-     * for the Microsoft ABI (argument in rcx), so a plain C pointer would hand it the wrong one */
-    uint32_t (WINAPI64 *sysc)(int) = (uint32_t (WINAPI64 *)(int))w64_native_fn("USER32.dll", "GetSysColor");
-    uint32_t hi = sysc ? sysc(20) : 0xffffff;      /* COLOR_3DHILIGHT: the lit side of a raise */
-    uint32_t lo = sysc ? sysc(16) : 0x808080;      /* COLOR_3DSHADOW: the dark side of a raise */
-    uint32_t face = sysc ? sysc(15) : 0xc0c0c0;    /* COLOR_BTNFACE: what BF_MIDDLE fills with */
-    int up_out = edge & 1, dn_out = edge & 2, up_in = edge & 4, dn_in = edge & 8;
-    int ok = up_out | dn_out | up_in | dn_in;
-    int two = (x1 - x0 >= 2 && y1 - y0 >= 2);      /* room for both bevels */
-    /* a drawn line: the outer bevel is light on the top-left of a raise and dark on its
-     * bottom-right, so the shade depends on the side as well as the style */
-    for (int side = 0; side < 4; side++) {
-        int f = 1 << side;                          /* BF_LEFT, BF_TOP, BF_RIGHT, BF_BOTTOM */
-        if (!(flags & f)) continue;
-        int tl = side == 0 || side == 1;            /* left or top: the "outside" of the corner */
-        uint32_t oc = dn_out ? (tl ? lo : hi) : up_out ? (tl ? hi : lo) : face;
-        uint32_t ic = dn_in ? (tl ? lo : hi) : up_in ? (tl ? hi : lo) : face;
-        for (int k = 0; k < (two ? 2 : 1); k++) {
-            uint32_t c = k ? ic : oc;
-            int o = k;
-            switch (side) {
-            case 0: lg_fill_rect(d, x0 + o, y0, 1, y1 - y0, c); break;
-            case 1: lg_fill_rect(d, x0, y0 + o, x1 - x0, 1, c); break;
-            case 2: lg_fill_rect(d, x1 - 1 - o, y0, 1, y1 - y0, c); break;
-            default: lg_fill_rect(d, x0, y1 - 1 - o, x1 - x0, 1, c); break;
-            }
-        }
+    uint32_t border = lg_syscolor_rgb(6);          /* COLOR_WINDOWFRAME */
+    uint32_t face = lg_syscolor_rgb(15);           /* COLOR_BTNFACE */
+    int ok = edge & 0xf;
+    if (flags & 1) lg_fill_rect(d, x0, y0, 1, y1 - y0, border);
+    if (flags & 2) lg_fill_rect(d, x0, y0, x1 - x0, 1, border);
+    if (flags & 4) lg_fill_rect(d, x1 - 1, y0, 1, y1 - y0, border);
+    if (flags & 8) lg_fill_rect(d, x0, y1 - 1, x1 - x0, 1, border);
+    if (flags & 0x800) {                           /* BF_MIDDLE */
+        int l = (flags & 1) ? 1 : 0, t = (flags & 2) ? 1 : 0;
+        int rr = (flags & 4) ? 1 : 0, b = (flags & 8) ? 1 : 0;
+        lg_fill_rect(d, x0 + l, y0 + t, (x1 - x0) - l - rr, (y1 - y0) - t - b, face);
     }
-    int t = two ? 2 : 1;
-    if (flags & 0x800)                              /* BF_MIDDLE: the inside, between the lines */
-        lg_fill_rect(d, x0 + ((flags & 1) ? t : 0), y0 + ((flags & 2) ? t : 0),
-                     (x1 - x0) - ((flags & 1) ? t : 0) - ((flags & 4) ? t : 0),
-                     (y1 - y0) - ((flags & 2) ? t : 0) - ((flags & 8) ? t : 0), face);
-    if (flags & 0x2000) {                           /* BF_ADJUST: hand back the inside */
-        if (flags & 1) { r[0] += t; } if (flags & 4) { r[2] -= t; }
-        if (flags & 2) { r[1] += t; } if (flags & 8) { r[3] -= t; }
+    if (flags & 0x2000) {                          /* BF_ADJUST: the inside, one pixel per side */
+        if (flags & 1) r[0]++; if (flags & 4) r[2]--;
+        if (flags & 2) r[1]++; if (flags & 8) r[3]--;
     }
     return ok ? 1 : 0;
 }

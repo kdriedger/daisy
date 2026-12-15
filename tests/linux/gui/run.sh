@@ -10,7 +10,10 @@ set -u
 cd "$(dirname "$0")/../../.." || exit 1
 B=build/linux/gui; X=build/win; PY="python3 -I"
 mkdir -p $B $X
-IMPL="e1 e2 e3 e4 e5 e6 e7 e8 e10 e11 e12 e13 e14 e15 e16 7zfm"             # a milestone is only green when its section below exists
+# T_WINDOW / T_MENUBAR / T_HIGHLIGHT / ... : the same GetSysColor map theme.c uses, so a PNG
+# assertion names a theme colour instead of a Win9x beige.  Classic table if no colors.toml.
+eval "$($PY tests/linux/gui/omarchy_theme.py --export)"
+IMPL="e1 e2 e3 e4 e5 e6 e7 e8 e10 e11 e12 e13 e14 e15 e16 e17 e18 7zfm"             # a milestone is only green when its section below exists
 want="${*:-${IMPL% 7zfm}}"                                             # 7zfm needs a real 7zFM.exe, so it is opt-in
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
@@ -66,10 +69,10 @@ if sel e8; then
     else
         $PY tests/linux/gui/pngcheck.py "$B/e8.png" 320x200 \
             solid:0,20,320,200,ffffff \
-            count:0,0,320,20,d4d0c8,5000 \
-            count:8,0,48,20,0a246a,100 \
-            ink:8,0,48,20,0a246a,20 \
-            ink:48,0,104,20,d4d0c8,20 \
+            count:0,0,320,20,$T_MENUBAR,5000 \
+            count:8,0,48,20,$T_HIGHLIGHT,100 \
+            ink:8,0,48,20,$T_HIGHLIGHT,20 \
+            ink:48,0,104,20,$T_MENUBAR,20 \
             absent:120,0,320,20,000000 \
             && ok "e8: the menu strip is painted, the File item is hot, and the client starts below it" \
             || bad "e8: the captured frame does not show the menu bar"
@@ -81,8 +84,8 @@ if sel e8; then
     if [ $rc -ne 0 ]; then bad "e8 popup: exit $rc"
     else
         $PY tests/linux/gui/pngcheck.py "$B/e8.png" 320x200 \
-            count:8,20,168,40,d4d0c8,20 \
-            count:8,20,168,40,0a246a,100 \
+            count:8,20,168,40,$T_MENU,20 \
+            count:8,20,168,40,$T_HIGHLIGHT,100 \
             ink:8,20,168,40,000000,10 \
             && ok "e8: the File popup is drawn below the bar with its item lit" \
             || bad "e8 popup: the captured frame does not show the popup"
@@ -103,10 +106,10 @@ if sel e8; then
     if [ $rc -ne 0 ]; then bad "e8 nested: exit $rc"
     else
         $PY tests/linux/gui/pngcheck.py "$B/e8.png" 320x200 \
-            count:8,20,168,40,d4d0c8,20 \
-            count:8,40,168,60,0a246a,100 \
-            count:8,60,168,80,d4d0c8,20 \
-            count:8,60,168,80,0a246a,100 \
+            count:8,20,168,40,$T_MENU,20 \
+            count:8,40,168,60,$T_HIGHLIGHT,100 \
+            count:8,60,168,80,$T_MENU,20 \
+            count:8,60,168,80,$T_HIGHLIGHT,100 \
             && ok "e8: the Recent submenu is drawn below File's popup, both rows on the path lit" \
             || bad "e8 nested: the captured frame does not show the child popup"
     fi
@@ -147,7 +150,7 @@ if sel e8; then
     if [ $rc -ne 0 ]; then bad "e8 mnemonic: exit $rc"
     else
         $PY tests/linux/gui/pngcheck.py "$B/e8.png" 320x200 \
-            ink:62,0,67,20,d4d0c8,5 \
+            ink:62,0,67,20,$T_MENUBAR,5 \
             absent:69,0,75,20,000000 \
             && ok "e8: the bar paints the label's glyphs, with the '&' stripped" \
             || bad "e8 mnemonic: the bar drew the '&' as a glyph, shifting the labels right"
@@ -172,8 +175,8 @@ if sel e7; then
         bad "e7: teardown order - the parent's WM_DESTROY must run with its children alive, and WM_NCDESTROY must reach child then parent"
     else
         $PY tests/linux/gui/pngcheck.py "$B/e7.png" 240x160 \
-            ink:0,18,240,36,ffffff,100 \
-            ink:150,18,180,36,ffffff,60 \
+            ink:0,18,240,36,$T_WINDOW,100 \
+            ink:150,18,180,36,$T_WINDOW,60 \
             count:4,18,20,36,00ff00,20 \
             && ok "e7: the list view asked for callback text and painted it, a stored subitem reads whole, and an item image draws from its image list" \
             || bad "e7: the captured frame has no list text, no item image, or the stored subitem drew short"
@@ -200,9 +203,8 @@ fi
 # A property is per-window and per-name, and a name is either a string (matched case-
 # insensitively) or an integer atom.  7zFM and comctl32 both hang state off windows this way, so a
 # table that is not per-window is a wrong answer rather than a missing one.  The frame then proves
-# DrawEdge's two bevels: on a raised edge the top-left is the light shade and the bottom-right the
-# shadow, and a sunken edge is the other way round - with the middle filled in COLOR_BTNFACE and
-# the rectangle handed back inset by two pixels on each side.
+# DrawEdge is a 1px COLOR_WINDOWFRAME border with COLOR_BTNFACE inside (flat Omarchy chrome, not a
+# Win9x bevel), and BF_ADJUST insets *r by one pixel per drawn side.
 if sel e10; then
     echo "== e10 properties and DrawEdge"
     out=$(gui_exe e10 tests/linux/gui/e10_props.c "500:close" 120); rc=$?
@@ -212,12 +214,12 @@ if sel e10; then
     elif printf '%s\n' "$out" | grep -q 'MISSING'; then bad "e10: a function it imports is still a stub"
     else
         $PY tests/linux/gui/pngcheck.py "$B/e10.png" 200x160 \
-            sample:10,25,ffffff,0 sample:11,25,ffffff,0 sample:60,10,ffffff,0 \
-            sample:109,25,a0a0a0,0 sample:108,25,a0a0a0,0 sample:60,39,a0a0a0,0 \
-            sample:10,65,a0a0a0,0 sample:109,65,ffffff,0 sample:60,51,a0a0a0,0 \
-            solid:20,20,100,30,f0f0f0 solid:20,60,100,70,f0f0f0 \
-            && ok "e10: props round-trip by string and atom, stay per-window, and DrawEdge bevels both ways" \
-            || bad "e10: the captured frame does not show the raised and sunken bevels"
+            sample:10,25,$T_BORDER,0 sample:60,10,$T_BORDER,0 sample:109,25,$T_BORDER,0 sample:60,39,$T_BORDER,0 \
+            sample:11,25,$T_BTNFACE,0 \
+            sample:10,65,$T_BORDER,0 sample:109,65,$T_BORDER,0 sample:60,50,$T_BORDER,0 sample:60,79,$T_BORDER,0 \
+            solid:20,20,100,30,$T_BTNFACE solid:20,60,100,70,$T_BTNFACE \
+            && ok "e10: props round-trip by string and atom, stay per-window, and DrawEdge is a 1px theme border" \
+            || bad "e10: the captured frame does not show the flat DrawEdge border"
     fi
 fi
 
@@ -384,7 +386,7 @@ if sel e13; then
     elif [ ! -s "$B/e13.png" ]; then bad "e13: no frame was captured"
     else
         $PY tests/linux/gui/pngcheck.py "$B/e13.png" 200x200 \
-            solid:21,121,92,124,ffffff solid:1,121,19,137,000000 sample:95,130,d4d0c8,0 \
+            solid:21,121,92,124,$T_WINDOW solid:1,121,19,137,000000 sample:95,130,$T_BTNFACE,0 \
             && ok "e13: chain-exact window/client geometry, MapWindowPoints round-trips, the combobox class creates and paints" \
             || bad "e13: the captured frame does not show the combo box"
     fi
@@ -424,6 +426,50 @@ if sel e15; then
     elif ! printf '%s\n' "$out" | grep -qx 'e15 imagelist prev 0000000000000000 get 0000000000001234'; then bad "e15: LVM_SET/GETIMAGELIST did not round-trip the small image list"
     elif ! printf '%s\n' "$out" | grep -qE '^e15 callback asked [1-9]'; then bad "e15: LVN_GETDISPINFOW was never asked for a callback image"
     else ok "e15: per-slot image lists and the LVN_GETDISPINFOW image callback"
+    fi
+fi
+
+# ---- e17: GetSysColor is the Omarchy theme ----------------------------------------------------
+# Three bands filled with GetSysColorBrush(COLOR_WINDOW / BTNFACE / HIGHLIGHT).  The printed
+# COLORREFs must match theme.c's table (omarchy_theme.py --cref) and the PNG pixels must be the
+# swapped RGB, so a missed BGR swap cannot hide.
+if sel e17; then
+    echo "== e17 Omarchy GetSysColor"
+    out=$(gui_exe e17 tests/linux/gui/e17_theme.c "400:close" 120); rc=$?
+    printf '%s\n' "$out" | grep -E '^e17 ' | tail -8
+    win_c=$($PY tests/linux/gui/omarchy_theme.py --cref window)
+    face_c=$($PY tests/linux/gui/omarchy_theme.py --cref btnface)
+    hi_c=$($PY tests/linux/gui/omarchy_theme.py --cref highlight)
+    if [ $rc -ne 0 ]; then bad "e17: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'e17 ok'; then bad "e17: the program reported failed checks"
+    elif ! printf '%s\n' "$out" | grep -qx "e17 window $win_c"; then bad "e17: COLOR_WINDOW is not the theme ($win_c)"
+    elif ! printf '%s\n' "$out" | grep -qx "e17 btnface $face_c"; then bad "e17: COLOR_BTNFACE is not the theme ($face_c)"
+    elif ! printf '%s\n' "$out" | grep -qx "e17 highlight $hi_c"; then bad "e17: COLOR_HIGHLIGHT is not the theme ($hi_c)"
+    else
+        $PY tests/linux/gui/pngcheck.py "$B/e17.png" 200x120 \
+            solid:0,0,200,40,$T_WINDOW \
+            solid:0,40,200,80,$T_BTNFACE \
+            solid:0,80,200,120,$T_HIGHLIGHT \
+            && ok "e17: GetSysColor/GetSysColorBrush match the Omarchy theme, and the frame is those colours" \
+            || bad "e17: the captured frame is not the theme's window/face/highlight bands"
+    fi
+fi
+
+# ---- e18: DPI queries and resized_logical-style client size ----------------------------------
+# An unaware process is 96 dpi.  SetProcessDPIAware plus DAISY_DPI=2 (a session the offscreen
+# driver cannot measure) makes GetDpiForSystem/GetDpiForWindow answer 192.  The client of a
+# 200x120 window stays 200x120: offscreen has no compositor, which is the 1:1 frame plat.c
+# documents for DAISY_DPI, the same resized_logical path a real HiDPI session feeds with pixels.
+if sel e18; then
+    echo "== e18 DPI"
+    out=$(gui_exe e18 tests/linux/gui/e18_dpi.c "400:close" 120 DAISY_DPI=2); rc=$?
+    printf '%s\n' "$out" | grep -E '^e18 ' | tail -6
+    if [ $rc -ne 0 ]; then bad "e18: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'e18 ok'; then bad "e18: the program reported failed checks"
+    elif ! printf '%s\n' "$out" | grep -qx 'e18 unaware dpi 96'; then bad "e18: unaware GetDpiForSystem is not 96"
+    elif ! printf '%s\n' "$out" | grep -qx 'e18 aware dpi 192'; then bad "e18: DAISY_DPI=2 did not make GetDpiForSystem 192"
+    elif ! printf '%s\n' "$out" | grep -qx 'e18 window dpi 192 client 200 x 120'; then bad "e18: GetDpiForWindow/client size"
+    else ok "e18: unaware is 96 dpi, aware+DAISY_DPI=2 is 192, client stays the logical 200x120"
     fi
 fi
 
@@ -480,12 +526,12 @@ if sel 7zfm; then
                 #   list view  rows 96..499 white rows: the archive's entries with icons
                 #   status bar rows 556..575 face colour with text
                 if $PY tests/linux/gui/pngcheck.py "$ZX/$path.png" 768x576 \
-                        count:0,0,768,16,d4d0c8,1000 \
-                        ink:0,0,768,16,d4d0c8,40 \
-                        count:0,24,768,48,f0f0f0,10000 \
-                        count:0,56,768,80,ffffff,1000 \
+                        count:0,0,768,16,$T_MENUBAR,1000 \
+                        ink:0,0,768,16,$T_MENUBAR,40 \
+                        count:0,24,768,48,$T_BTNFACE,10000 \
+                        count:0,56,768,80,$T_WINDOW,1000 \
                         diff:0,56,768,80,000000,1000 \
-                        count:0,96,768,500,ffffff,100000 \
+                        count:0,96,768,500,$T_WINDOW,100000 \
                         diff:0,556,768,576,000000,1000; then
                     ok "7zfm/$path: exit 0, no MISSING, 768x576 shot with the menu bar, the face-coloured toolbar/path band, the list view's rows and the status bar"
                 else bad "7zfm/$path: the shot's regions are wrong"

@@ -150,6 +150,15 @@ int  lp_dpi(void);                        /* the same for the process: GetDpiFor
 void lp_desktop(int *w, int *h);          /* the primary display, in the process's ruler */
 void lp_dpi_manifest(void);               /* the program's own RT_MANIFEST, read before its first window */
 
+/* ---- Omarchy theme (theme.c) ----
+ * GetSysColor's table, filled from ~/.local/state/omarchy/current/theme/colors.toml (or DAISY_THEME).
+ * COLORREF is 0x00BBGGRR; lg_syscolor_rgb is the same colour in the layer's 0x00RRGGBB pixels. */
+uint32_t lg_syscolor(int i);
+uint32_t lg_syscolor_rgb(int i);
+uint32_t lg_cref_rgb(uint32_t cref);      /* swap COLORREF <-> framebuffer RGB (an involution) */
+int  lg_theme_loaded(void);               /* 1 when a colors.toml was found */
+void lg_theme_poll(void);                 /* reload if the file changed; dirties every window */
+
 /* shared helpers (u32.c) */
 int16_t lg_i16(int64_t v);
 int lg_trace(void);

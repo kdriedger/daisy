@@ -2,7 +2,7 @@
  * name on another window is a different value, a repeated SetPropW replaces instead of adding, and
  * RemovePropW hands the value back.  7zFM and comctl32 hang state off windows this way (7zFM reads
  * back props comctl32 sets), so a table that is not per-window is a wrong answer, not a missing one.
- * Then DrawEdge draws a raised and a sunken border, and the frame shows the two bevels.
+ * Then DrawEdge draws a 1px theme border (raised and sunken look the same: Omarchy chrome is flat).
  */
 #include "win32mini.h"
 
@@ -69,7 +69,7 @@ static LRESULT __stdcall wndproc(HWND h, u32 m, WPARAM wp, LPARAM lp) {
         RECT a = {10, 10, 110, 40}, b = {10, 50, 110, 80};
         DrawEdge(dc, &a, EDGE_RAISED, BF_RECT | BF_MIDDLE);
         DrawEdge(dc, &b, EDGE_SUNKEN, BF_RECT | BF_MIDDLE | BF_ADJUST);
-        if (b.l != 12 || b.t != 52 || b.r != 108 || b.b != 78)
+        if (b.l != 11 || b.t != 51 || b.r != 109 || b.b != 79)
             printf("e10 FAIL BF_ADJUST %d %d %d %d\n", b.l, b.t, b.r, b.b), g_bad = 1;
         EndPaint(h, &ps);
         return 0;
