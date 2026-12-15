@@ -1,14 +1,22 @@
 # 7zFM as a native Omarchy app
 
 Goal: 7-Zip File Manager under `w64/linux` looks indistinguishable from a native Omarchy (Hyprland)
-app.  Each item is done only when a frame/pixel assertion or a suite rung proves it.  Screenshots
-live in `docs/omarchy-native/`.
+app, then the same look and a working UI for CPU-Z and a short list of other Win32 programs.
+Each item is done only when a frame/pixel assertion or a suite rung proves it.  Screenshots live
+in `docs/omarchy-native/`.
+
+Phases, strictly in order:
+1. Omarchy-native look (the queue below).
+2. CPU-Z fully working (every tab, real values, clean exit, Omarchy look, frame tests).
+3. Convert and test more apps from `/mnt/windows` (read-only): CrystalDiskMark7, Notepad,
+   Character Map, Regedit; stretch VLC / qBittorrent.
 
 Status: `[ ]` open, `[x]` done (with the commit), `[~]` partial.
 
 Theme on this machine (2026-12-15): **Tokyo Night**.  Palette is
 `~/.local/state/omarchy/current/theme/colors.toml` (generated from `/usr/share/omarchy/themes/tokyo-night/`).
-UI font: **JetBrainsMono Nerd Font** at alacritty size 9.  Hyprland active border: `#7aa2f7`.
+UI font: **JetBrainsMono Nerd Font** at alacritty size 9 (`fc-match monospace`, same as
+`omarchy font current`).  Hyprland active border: `#7aa2f7`.
 
 Before frame (Win9x chrome, captured before any of this work): `docs/omarchy-native/before-7zfm.png`
 — beige menu `d4d0c8`, white list `ffffff`, 3D-looking status/header, Liberation-style sans.
@@ -50,11 +58,16 @@ Before frame (Win9x chrome, captured before any of this work): `docs/omarchy-nat
    window stays 200x120 (the 1:1 frame `plat.c` documents for `DAISY_DPI`).
    Proof: `e18`.
 
-6. `[ ]` **Font: JetBrainsMono Nerd Font (or the current Omarchy UI/monospace font) at the right size, antialiased, for every control.**
-   `lg_font` still hardcodes Liberation Sans at -12.  Alacritty is JetBrainsMono Nerd Font size 9
-   (~12 px at 96 dpi, so the size is already right; the family is not).  `CreateFontIndirectW`
-   ignores the face name.  Measurable: a glyph bbox / coverage sample of "File" on the menu bar
-   that matches `fc-match "JetBrainsMono Nerd Font"`, and e8's mnemonic x-position remeasured.
+6. `[x]` **Font: JetBrainsMono Nerd Font (or the current Omarchy UI/monospace font) at the right size, antialiased, for every control.**
+   `lg_font` resolves the family through fontconfig (the same `monospace` alias `omarchy font current`
+   prints).  Empty / stock / generic Win32 faces (MS Shell Dlg, Tahoma, Segoe UI, Arial, Consolas, …)
+   all map there; `CreateFontIndirectW` keeps `lfFaceName` at LOGFONTW +28; rasterisation is
+   `FT_LOAD_TARGET_NORMAL` grayscale AA.  Size stays -12 (alacritty 9 pt at 96 dpi).
+   `DAISY_FONT` / `DAISY_FONT_FAMILY` override like `DAISY_THEME`.
+   Proof: `e19` prints `GetTextFaceW` = `JetBrainsMono Nerd Font`, `i_w == m_w == 7` (mono),
+   File advance 28, CreateFontIndirectW round-trips `DaisyTestFace`, and the PNG has glyph ink plus
+   73 blended face/text pixels.  `e8` mnemonic band remeasured around Help at x 60
+   (`8 + 28 + 16 + 8`).  `docs/omarchy-native/after-e19.png`, `after-e8.png`, `after-7zfm.png`.
 
 7. `[ ]` **Thin scrollbars in theme colours.**
    This layer stores SB_HORZ/SB_VERT state but draws no bar.  comctl32 may draw its own through
@@ -99,4 +112,28 @@ bash tests/linux/gui/run.sh
 bash tests/linux/gui/run.sh 7zfm   # needs /tmp/7zip/7zFM.exe
 ```
 
-`e17` is the colour contract.  `e18` is the DPI contract.  `e8`/`e10`/`e13`/`7zfm` are the chrome.
+`e17` is the colour contract.  `e18` is the DPI contract.  `e19` is the font contract.
+`e8`/`e10`/`e13`/`7zfm` are the chrome.
+
+## Phase 2 — CPU-Z
+
+Source: `/mnt/windows/Program Files/CPUID` (copy the binaries into this worktree's ignored
+`build/` dir; never write on `/mnt/windows`).  Main worktree `~/src/daisy-linux` has an unfinished
+`gui-cpuz` attempt that may be read, not copied over this tree's files.
+
+- `[ ]` CPU-Z launches under `w64/linux`, no crash, clean exit.
+- `[ ]` Every tab renders with real values (CPU, Caches, Mainboard, Memory, SPD, Graphics, Bench, About).
+- `[ ]` Omarchy look (theme colours, JetBrainsMono, flat chrome) with frame tests in `tests/linux/gui`.
+- `[ ]` Scripted input walks the tabs; `DAISY_SHOT` PNGs in `docs/omarchy-native/cpuz-*.png`.
+
+## Phase 3 — more Win32 apps (`/mnt/windows` is read-only)
+
+For each app: launches, main UI and every menu/dialog in the Omarchy look, core functions work
+(scripted input), clean exit, a rung in `tests/linux/gui`.  Skip (and say why) if it is
+.NET/UWP/Electron or would need disk/network side effects.
+
+- `[ ]` **CrystalDiskMark7** — only ever benchmark a temp file under `/tmp`, never a real disk.
+- `[ ]` **Notepad** — `notepad.exe` from System32 or SysWOW64; if it is the UWP stub, the classic one.
+- `[ ]` **Character Map** — `charmap.exe`.
+- `[ ]` **Regedit** — only against DAISY's own emulated registry, never the real Windows hive.
+- `[ ]` Stretch: **VLC** (VideoLAN), **qBittorrent**.

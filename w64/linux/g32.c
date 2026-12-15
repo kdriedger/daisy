@@ -9,6 +9,7 @@
 #include "linux/lgui.h"
 #include <ft2build.h>
 #include FT_FREETYPE_H
+#include <fontconfig/fontconfig.h>
 #include <math.h>
 
 void *w64_native_fn(const char *, const char *);   /* another DLL's export by name, bridged by the loader */
@@ -17,7 +18,7 @@ void *w64_native_fn(const char *, const char *);   /* another DLL's export by na
 #define GK_BRUSH 2
 #define GK_PEN 3
 #define GK_FONT 4
-typedef struct gobj { int kind, w, h, bpp, stride; uint32_t *px; uint32_t color; int used; uint32_t pal[256]; int npal; struct gobj *next; } gobj;
+typedef struct gobj { int kind, w, h, bpp, stride; uint32_t *px; uint32_t color; int used; uint32_t pal[256]; int npal; uint16_t face[32]; struct gobj *next; } gobj;
 
 typedef struct lgd {
     int magic;
@@ -80,36 +81,156 @@ int lg_fill_rect(void *dc, int x, int y, int w, int h, uint32_t color) {
     d->dirty = 1; return 1;
 }
 
-/* ---- text: FreeType ---- */
+/* ---- text: FreeType, family from fontconfig (Omarchy's monospace is the UI font) ----
+ * Stock / empty / generic Win32 faces (MS Shell Dlg, Tahoma, Segoe UI, Arial, Consolas, ...)
+ * resolve to the same family `omarchy font current` reports: fontconfig's monospace.  A program
+ * that names a real family still gets a fontconfig match, falling back to that Omarchy face.
+ * Rasterisation is grayscale antialiased (FT_LOAD_TARGET_NORMAL); DAISY_FONT is a file override
+ * and DAISY_FONT_FAMILY a family override, matching DAISY_THEME for colours. */
 static FT_Library g_ft;
 static struct { int height, weight, italic; uint16_t face[32]; FT_Face ft; } g_fonts[32]; static int g_nfont;
-static const char *font_file(int weight, int italic) {
-    static const int bold = 0, ita = 0; (void)bold; (void)ita;
+#define FT_LOAD_UI (FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL)
+
+static void u16cpy(uint16_t *o, const uint16_t *s) {
+    int i = 0;
+    if (s) for (; s[i] && i < 31; i++) o[i] = s[i];
+    o[i] = 0;
+}
+static void u8_to_u16(uint16_t *o, const char *s) {
+    int i = 0;
+    if (s) for (; s[i] && i < 31; i++) o[i] = (uint8_t)s[i];
+    o[i] = 0;
+}
+static void u16_to_u8(char *o, const uint16_t *s, int n) {
+    int i = 0, j = 0;
+    for (; s && s[i] && j < n - 1; i++) {
+        unsigned c = s[i];
+        if (c < 0x80) o[j++] = (char)c;
+        else if (c < 0x800 && j < n - 2) { o[j++] = (char)(0xc0 | (c >> 6)); o[j++] = (char)(0x80 | (c & 63)); }
+        else if (j < n - 3) { o[j++] = (char)(0xe0 | (c >> 12)); o[j++] = (char)(0x80 | ((c >> 6) & 63)); o[j++] = (char)(0x80 | (c & 63)); }
+    }
+    o[j] = 0;
+}
+static int u16eq_i(const uint16_t *a, const uint16_t *b) {
+    for (int i = 0; i < 32; i++) {
+        unsigned ca = a ? a[i] : 0, cb = b ? b[i] : 0;
+        if (ca >= 'A' && ca <= 'Z') ca += 32;
+        if (cb >= 'A' && cb <= 'Z') cb += 32;
+        if (ca != cb) return 0;
+        if (!ca) return 1;
+    }
+    return 1;
+}
+static int ascii_ieq(const char *a, const char *b) {
+    for (; *a || *b; a++, b++) {
+        unsigned ca = (unsigned char)*a, cb = (unsigned char)*b;
+        if (ca >= 'A' && ca <= 'Z') ca += 32;
+        if (cb >= 'A' && cb <= 'Z') cb += 32;
+        if (ca != cb) return 0;
+    }
+    return 1;
+}
+static int generic_win_face(const char *fam) {
+    static const char *n[] = {
+        "", "ms shell dlg", "ms shell dlg 2", "ms sans serif", "microsoft sans serif",
+        "tahoma", "segoe ui", "segoe ui variable", "system", "default gui font",
+        "arial", "helvetica", "sans-serif", "ms gothic", "courier", "courier new",
+        "consolas", "lucida console", "fixedsys", "terminal", "oem", "modern",
+        "monospace", 0
+    };
+    for (int i = 0; n[i]; i++) if (ascii_ieq(fam, n[i])) return 1;
+    return 0;
+}
+static int fc_ok(void) { static int once, ok; if (!once) { once = 1; ok = FcInit() ? 1 : 0; } return ok; }
+static int fc_get(const char *query, const char *want_family, int weight, int italic, char *fam_out, int fam_n, char *file_out, int file_n) {
+    if (!fc_ok() || !query || !*query) return 0;
+    FcPattern *pat = FcNameParse((const FcChar8 *)query);
+    if (!pat) pat = FcPatternCreate();
+    if (!pat) return 0;
+    if (want_family && *want_family) FcPatternAddString(pat, FC_FAMILY, (const FcChar8 *)want_family);
+    FcPatternAddInteger(pat, FC_SLANT, italic ? FC_SLANT_ITALIC : FC_SLANT_ROMAN);
+    FcPatternAddInteger(pat, FC_WEIGHT, weight >= 700 ? FC_WEIGHT_BOLD : weight >= 600 ? FC_WEIGHT_DEMIBOLD : FC_WEIGHT_REGULAR);
+    FcPatternAddBool(pat, FC_ANTIALIAS, FcTrue);
+    FcConfigSubstitute(NULL, pat, FcMatchPattern);
+    FcDefaultSubstitute(pat);
+    FcResult res;
+    FcPattern *m = FcFontMatch(NULL, pat, &res);
+    FcPatternDestroy(pat);
+    if (!m) return 0;
+    int ok = 0;
+    FcChar8 *s = 0;
+    if (fam_out && fam_n > 0 && FcPatternGetString(m, FC_FAMILY, 0, &s) == FcResultMatch && s) {
+        snprintf(fam_out, fam_n, "%s", (char *)s);
+        ok = 1;
+    }
+    s = 0;
+    if (file_out && file_n > 0 && FcPatternGetString(m, FC_FILE, 0, &s) == FcResultMatch && s) {
+        snprintf(file_out, file_n, "%s", (char *)s);
+        ok = 1;
+    }
+    FcPatternDestroy(m);
+    return ok;
+}
+/* The family `omarchy font current` prints: fontconfig's monospace, first alias. */
+static const char *omarchy_family(void) {
+    static char fam[128];
+    static int got;
+    if (got) return fam;
+    const char *env = getenv("DAISY_FONT_FAMILY");
+    if (env && *env) { snprintf(fam, sizeof fam, "%s", env); got = 1; return fam; }
+    if (fc_get("monospace", 0, 400, 0, fam, sizeof fam, 0, 0) && fam[0]) { got = 1; return fam; }
+    snprintf(fam, sizeof fam, "Liberation Sans");
+    got = 1;
+    return fam;
+}
+static const char *fallback_file(int weight, int italic) {
     if (weight >= 600 && italic) return "/usr/share/fonts/liberation/LiberationSans-BoldItalic.ttf";
     if (weight >= 600) return "/usr/share/fonts/liberation/LiberationSans-Bold.ttf";
     if (italic) return "/usr/share/fonts/liberation/LiberationSans-Italic.ttf";
     return "/usr/share/fonts/liberation/LiberationSans-Regular.ttf";
 }
-static FT_Face face_for(int height, int weight, int italic) {
-    static const char *envp;
+static void resolve_family(const uint16_t *face, char *o, int n) {
+    char req[128];
+    u16_to_u8(req, face, sizeof req);
+    if (!req[0] || generic_win_face(req)) snprintf(o, n, "%s", omarchy_family());
+    else snprintf(o, n, "%s", req);
+}
+static FT_Face face_for(int height, int weight, int italic, const uint16_t *face) {
+    uint16_t key[32];
+    if (face && face[0]) u16cpy(key, face);
+    else u8_to_u16(key, omarchy_family());
     if (!g_ft && FT_Init_FreeType(&g_ft)) return 0;
     for (int i = 0; i < g_nfont; i++)
-        if (g_fonts[i].height == height && g_fonts[i].weight == weight && g_fonts[i].italic == italic) return g_fonts[i].ft;
+        if (g_fonts[i].height == height && g_fonts[i].weight == weight && g_fonts[i].italic == italic && u16eq_i(g_fonts[i].face, key))
+            return g_fonts[i].ft;
     if (g_nfont == 32) return g_fonts[0].ft;
-    const char *path = envp ? envp : font_file(weight, italic);
+    char path[1024] = {0};
+    const char *env = getenv("DAISY_FONT");
+    if (env && *env && strchr(env, '/')) snprintf(path, sizeof path, "%s", env);
+    else {
+        char fam[128];
+        resolve_family(key, fam, sizeof fam);
+        if (!fc_get(fam, 0, weight, italic, 0, 0, path, sizeof path) || !path[0])
+            snprintf(path, sizeof path, "%s", fallback_file(weight, italic));
+    }
     FT_Face f = 0;
     if (FT_New_Face(g_ft, path, 0, &f)) {
-        path = "/usr/share/fonts/TTF/OpenSans-Regular.ttf";
-        if (FT_New_Face(g_ft, path, 0, &f)) return 0;
+        if (FT_New_Face(g_ft, fallback_file(weight, italic), 0, &f))
+            if (FT_New_Face(g_ft, "/usr/share/fonts/TTF/OpenSans-Regular.ttf", 0, &f))
+                return 0;
     }
-    g_fonts[g_nfont].height = height; g_fonts[g_nfont].weight = weight; g_fonts[g_nfont].italic = italic; g_fonts[g_nfont].ft = f;
+    g_fonts[g_nfont].height = height;
+    g_fonts[g_nfont].weight = weight;
+    g_fonts[g_nfont].italic = italic;
+    u16cpy(g_fonts[g_nfont].face, key);
+    g_fonts[g_nfont].ft = f;
     return g_fonts[g_nfont++].ft;
 }
 void *lg_font(int height, int weight, int italic, const uint16_t *face) {
     gobj *o = obj_new(GK_FONT);
-    o->h = height; o->color = (uint32_t)weight; o->bpp = italic ? 1 : 0;
-    for (int i = 0; face && face[i] && i < 31; i++) o->px = (uint32_t *)(uintptr_t)0;   /* face name: family selection is by weight/slant here */
-    o->w = 0;
+    o->h = height; o->color = (uint32_t)weight; o->bpp = italic ? 1 : 0; o->w = 0;
+    if (face && face[0]) u16cpy(o->face, face);
+    else u8_to_u16(o->face, omarchy_family());
     return o;
 }
 static int font_px(gobj *f) {
@@ -120,9 +241,15 @@ static int font_px(gobj *f) {
 static FT_Face font_face(gdc *d) {
     gobj *f = d && d->font ? d->font : 0;
     int h = f ? f->h : -12, w = f ? (int)f->color : 400, it = f ? f->bpp : 0;
-    FT_Face ft = face_for(h, w, it);
+    FT_Face ft = face_for(h, w, it, f ? f->face : 0);
     if (ft) FT_Set_Pixel_Sizes(ft, 0, (FT_UInt)font_px(f));
     return ft;
+}
+static const uint16_t *font_face_name(gdc *d) {
+    static uint16_t def[32];
+    if (d && d->font && d->font->face[0]) return d->font->face;
+    u8_to_u16(def, omarchy_family());
+    return def;
 }
 static uint16_t g_cp_of(const uint16_t *s, int i, int *len) {
     uint16_t c = s[i];
@@ -152,7 +279,7 @@ static int text_out(gdc *d, int x, int y, const uint16_t *s, int n, const int32_
         if (cp == '\r') continue;
         if (cp == '\n') { penx = x; basey += font_px(d->font) + 2; continue; }
         long adv = glyph_advance(ft, cp);
-        if (!ft || FT_Load_Char(ft, cp, FT_LOAD_RENDER)) { penx += adv ? (int)adv : 6; continue; }
+        if (!ft || FT_Load_Char(ft, cp, FT_LOAD_UI)) { penx += adv ? (int)adv : 6; continue; }
         FT_GlyphSlot g = ft->glyph;
         int gx = penx + g->bitmap_left, gy = basey - g->bitmap_top;
         if (d->bkmode == 2) {
@@ -309,9 +436,23 @@ G(GetStockObject, void *, int i) {
 }
 G(DeleteObject, int, void *h) { gobj *o = obj_of(h); if (o) obj_del(o); return 1; }
 G(CreateFontW, void *, int h, int w, int e, int o, int wt, uint32_t it, uint32_t u, uint32_t s, uint32_t cs, uint32_t op, uint32_t cp, uint32_t q, uint32_t pf, const uint16_t *f) { return lg_font(h, wt, it != 0, f); }
-G(CreateFontA, void *, int h, int w, int e, int o, int wt, uint32_t it, uint32_t u, uint32_t s, uint32_t cs, uint32_t op, uint32_t cp, uint32_t q, uint32_t pf, const char *f) { return lg_font(h, wt, it != 0, 0); }
-G(CreateFontIndirectW, void *, const uint8_t *l) { int32_t h = -12; int32_t wt = 400; if (l) { memcpy(&h, l, 4); memcpy(&wt, l + 16, 4); } return lg_font(h, wt, l ? l[20] : 0, 0); }
-G(CreateFontIndirectA, void *, const uint8_t *l) { int32_t h = -12, wt = 400; if (l) { memcpy(&h, l, 4); memcpy(&wt, l + 16, 4); } return lg_font(h, wt, l ? l[20] : 0, 0); }
+G(CreateFontA, void *, int h, int w, int e, int o, int wt, uint32_t it, uint32_t u, uint32_t s, uint32_t cs, uint32_t op, uint32_t cp, uint32_t q, uint32_t pf, const char *c) {
+    uint16_t f[32] = {0};
+    if (c) for (int i = 0; i < 31 && c[i]; i++) f[i] = (uint8_t)c[i];
+    return lg_font(h, wt, it != 0, f);
+}
+G(CreateFontIndirectW, void *, const uint8_t *l) {
+    int32_t h = -12, wt = 400;
+    const uint16_t *face = 0;
+    if (l) { memcpy(&h, l, 4); memcpy(&wt, l + 16, 4); face = (const uint16_t *)(l + 28); }
+    return lg_font(h, wt, l ? l[20] : 0, face);
+}
+G(CreateFontIndirectA, void *, const uint8_t *l) {
+    int32_t h = -12, wt = 400;
+    uint16_t f[32] = {0};
+    if (l) { memcpy(&h, l, 4); memcpy(&wt, l + 16, 4); for (int i = 0; i < 31 && l[28 + i]; i++) f[i] = l[28 + i]; }
+    return lg_font(h, wt, l ? l[20] : 0, f);
+}
 G(AddFontMemResourceEx, void *, const void *p, uint32_t n, void *r, uint32_t *count) { if (count) *count = 0; return (void *)0x4600; }
 G(RemoveFontMemResourceEx, int, void *h) { return 1; }
 G(CreateCompatibleDC, void *, gdc *s) { gdc *d = dc_new(); if (s && s->font) d->font = s->font; return d; }
@@ -401,6 +542,18 @@ G(GetTextMetricsW, int, gdc *d, uint8_t *tm) {
     return 1;
 }
 G(GetTextMetricsA, int, gdc *d, uint8_t *tm) { return w_gdi32_GetTextMetricsW(d, tm); }
+G(GetTextFaceW, int, gdc *d, int n, uint16_t *o) {
+    const uint16_t *f = font_face_name(d);
+    int k = 0; while (f[k]) k++;
+    if (o && n > 0) { int m = k < n - 1 ? k : n - 1; if (m > 0) memcpy(o, f, (size_t)m * 2); o[m] = 0; }
+    return k + 1;
+}
+G(GetTextFaceA, int, gdc *d, int n, char *o) {
+    const uint16_t *f = font_face_name(d);
+    int k = 0; while (f[k]) k++;
+    if (o && n > 0) { int m = k < n - 1 ? k : n - 1; for (int i = 0; i < m; i++) o[i] = f[i] < 128 ? (char)f[i] : '?'; o[m] = 0; }
+    return k + 1;
+}
 /* TranslateCharsetInfo: the charset <-> code page table, as GDI publishes it.  The argument is
  * overloaded by flags: with TCI_SRCCODEPAGE (2) the input is a code page id, with TCI_SRCCHARSET
  * (1) a charset value, and with TCI_SRCFONTSIG (3) a FONTSIGNATURE.  What callers (comctl32's font
@@ -707,6 +860,10 @@ G(GetObjectW, int, void *h, int n, void *o) {
         if (p && n >= 4) { int32_t hh = b->h; memcpy(p + 0, &hh, 4); }
         if (p && n >= 20) { int32_t wt = (int32_t)b->color; memcpy(p + 16, &wt, 4); }
         if (p && n >= 24) p[20] = (uint8_t)(b->bpp ? 1 : 0);
+        if (p && n > 28) {
+            int nb = n - 28; if (nb > 64) nb = 64;
+            memcpy(p + 28, b->face, (size_t)nb);
+        }
         return 92;
     }
     if (b->kind != GK_BMP) return 0;

@@ -13,7 +13,8 @@ mkdir -p $B $X
 # T_WINDOW / T_MENUBAR / T_HIGHLIGHT / ... : the same GetSysColor map theme.c uses, so a PNG
 # assertion names a theme colour instead of a Win9x beige.  Classic table if no colors.toml.
 eval "$($PY tests/linux/gui/omarchy_theme.py --export)"
-IMPL="e1 e2 e3 e4 e5 e6 e7 e8 e10 e11 e12 e13 e14 e15 e16 e17 e18 7zfm"             # a milestone is only green when its section below exists
+eval "$($PY tests/linux/gui/omarchy_font.py --export)"
+IMPL="e1 e2 e3 e4 e5 e6 e7 e8 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 7zfm"         # a milestone is only green when its section below exists
 want="${*:-${IMPL% 7zfm}}"                                             # 7zfm needs a real 7zFM.exe, so it is opt-in
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
@@ -143,15 +144,16 @@ if sel e8; then
     elif ! printf '%s\n' "$out" | grep -qx 'e8 command 1 id 102 keys 0'; then
         printf '%s\n' "$out" | grep -E '^e8 ' | tail -6; bad "e8 alt: Alt+F + Return did not take File > Open"
     else ok "e8: Alt+F opens File's popup, Return takes Open, WM_SYSKEYDOWN swallowed"; fi
-    # the bar draws "File", not "&File": the '&' is the mnemonic marker, never a glyph.  Measured
-    # on the frame: with "&File"/"&Help" the Help text starts at x 62, with the '&'s drawn it starts
-    # at 69 (each '&' plus its gap is 7 px) - so the band 62..66 must hold Help's first glyph.
+    # the bar draws "File", not "&File": the '&' is the mnemonic marker, never a glyph.  Help's
+    # first glyph sits at 8 + width("File") + 16 + 8.  Liberation Sans put that at 62; a 12 px
+    # mono face is within a few pixels of the same, so the 58..70 band holds Help either way
+    # and would miss it if the '&'s were painted (they add ~7 px and push Help to 69+).
     out=$(gui_exe e8 tests/linux/gui/e8_menu.c "300:move:60,50 560:close" 120); rc=$?
     if [ $rc -ne 0 ]; then bad "e8 mnemonic: exit $rc"
     else
         $PY tests/linux/gui/pngcheck.py "$B/e8.png" 320x200 \
-            ink:62,0,67,20,$T_MENUBAR,5 \
-            absent:69,0,75,20,000000 \
+            ink:58,0,70,20,$T_MENUBAR,5 \
+            absent:80,0,90,20,000000 \
             && ok "e8: the bar paints the label's glyphs, with the '&' stripped" \
             || bad "e8 mnemonic: the bar drew the '&' as a glyph, shifting the labels right"
     fi
@@ -470,6 +472,37 @@ if sel e18; then
     elif ! printf '%s\n' "$out" | grep -qx 'e18 aware dpi 192'; then bad "e18: DAISY_DPI=2 did not make GetDpiForSystem 192"
     elif ! printf '%s\n' "$out" | grep -qx 'e18 window dpi 192 client 200 x 120'; then bad "e18: GetDpiForWindow/client size"
     else ok "e18: unaware is 96 dpi, aware+DAISY_DPI=2 is 192, client stays the logical 200x120"
+    fi
+fi
+
+# ---- e19: the Omarchy UI/monospace font, antialiased -----------------------------------------
+# GetTextFaceW on a fresh DC and on DEFAULT_GUI_FONT is fontconfig's monospace family (the same
+# string `omarchy font current` prints).  CreateFontIndirectW stores lfFaceName at LOGFONTW +28.
+# The frame is "File" in COLOR_MENUTEXT on COLOR_MENUBAR: glyph ink, plus antialiased edges
+# (pixels that are a blend of face and text, which a 1-bit blit would not produce).
+if sel e19; then
+    echo "== e19 Omarchy font"
+    out=$(gui_exe e19 tests/linux/gui/e19_font.c "400:close" 120); rc=$?
+    printf '%s\n' "$out" | grep -E '^e19 ' | tail -8
+    fam=$($PY tests/linux/gui/omarchy_font.py family)
+    if [ $rc -ne 0 ]; then bad "e19: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'e19 ok'; then bad "e19: the program reported failed checks"
+    elif ! printf '%s\n' "$out" | grep -qx "e19 face $fam"; then
+        printf '%s\n' "$out" | grep -E '^e19 face '; bad "e19: GetTextFaceW is not '$fam'"
+    elif ! printf '%s\n' "$out" | grep -qx "e19 stock $fam"; then bad "e19: DEFAULT_GUI_FONT is not '$fam'"
+    elif ! printf '%s\n' "$out" | grep -qx 'e19 indirect DaisyTestFace'; then bad "e19: CreateFontIndirectW did not keep lfFaceName"
+    else
+        iw=$(printf '%s\n' "$out" | sed -n 's/^e19 i_w \([0-9]*\) m_w \([0-9]*\)$/\1/p')
+        mw=$(printf '%s\n' "$out" | sed -n 's/^e19 i_w \([0-9]*\) m_w \([0-9]*\)$/\2/p')
+        if [ "$T_FONT_MONO" = 1 ] && [ -n "$iw" ] && [ "$iw" != "$mw" ]; then
+            bad "e19: Omarchy font is monospace but i_w $iw != m_w $mw"
+        elif $PY tests/linux/gui/pngcheck.py "$B/e19.png" 200x80 \
+                count:0,0,200,40,$T_MENUBAR,2000 \
+                ink:8,4,80,36,$T_MENUBAR,20 \
+                partial:8,4,80,36,$T_MENUBAR,$T_MENUTEXT,8; then
+            ok "e19: GetTextFaceW is $fam, CreateFontIndirectW round-trips, File is inked and antialiased"
+        else bad "e19: the captured frame has no File glyphs or no antialiased edges"
+        fi
     fi
 fi
 

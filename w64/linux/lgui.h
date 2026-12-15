@@ -134,7 +134,7 @@ int  lg_text(void *dc, int x, int y, const uint16_t *s, int n);
 int  lg_text_size(void *dc, const uint16_t *s, int n, int32_t *o);   /* w,h of a run in the DC's font */
 void lg_text_colors(void *dc, uint32_t fg, uint32_t bk);
 void lg_dc_font(void *dc, void *f);          /* the DC's selected font (gdi32 SelectObject's GK_FONT) */
-void *lg_font(int height, int weight, int italic, const uint16_t *face);
+void *lg_font(int height, int weight, int italic, const uint16_t *face);  /* empty face: Omarchy UI/monospace */
 int32_t *lg_rect(int32_t *r, int l, int t, int rr, int b);
 
 /* ---- DPI (plat.c) ----
