@@ -141,7 +141,7 @@ Source: `/mnt/windows/Program Files/CPUID` (copy the binaries into this worktree
 `build/` dir; never write on `/mnt/windows`).  Main worktree `~/src/daisy-linux` has an unfinished
 `gui-cpuz` attempt that may be read, not copied over this tree's files.
 
-- `[x]` CPU-Z launches under `w64/linux`, no crash, clean exit.
+- `[x]` CPU-Z launches under `w64/linux`, no crash, clean exit. (`059b2f2`)
   CPU-Z 1.98 from `/mnt/windows` (copied to `build/linux/gui/cpuz-src/`).  MFC
   `CreateDlgIndirect` now reaches `CreateDialogIndirectParamW`: `InitNetworkAddressControl`
   is a shell32 export MFC ENSUREs, `WH_CBT` attaches the `CWnd` before `WM_NCCREATE`,
@@ -149,17 +149,17 @@ Source: `/mnt/windows/Program Files/CPUID` (copy the binaries into this worktree
   faults on a bad handle.  Driver probe `0x5003` and a "Mutex not created" box are
   auto-dismissed (`MessageBox` YESNO → IDNO).  `ExitProcess(0)`.
   Proof: `bash tests/linux/gui/run.sh cpuz`.
-- `[~]` Every tab renders with real values (CPU, Caches, Mainboard, Memory, SPD, Graphics, Bench, About).
+- `[~]` Every tab renders with real values (CPU, Caches, Mainboard, Memory, SPD, Graphics, Bench, About). (`059b2f2`)
   The main `#32770` (dialog 102) and per-tab child dialogs create; `GetDlgItem` finds
   their controls; VK_RIGHT walks `SysTabControl32`.  CPU tab shows Cores/Threads = 1
   (this host).  Brand string, clocks, caches, and DMI/board fields stay empty: the
   Windows driver is not there (`0x5003`) and CPU-Z's named mutex setup failed.  Still
   to fill from CPUID / `/proc` without the driver.
-- `[x]` Omarchy look (theme colours, JetBrainsMono, flat chrome) with frame tests in `tests/linux/gui`.
+- `[x]` Omarchy look (theme colours, JetBrainsMono, flat chrome) with frame tests in `tests/linux/gui`. (`059b2f2`)
   `e22` proves Button / Static / `#32770` / `SysTabControl32` / `CreateDialogIndirectParamW`
   against `$T_BTNFACE`.  `run.sh cpuz` samples the 467x433 shot as `$T_BTNFACE` (`#24283b`)
   with glyph ink and no Win9x beige `d4d0c8`.
-- `[x]` Scripted input walks the tabs; `DAISY_SHOT` PNGs in `docs/omarchy-native/cpuz-*.png`.
+- `[x]` Scripted input walks the tabs; `DAISY_SHOT` PNGs in `docs/omarchy-native/cpuz-*.png`. (`059b2f2`)
   `cpuz-cpu.png` (CPU tab), `cpuz-mainboard.png` (one VK_RIGHT).  `e22` frame:
   `docs/omarchy-native/after-e22.png`.
 
