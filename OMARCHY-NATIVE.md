@@ -15,7 +15,7 @@ Before frame (Win9x chrome, captured before any of this work): `docs/omarchy-nat
 
 ## The queue
 
-1. `[x]` **GetSysColor / GetSysColorBrush read the Omarchy theme.**
+1. `[x]` **GetSysColor / GetSysColorBrush read the Omarchy theme.** (`35cac3d`)
    Map `colors.toml` onto the 31 system colours (window, text, highlight, 3D face, borders, menu,
    scrollbar, header, status).  COLORREF stays 0x00BBGGRR; the layer swaps at `lg_fill_rect`.
    Fallback is the classic Win32 table if no `colors.toml` is found.
@@ -24,27 +24,27 @@ Before frame (Win9x chrome, captured before any of this work): `docs/omarchy-nat
    Reload: `lg_theme_poll` from `lp_present` restats the file and dirties every window when mtime
    changes.
 
-2. `[x]` **Chrome uses the system colours, not hardcoded Win9x beige.**
+2. `[x]` **Chrome uses the system colours, not hardcoded Win9x beige.** (`35cac3d`)
    Menu bar / popup, list view (background, text, selection, header), combo, edit.  Class brushes
    of the form `(COLOR_WINDOW+1)` go through `lg_syscolor_rgb` so a missed BGR swap cannot paint
    `#261b1a` as the window.
    Proof: `e8` samples `$T_MENUBAR` / `$T_HIGHLIGHT`; `e7` inks against `$T_WINDOW`; `e13` combo
    field is `$T_WINDOW` and the drop button `$T_BTNFACE`; 7zFM shot regions use the same hex.
 
-3. `[x]` **DrawEdge is a 1px theme border, not a 2px Win9x bevel.**
+3. `[x]` **DrawEdge is a 1px theme border, not a 2px Win9x bevel.** (`35cac3d`)
    Raised and sunken draw the same COLOR_WINDOWFRAME line; BF_MIDDLE fills COLOR_BTNFACE;
    BF_ADJUST insets 1px.  comctl32's toolbar / status bar / rebar go through this, so they flatten
    without a per-control painter.
    Proof: `e10` samples the four sides of both boxes as `$T_BORDER`, the interior as `$T_BTNFACE`,
    and BF_ADJUST returns a 1px inset.  Pre-fix: distinct `ffffff` / `a0a0a0` bevels, 2px inset.
 
-4. `[x]` **Window decorations are Hyprland's.**
+4. `[x]` **Window decorations are Hyprland's.** (`35cac3d`)
    `SDL_WINDOW_BORDERLESS`, `SDL_SetWindowBordered(false)`, and Wayland libdecor hints off, so SDL
    does not draw a fake title bar.  The window stays `SDL_WINDOW_RESIZABLE` so Hyprland tiles it.
    Proof: the flags are set in `lp_attach`; offscreen has no compositor so this is a no-op there.
    A live session shows Hyprland's `#7aa2f7` border and no SDL caption.
 
-5. `[x]` **HiDPI: `resized_logical` plus a DPI test.**
+5. `[x]` **HiDPI: `resized_logical` plus a DPI test.** (`35cac3d`)
    Unaware `GetDpiForSystem` is 96.  `SetProcessDPIAware` + `DAISY_DPI=2` makes both
    `GetDpiForSystem` and `GetDpiForWindow` answer 192.  Offscreen has no compositor, so a 200x120
    window stays 200x120 (the 1:1 frame `plat.c` documents for `DAISY_DPI`).
