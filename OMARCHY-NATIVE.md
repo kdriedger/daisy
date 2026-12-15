@@ -89,10 +89,16 @@ Before frame (Win9x chrome, captured before any of this work): `docs/omarchy-nat
    image starts at x=8, not in the pad.  `e8` still inks Help at 58..70 (`8 + 28 + 16 + 8`).
    `docs/omarchy-native/after-e7.png`.
 
-9. `[ ]` **Toolbar button glyphs / 7zFM icons against the dark face.**
-   Image lists are real (NIGHTQUEUE item 8) but toolbar bitmaps were authored for a light face.
-   After the face goes `#24283b`, light-grey icons may vanish.  Proof: coloured pixels in the
-   toolbar band of the 7zFM shot (Add/Extract) that are not `$T_BTNFACE`.
+9. `[x]` **Toolbar button glyphs / 7zFM icons against the dark face.** (`fb41f3b`)
+   Native `ToolbarWindow32` (`tb_proc`) plus `ImageList_Create`/`AddMasked`/`CreateToolbarEx`.
+   Converted comctl32 is locked out of those names (`w64_export` prefers natives; sys classes
+   refuse overwrite).  `LoadBitmapW` calls `CreateDIBitmapFromResource` with `WINAPI64`; 7zFM
+   18.05 never filled its 24x24 list, so `TB_ADDBUTTONS` loads the EXE's own RT_BITMAP 150..156
+   (small) / 100..106 (large) and `AddMasked` magenta.  Near-monochrome cells invert via
+   `lg_glyph_contrast` so they read on `#24283b`; colourful pixels stay.
+   Proof: `e21` native bar + `CreateToolbarEx` both ink against `$T_BTNFACE`.  7zFM `wmclose` /
+   `altf4` / `fexit` `ink:8,24,200,48,$T_BTNFACE,30` (1069+ pixels).  Shot:
+   `docs/omarchy-native/after-toolbar.png`, `after-7zfm.png`.
 
 10. `[ ]` **Final side-by-side: `docs/omarchy-native/final.png`.**
     7zFM next to a native Omarchy app (Folio, or a themed terminal).  Create `OMARCHY-NATIVE.DONE`
