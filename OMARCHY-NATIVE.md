@@ -58,7 +58,7 @@ Before frame (Win9x chrome, captured before any of this work): `docs/omarchy-nat
    window stays 200x120 (the 1:1 frame `plat.c` documents for `DAISY_DPI`).
    Proof: `e18`.
 
-6. `[x]` **Font: JetBrainsMono Nerd Font (or the current Omarchy UI/monospace font) at the right size, antialiased, for every control.**
+6. `[x]` **Font: JetBrainsMono Nerd Font (or the current Omarchy UI/monospace font) at the right size, antialiased, for every control.** (`707b16c`)
    `lg_font` resolves the family through fontconfig (the same `monospace` alias `omarchy font current`
    prints).  Empty / stock / generic Win32 faces (MS Shell Dlg, Tahoma, Segoe UI, Arial, Consolas, …)
    all map there; `CreateFontIndirectW` keeps `lfFaceName` at LOGFONTW +28; rasterisation is
