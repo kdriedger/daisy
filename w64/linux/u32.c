@@ -10,6 +10,10 @@
  * when closed: the height it is created with describes the DROPPED list, not the window. */
 #define CB_ITEM_H 18
 #define CB_CLOSED_H (CB_ITEM_H + 6)   /* one item plus the border */
+/* Horizontal pad inside a control, matching Omarchy Style.spacing.lg / the menu bar's 8 px
+ * around a label (Commons/Style.qml controlGap, Tray padding).  List cells and combo text
+ * used 4 px, which read tight against walker / waybar. */
+#define PAD_UI 8
 /* A combo box is one row tall when it is closed - the height it is created with is the size of
  * the DROPPED list, not of the window. comctl32's ComboBoxEx32 is a frame around a combo and has
  * no proc of ours, so the rule is enforced here, in the window layer, for both classes. It
@@ -1835,7 +1839,7 @@ static void pop_paint_d(lgwin *w, gdc *d, int dep) {
             lg_text_colors(d, i == hot ? hit : ink, 0);
             uint16_t lab[64]; int ln = menu_label(p->i[i].str, lab, 64);
             int32_t sz[2] = {0, 0}; lg_text_size(d, lab, ln, sz);
-            lg_text(d, x0 + 24, y + (MENU_POP_H - sz[1]) / 2, lab, ln);
+            lg_text(d, x0 + PAD_UI, y + (MENU_POP_H - sz[1]) / 2, lab, ln);
         }
         if (p->i[i].sub)     /* the arrow every submenu row carries: a right-pointing triangle */
             for (int k = 0; k < 4; k++) lg_fill_rect(d, x0 + pw - 14 + k, y + 10 - k, 1, 1 + 2 * k, i == hot ? hit : ink);
@@ -2888,7 +2892,7 @@ static int64_t WINAPI64 lv_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
             lg_text_colors(d, ink, face);
             int X = 0;
             for (int k = 0; k < t->nc; k++) {
-                if (t->c[k].s) lg_text(d, X + 4, 2, t->c[k].s, -1);
+                if (t->c[k].s) lg_text(d, X + PAD_UI, 2, t->c[k].s, -1);
                 X += t->c[k].w; lg_fill_rect(d, X - 1, 0, 1, hd, edge);
             }
         }
@@ -2907,7 +2911,7 @@ static int64_t WINAPI64 lv_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
                  * real program (7zFM's panel) can be checked from the outside. */
                 if (s && getenv("DAISY_LVDUMP")) { char a[256]; u16_to_a(a, s, 256);
                     fprintf(stderr, "u32: lv %p row %d col %d img %d '%s'\n", (void *)w, i, k, img, a); }
-                int x = X + 4;
+                int x = X + PAD_UI;
                 /* the item's image, from the large list (LVSIL_NORMAL) when it has one, else the
                    small one: a row in report mode is one line tall, so a 32x32 icon is clipped to
                    the row exactly as Windows clips it. The index came from lvimg, so an item
@@ -3057,7 +3061,7 @@ static int64_t WINAPI64 combo_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp
         lg_fill_rect(d, 0, 1, 1, bh - 2, edge); lg_fill_rect(d, W - 1, 1, 1, bh - 2, edge);
         lg_text_colors(d, txt, win);
         const uint16_t *s = c->cur >= 0 && c->cur < c->n ? c->it[c->cur] : c->text;
-        if (s) lg_text(d, 4, 2, s, -1);
+        if (s) lg_text(d, PAD_UI, 2, s, -1);
         /* the drop button: flat face, 1px theme border, a triangle so a combo is still a combo */
         lg_fill_rect(d, W - 17, 1, 16, bh - 2, face);
         lg_fill_rect(d, W - 17, 1, 1, bh - 2, edge);
@@ -3072,7 +3076,7 @@ static int64_t WINAPI64 combo_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp
                 int ry = y + 1 + i * bh;
                 if (i == c->cur) { lg_fill_rect(d, 1, ry, W - 2, bh, hi); lg_text_colors(d, hit, hi); }
                 else lg_text_colors(d, txt, win);
-                if (c->it[i]) lg_text(d, 4, ry + 2, c->it[i], -1);
+                if (c->it[i]) lg_text(d, PAD_UI, ry + 2, c->it[i], -1);
             }
         }
         w_user32_EndPaint(w, ps);
@@ -3155,9 +3159,9 @@ static int64_t WINAPI64 edit_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp)
         uint32_t win = lg_syscolor_rgb(5), txt = lg_syscolor_rgb(8);
         lg_fill_rect(d, 0, 0, W, H, win);
         lg_text_colors(d, txt, win);
-        if (e->t) lg_text(d, 2 - e->scroll, 2, e->t, -1);
+        if (e->t) lg_text(d, PAD_UI - e->scroll, 2, e->t, -1);
         if ((int64_t)(lg_now() / 500) % 2 == 0) {                      /* the caret, blinking at half a second */
-            int cx = 2 - e->scroll;
+            int cx = PAD_UI - e->scroll;
             for (int i = 0; i < e->a && e->t && e->t[i]; i++) { int32_t sz[2] = {0, 0}; lg_text_size(d, e->t + i, 1, sz); cx += sz[0]; }
             lg_fill_rect(d, cx, 2, 1, H - 4, txt);
         }

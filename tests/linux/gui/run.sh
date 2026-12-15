@@ -179,8 +179,9 @@ if sel e7; then
         $PY tests/linux/gui/pngcheck.py "$B/e7.png" 240x160 \
             ink:0,18,240,36,$T_WINDOW,100 \
             ink:150,18,180,36,$T_WINDOW,60 \
-            count:4,18,20,36,00ff00,20 \
-            && ok "e7: the list view asked for callback text and painted it, a stored subitem reads whole, and an item image draws from its image list" \
+            absent:0,18,8,36,00ff00 \
+            count:8,18,24,36,00ff00,20 \
+            && ok "e7: the list view asked for callback text and painted it, a stored subitem reads whole, and an item image draws from its image list at 8 px pad" \
             || bad "e7: the captured frame has no list text, no item image, or the stored subitem drew short"
     fi
 fi
