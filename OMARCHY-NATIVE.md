@@ -69,10 +69,16 @@ Before frame (Win9x chrome, captured before any of this work): `docs/omarchy-nat
    73 blended face/text pixels.  `e8` mnemonic band remeasured around Help at x 60
    (`8 + 28 + 16 + 8`).  `docs/omarchy-native/after-e19.png`, `after-e8.png`, `after-7zfm.png`.
 
-7. `[ ]` **Thin scrollbars in theme colours.**
-   This layer stores SB_HORZ/SB_VERT state but draws no bar.  comctl32 may draw its own through
-   DrawEdge (now flat).  Need a frame that shows a 1px-border thumb in `$T_BORDER` / `$T_BTNFACE`,
-   not a 16px Win9x elevator.
+7. `[x]` **Thin scrollbars in theme colours.**
+   Overlay, not a non-client elevator: `WS_VSCROLL` / `WS_HSCROLL` / `ShowScrollBar` set `sbon[]`,
+   and `lg_sb_paint` draws an 8 px strip on the client after children composite.  Track is
+   `$T_BTNFACE`, 1 px outer border and the thumb are `$T_BORDER`.  `GetClientRect` stays the
+   window size (Omarchy overlay chrome); `SM_CXVSCROLL` stays 17 so 7-Zip's toolbar layout,
+   which sizes from that metric, does not collapse.
+   Proof: `e20` prints `client 200 x 120` with `WS_VSCROLL` set, `e20 sb 8`, and the PNG samples
+   the right edge as `$T_BORDER`, the track as `$T_BTNFACE`, the thumb at the top as `$T_BORDER`,
+   x=191 (just left of the 8 px bar) and x=184 (inside a 16 px elevator) as `$T_WINDOW`.
+   `docs/omarchy-native/after-e20.png`.
 
 8. `[ ]` **Consistent padding matching walker/waybar.**
    Menu item pad is 8px, list cell pad is 4px, combo text pad is 4px.  Not yet measured against a
@@ -113,7 +119,7 @@ bash tests/linux/gui/run.sh 7zfm   # needs /tmp/7zip/7zFM.exe
 ```
 
 `e17` is the colour contract.  `e18` is the DPI contract.  `e19` is the font contract.
-`e8`/`e10`/`e13`/`7zfm` are the chrome.
+`e20` is the overlay scrollbar.  `e8`/`e10`/`e13`/`7zfm` are the chrome.
 
 ## Phase 2 — CPU-Z
 

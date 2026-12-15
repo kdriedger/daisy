@@ -14,7 +14,7 @@ mkdir -p $B $X
 # assertion names a theme colour instead of a Win9x beige.  Classic table if no colors.toml.
 eval "$($PY tests/linux/gui/omarchy_theme.py --export)"
 eval "$($PY tests/linux/gui/omarchy_font.py --export)"
-IMPL="e1 e2 e3 e4 e5 e6 e7 e8 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 7zfm"         # a milestone is only green when its section below exists
+IMPL="e1 e2 e3 e4 e5 e6 e7 e8 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 e20 7zfm"         # a milestone is only green when its section below exists
 want="${*:-${IMPL% 7zfm}}"                                             # 7zfm needs a real 7zFM.exe, so it is opt-in
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
@@ -503,6 +503,32 @@ if sel e19; then
             ok "e19: GetTextFaceW is $fam, CreateFontIndirectW round-trips, File is inked and antialiased"
         else bad "e19: the captured frame has no File glyphs or no antialiased edges"
         fi
+    fi
+fi
+
+# ---- e20: overlay scroll bars, 8 px, theme colours ------------------------------------------
+# WS_VSCROLL does not steal client pixels (GetClientRect stays 200x120).  The layer paints an
+# 8 px overlay on the right: COLOR_BTNFACE track, 1 px COLOR_WINDOWFRAME border, a
+# COLOR_WINDOWFRAME thumb at the top (pos 0, page 25 of 100).  x=184 is still COLOR_WINDOW,
+# which a 16 px Win9x elevator would have covered.
+if sel e20; then
+    echo "== e20 overlay scroll bars"
+    out=$(gui_exe e20 tests/linux/gui/e20_scroll.c "400:close" 120); rc=$?
+    printf '%s\n' "$out" | grep -E '^e20 ' | tail -6
+    if [ $rc -ne 0 ]; then bad "e20: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'e20 ok'; then bad "e20: the program reported failed checks"
+    elif ! printf '%s\n' "$out" | grep -qx 'e20 client 200 x 120'; then bad "e20: GetClientRect was inset by the bar"
+    elif ! printf '%s\n' "$out" | grep -qx 'e20 sb 8'; then bad "e20: the program did not report the 8 px overlay"
+    else
+        $PY tests/linux/gui/pngcheck.py "$B/e20.png" 200x120 \
+            sample:191,70,$T_WINDOW,0 \
+            sample:184,70,$T_WINDOW,0 \
+            sample:192,70,$T_BORDER,0 \
+            sample:199,70,$T_BORDER,0 \
+            sample:195,70,$T_BTNFACE,0 \
+            sample:195,15,$T_BORDER,0 \
+            && ok "e20: 8 px overlay bar in theme colours, client not inset, x=184 still window" \
+            || bad "e20: the captured frame is not a thin theme-coloured overlay bar"
     fi
 fi
 

@@ -65,10 +65,12 @@ typedef struct lgwin {
     int zoomed, iconic;                  /* the last ShowWindow's request, for IsZoomed/IsIconic */
     struct lgprop *props;                 /* SetPropW list: a window's named values, freed with it */
     /* Per-window scroll bar state, SB_HORZ 0 / SB_VERT 1: what SetScrollInfo and the
-     * SetScrollRange/SetScrollPos family keep. Nothing draws it (this layer has no non-client
-     * scroll bars), but comctl32 reads it back for its own scrolling, and a program that
-     * saves and restores a scroll position must get its own numbers back. */
+     * SetScrollRange/SetScrollPos family keep. Overlay bars (SB_THIN px, theme colours) paint
+     * on top of the client when sbon[b] is set - WS_HSCROLL/WS_VSCROLL at create, or
+     * ShowScrollBar. GetClientRect is not inset: Omarchy chrome is overlay, not a Win9x
+     * elevator stealing 16 px. comctl32 still reads the numbers back for its own scrolling. */
     struct { int min, max, page, pos; } sb[2];
+    int sbon[2];                         /* 1 when that overlay bar is shown */
 } lgwin;
 
 /* ---- plat.c: the platform layer ---- */
@@ -114,6 +116,7 @@ void lg_menu_paint(lgwin *w);             /* draw the menu bar into the top of w
 int  lg_menu_hit(lgwin *w, int x, int y); /* the menu bar item under a surface point, or -1 */
 int  lg_menu_click(lgwin *w, int x, int y); /* a click at a surface point: 1 if the menu took it */
 void lg_menu_pop_paint(lgwin *w);        /* draw the open popup over the bar */
+void lg_sb_paint(lgwin *w);              /* overlay thin scroll bars in theme colours */
 int  lg_menu_pop_hit(lgwin *w, int x, int y); /* the open popup's item under a surface point, or -1 */
 int  lg_menu_pop_level(lgwin *w, int x, int y, int *item); /* deepest popup under a point: its level, or -1 */
 int  lg_menu_key(lgwin *w, uint32_t vk);  /* a keydown while the menu is live: 1 if the menu took it */

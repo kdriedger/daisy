@@ -430,6 +430,7 @@ static void composite_one(lgwin *w, lgwin *k, int top, int sh) {
     composite_one(w, k->next, top, sh);                 /* older siblings first */
     if (k->dead || !k->shown || !k->px) return;
     composite_kids(k);
+    lg_sb_paint(k);                                 /* overlay bars on this child's surface */
     int ox = k->x, oy = k->y + top;
     int y0 = oy < top ? top - oy : 0, y1 = k->ch; if (oy + y1 > sh) y1 = sh - oy;
     int x0 = ox < 0 ? -ox : 0, x1 = k->cw; if (ox + x1 > w->cw) x1 = w->cw - ox;
@@ -462,6 +463,7 @@ void lp_present(lgwin *w) {
          * program's own paint never touches rows 0..mh, because its DC starts at mh */
         composite_kids(w);
         if (w->mh > 0) { lg_menu_paint(w); lg_menu_pop_paint(w); }
+        lg_sb_paint(w);                             /* overlay bars after children, over the client */
     }
     if (!SDL_UpdateTexture(w->tx, NULL, w->px, w->cw * 4)) { w->pxdirty = 0; return; }
     if (w->ren) {

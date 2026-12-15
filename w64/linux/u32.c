@@ -281,6 +281,7 @@ static lgwin *mkwin(const uint16_t *cls, const uint16_t *title, uint32_t style, 
     if (!w) return 0;
     u16copy(w->cls, cls, 128); u16copy(w->title, title, 512);
     w->style = style; w->ex = ex; w->x = x; w->y = y; w->ww = w->cw = cw > 0 ? cw : 1; w->wh = w->ch = ch > 0 ? ch : 1;
+    w->sbon[0] = !!(style & 0x100000); w->sbon[1] = !!(style & 0x200000);   /* WS_HSCROLL / WS_VSCROLL */
     w->parent = parent; w->menu = menu; w->inst = inst;
     int ci = cls_find(cls);
     if (ci >= 0) { w->proc = g_cls[ci].proc; w->bk = g_cls[ci].bk; if (!w->proc) w->proc = 0; }
@@ -1091,15 +1092,19 @@ U(MapVirtualKeyW, uint32_t, uint32_t code, uint32_t type) {
 }
 U(GetCursorPos, int, int32_t *p) { if (p) { p[0] = g_lp_mx; p[1] = g_lp_my; } return 1; }
 /* ---- scroll bars ----
- * The numbers a window keeps for SB_HORZ/SB_VERT. This layer draws no scroll bar (there is no
- * non-client area), so nothing here is painted: what is faithful is the arithmetic and the
- * answers. A SCROLLINFO is {cbSize, fMask, nMin, nMax, nPage, nPos, nTrackPos} of 7 ints, and
- * fMask says which fields the caller owns: SIF_RANGE 1, SIF_PAGE 2, SIF_POS 4, SIF_DISABLENOSCROLL
- * 8, SIF_TRACKPOS 16, SIF_ALL 23. SetScrollInfo returns the position, GetScrollInfo returns
- * non-zero (and sets nTrackPos to the position, which is all this layer can honestly say: a drag
- * has no thumb to track). SB_BOTH (3) is only a bar argument where Win32 documents it - SetScrollInfo,
- * ShowScrollBar and EnableScrollBar - so the getters reject it like Windows does.
+ * The numbers a window keeps for SB_HORZ/SB_VERT, plus a thin overlay paint. GetClientRect is
+ * not inset: the bar sits on the last SB_THIN pixels of the client in COLOR_BTNFACE with a 1px
+ * COLOR_WINDOWFRAME border and a COLOR_WINDOWFRAME thumb, the way an Omarchy overlay scrollbar
+ * looks, not a 16px Win9x elevator. SM_CXVSCROLL stays 17 so 7-Zip's toolbar layout (which
+ * sizes from that metric) does not collapse. A SCROLLINFO is {cbSize, fMask, nMin, nMax, nPage,
+ * nPos, nTrackPos} of 7 ints, and fMask says which fields the caller owns: SIF_RANGE 1, SIF_PAGE
+ * 2, SIF_POS 4, SIF_DISABLENOSCROLL 8, SIF_TRACKPOS 16, SIF_ALL 23. SetScrollInfo returns the
+ * position, GetScrollInfo returns non-zero (and sets nTrackPos to the position, which is all
+ * this layer can honestly say: a drag has no thumb to track). SB_BOTH (3) is only a bar argument
+ * where Win32 documents it - SetScrollInfo, ShowScrollBar and EnableScrollBar - so the getters
+ * reject it like Windows does.
  */
+#define SB_THIN 8
 static int sb_of(int b) { return b == 1 ? 1 : b == 0 ? 0 : -1; }
 static void sb_clamp(lgwin *w, int b) {
     int mx = w->sb[b].max - (w->sb[b].page > 1 ? w->sb[b].page - 1 : 0);
@@ -1120,7 +1125,83 @@ static int sb_setinfo(lgwin *w, int b, const int32_t *si) {
     if (sb_of(b) < 0) return 0;
     return sb_apply(w, b, si);
 }
-U(SetScrollInfo, int, void *h, int b, const int32_t *si, int redraw) { (void)redraw; return sb_setinfo(lg_win(h), b, si); }
+static void sb_show(lgwin *w, int b, int on) {
+    on = !!on;
+    if (w->sbon[b] == on) return;
+    w->sbon[b] = on;
+    uint32_t st = b ? 0x200000u : 0x100000u;
+    if (on) w->style |= st; else w->style &= ~st;
+    lg_invalidate(w, 0, 0);
+}
+static void sb_fill(lgwin *w, int x, int y, int bw, int bh, uint32_t c) {
+    int W = w->cw, H = w->ch, oy = w->mh;
+    if (!w->px || bw <= 0 || bh <= 0) return;
+    if (x < 0) { bw += x; x = 0; }
+    if (y < 0) { bh += y; y = 0; }
+    if (x + bw > W) bw = W - x;
+    if (y + bh > H) bh = H - y;
+    if (bw <= 0 || bh <= 0) return;
+    for (int j = 0; j < bh; j++) {
+        uint32_t *p = w->px + (size_t)(y + oy + j) * W + x;
+        for (int i = 0; i < bw; i++) p[i] = c;
+    }
+}
+static void sb_frame(lgwin *w, int x, int y, int bw, int bh, uint32_t c) {
+    sb_fill(w, x, y, bw, 1, c);
+    sb_fill(w, x, y + bh - 1, bw, 1, c);
+    sb_fill(w, x, y, 1, bh, c);
+    sb_fill(w, x + bw - 1, y, 1, bh, c);
+}
+static void sb_thumb(lgwin *w, int b, int len, int *a, int *z) {
+    int range = w->sb[b].max - w->sb[b].min + 1;
+    if (range < 1) range = 1;
+    int page = w->sb[b].page > 0 ? w->sb[b].page : 1;
+    int t = (int)((int64_t)len * page / range);
+    if (t < SB_THIN * 2) t = SB_THIN * 2;
+    if (t > len) t = len;
+    int mx = range - page;
+    if (mx < 1) { *a = 0; *z = len; return; }
+    int p = w->sb[b].pos - w->sb[b].min;
+    if (p < 0) p = 0;
+    *a = (int)((int64_t)(len - t) * p / mx);
+    *z = *a + t;
+}
+void lg_sb_paint(lgwin *w) {
+    if (!w || !w->px || w->cw < SB_THIN || w->ch < SB_THIN) return;
+    int vb = w->sbon[1], hb = w->sbon[0];
+    if (!vb && !hb) return;
+    uint32_t face = lg_syscolor_rgb(15), edge = lg_syscolor_rgb(6);
+    int W = w->cw, H = w->ch;
+    int vw = vb ? SB_THIN : 0, hh = hb ? SB_THIN : 0;
+    if (vb) {
+        int x = W - SB_THIN, y = 0, bw = SB_THIN, bh = H - hh;
+        sb_fill(w, x, y, bw, bh, face);
+        sb_frame(w, x, y, bw, bh, edge);
+        int inner = bh - 2;
+        if (inner > 0) {
+            int a, z; sb_thumb(w, 1, inner, &a, &z);
+            sb_fill(w, x + 1, y + 1 + a, bw - 2, z - a, edge);
+        }
+    }
+    if (hb) {
+        int x = 0, y = H - SB_THIN, bw = W - vw, bh = SB_THIN;
+        sb_fill(w, x, y, bw, bh, face);
+        sb_frame(w, x, y, bw, bh, edge);
+        int inner = bw - 2;
+        if (inner > 0) {
+            int a, z; sb_thumb(w, 0, inner, &a, &z);
+            sb_fill(w, x + 1 + a, y + 1, z - a, bh - 2, edge);
+        }
+    }
+    if (vb && hb) sb_fill(w, W - SB_THIN, H - SB_THIN, SB_THIN, SB_THIN, face);
+    w->pxdirty = 1;
+}
+U(SetScrollInfo, int, void *h, int b, const int32_t *si, int redraw) {
+    lgwin *w = lg_win(h);
+    int r = sb_setinfo(w, b, si);
+    if (redraw && w) lg_invalidate(w, 0, 0);
+    return r;
+}
 U(GetScrollInfo, int, void *h, int b, int32_t *si) {
     lgwin *w = lg_win(h);
     if (!w || !si || sb_of(b) < 0) return 0;
@@ -1132,9 +1213,10 @@ U(GetScrollInfo, int, void *h, int b, int32_t *si) {
     return 1;
 }
 U(SetScrollPos, int, void *h, int b, int p, int redraw) {
-    (void)redraw; lgwin *w = lg_win(h);
+    lgwin *w = lg_win(h);
     if (!w || sb_of(b) < 0) return 0;
     int o = w->sb[sb_of(b)].pos; w->sb[sb_of(b)].pos = p; sb_clamp(w, sb_of(b));
+    if (redraw) lg_invalidate(w, 0, 0);
     return o;
 }
 U(GetScrollPos, int, void *h, int b) { lgwin *w = lg_win(h); return w && sb_of(b) >= 0 ? w->sb[sb_of(b)].pos : 0; }
@@ -1142,7 +1224,9 @@ U(SetScrollRange, int, void *h, int b, int lo, int hi, int redraw) {
     lgwin *w = lg_win(h);
     if (!w || sb_of(b) < 0) return 0;
     int32_t si[7] = {28, 1, lo, hi};
-    (void)redraw; sb_setinfo(w, b, si); return 1;
+    sb_setinfo(w, b, si);
+    if (redraw) lg_invalidate(w, 0, 0);
+    return 1;
 }
 U(GetScrollRange, int, void *h, int b, int32_t *lo, int32_t *hi) {
     lgwin *w = lg_win(h);
@@ -1151,7 +1235,14 @@ U(GetScrollRange, int, void *h, int b, int32_t *lo, int32_t *hi) {
     if (hi) *hi = w->sb[sb_of(b)].max;
     return 1;
 }
-U(ShowScrollBar, int, void *h, int b, int show) { (void)b; (void)show; return lg_win(h) ? 1 : 0; }
+U(ShowScrollBar, int, void *h, int b, int show) {
+    lgwin *w = lg_win(h);
+    if (!w) return 0;
+    if (b == 3) { sb_show(w, 0, show); sb_show(w, 1, show); }
+    else if (sb_of(b) >= 0) sb_show(w, sb_of(b), show);
+    else return 0;
+    return 1;
+}
 U(EnableScrollBar, int, void *h, uint32_t b, uint32_t arrows) { (void)b; (void)arrows; return lg_win(h) ? 1 : 0; }
 /* ScrollWindowEx scrolls a window's own pixels and moves its children with the content, then
  * invalidates the exposed band. Nothing else needs to know: the window owns its surface. */
