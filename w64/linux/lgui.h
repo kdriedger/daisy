@@ -161,6 +161,10 @@ uint32_t lg_syscolor_rgb(int i);
 uint32_t lg_cref_rgb(uint32_t cref);      /* swap COLORREF <-> framebuffer RGB (an involution) */
 int  lg_theme_loaded(void);               /* 1 when a colors.toml was found */
 void lg_theme_poll(void);                 /* reload if the file changed; dirties every window */
+/* Near-monochrome glyphs authored for a light face: invert those whose luma sits closer to
+ * COLOR_BTNFACE than to COLOR_BTNTEXT, so Add/Extract stay visible on a dark Omarchy face.
+ * Magenta/cyan mask keys and colourful pixels are left alone. has_alpha: skip pixels with a=0. */
+void lg_glyph_contrast(uint32_t *px, int n, int has_alpha);
 
 /* shared helpers (u32.c) */
 int16_t lg_i16(int64_t v);

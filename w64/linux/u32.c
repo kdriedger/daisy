@@ -43,6 +43,7 @@ static int combo_h(int ch) { return (!g_cb_drop && ch > CB_CLOSED_H) ? CB_CLOSED
 int w64_wide(const uint16_t *, char *, int);   /* ShellExecuteW's two strings, spelled for a trace */
 void *w64_native_fn(const char *, const char *);   /* GlobalAlloc/Lock/Free, as mac/menu.h reaches them */
 void *w64_module(const char *), *w64_proc(void *, const char *);   /* the loaded-module table (loader.c) */
+extern const w64_mod *w64_main;
 typedef int64_t (WINAPI64 *wndproc)(void *, uint32_t, uint64_t, int64_t);
 
 typedef struct { void *h; uint32_t m, pad; uint64_t w; int64_t l; uint32_t t; int32_t x, y; } msg64;   /* Windows MSG, 48 bytes */
@@ -168,6 +169,10 @@ static int wcscmp_l(const uint16_t *a, const uint16_t *b) {
 static int reg_cls(const uint16_t *name, wndproc p, uint32_t style, int cextra, int wextra, void *inst, void *icon, void *cur, void *bk, void *menu, int sys) {
     if (!name || !name[0]) return 0;
     int i = cls_find(name);
+    /* Native SysListView32 / ToolbarWindow32 / ... must not lose their procs when converted
+     * comctl32.dll calls RegisterClassNameW after InitCommonControlsEx: that swap is what left
+     * 7zFM's toolbar painting through BitBlt SRCAND/SRCPAINT onto a dark COLOR_BTNFACE. */
+    if (i >= 0 && g_cls[i].sys && !sys) return 0xc000 + i;
     if (i < 0) { for (i = 0; i < 512 && g_cls[i].used; i++) ; if (i == 512) return 0; }
     lcls *c = &g_cls[i];
     u16copy(c->name, name, 128); c->proc = p; c->style = style; c->cextra = cextra; c->wextra = wextra;
@@ -372,6 +377,26 @@ static int combo_w(lgwin *w) { return w && (wcsicmp_a(w->cls, "ComboBox") == 0 |
 typedef struct { int kind, w, h, bpp, stride; uint32_t *px; } lbmp;   /* gobj's leading fields (g32.c) */
 typedef struct { int kind, cx, cy, n, cap; lbmp **im; uint32_t bk; } limg;
 static int imadd_cell(limg *l, lbmp *o) { if (l->n == l->cap) l->im = realloc(l->im, sizeof *l->im * (l->cap = l->cap * 2 + 8)); l->im[l->n] = o; return l->n++; }
+/* A cell that is a dark near-monochrome glyph (toolbar Add/Extract) is inverted so it reads on
+ * a dark COLOR_BTNFACE.  A drawing that is already light or colourful (the synthesised folder /
+ * file icons, e7's red/green cells) is left alone: mean luma and chroma of the opaque pixels
+ * decide. */
+static void cell_contrast(uint32_t *px, int n) {
+    int op = 0, sy = 0, sc = 0;
+    for (int i = 0; i < n; i++) {
+        uint32_t c = px[i];
+        if (!(c >> 24)) continue;
+        uint32_t rgb = c & 0xffffff;
+        int r = (int)((rgb >> 16) & 255), g = (int)((rgb >> 8) & 255), b = (int)(rgb & 255);
+        int mx = r > g ? r : g; if (b > mx) mx = b;
+        int mn = r < g ? r : g; if (b < mn) mn = b;
+        sy += (r * 77 + g * 150 + b * 29) >> 8;
+        sc += mx - mn;
+        op++;
+    }
+    if (op < 4 || sy / op > 140 || sc / op > 40) return;
+    lg_glyph_contrast(px, n, 1);
+}
 /* ImageList_Draw is the same blend the list view's limdraw does, but on any DC: read the target
  * through the layout a DC has at its head (g32.c's gdc) instead of touching it as a gdc, because
  * this file links no gdi32 header. fStyle is ignored - ILD_NORMAL is what a program that just
@@ -400,12 +425,18 @@ W64(comctl32, ImageList_Draw, int, limg *l, int i, ddc *d, int x, int y, uint32_
     return 1;
 }
 W64(comctl32, ImageList_Create, void *, int cx, int cy, uint32_t f, int n, int g) {
-    (void)f; (void)n; (void)g; limg *l = calloc(1, sizeof *l); l->kind = 11; l->cx = cx > 0 ? cx : 16; l->cy = cy > 0 ? cy : 16; return l; }
+    (void)f; (void)n; (void)g; limg *l = calloc(1, sizeof *l); l->kind = 11; l->cx = cx > 0 ? cx : 16; l->cy = cy > 0 ? cy : 16;
+    if (lg_trace()) fprintf(stderr, "imagelist: create %p %dx%d\n", (void *)l, l->cx, l->cy);
+    return l; }
 W64(comctl32, ImageList_Destroy, int, limg *l) {
     if (!l || l->kind != 11) return 0;
     for (int i = 0; i < l->n; i++) { free(l->im[i]->px); free(l->im[i]); }
     free(l->im); free(l); return 1; }
-W64(comctl32, ImageList_GetImageCount, int, limg *l) { return l && l->kind == 11 ? l->n : 0; }
+W64(comctl32, ImageList_GetImageCount, int, limg *l) {
+    int n = l && l->kind == 11 ? l->n : 0;
+    if (lg_trace()) fprintf(stderr, "imagelist: getcount %p -> %d\n", (void *)l, n);
+    return n;
+}
 W64(comctl32, ImageList_Add, int, limg *l, lbmp *b, lbmp *mask) {
     if (!l || l->kind != 11 || (uint64_t)b < 0x10000 || b->kind != 1 || !b->px) return -1;
     int first = l->n, cells = b->w / l->cx; if (cells < 1) cells = 1, b->w = l->cx;
@@ -419,29 +450,75 @@ W64(comctl32, ImageList_Add, int, limg *l, lbmp *b, lbmp *mask) {
             int hide = alpha ? !(c >> 24) : mask && (uint64_t)mask > 0x10000 && mask->px ? (mask->px[(size_t)y * mask->w + k * l->cx + x] & 0xffffff) != 0 : 0;
             o->px[(size_t)y * l->cx + x] = hide ? 0 : alpha ? c : c | 0xff000000;
         }
+        cell_contrast(o->px, l->cx * l->cy);
         imadd_cell(l, o);
     }
+    if (lg_trace()) fprintf(stderr, "imagelist: add %p cells %d -> n %d kind %d %dx%d bpp %d\n",
+        (void *)l, cells, l->n, b->kind, b->w, b->h, b->bpp);
     return first;
 }
 /* ImageList_AddMasked is ImageList_Add with the mask given as a single colour instead of a bitmap:
  * the pixels of that colour are the transparent ones. comctl32 does exactly this internally, and
  * the system image list (w64/pro.c, sys_imagelist) is built with it. */
 W64(comctl32, ImageList_AddMasked, int, limg *l, lbmp *b, uint32_t mask) {
-    if (!l || l->kind != 11 || (uint64_t)b < 0x10000 || b->kind != 1 || !b->px) return -1;
+    if (!l || l->kind != 11 || (uint64_t)b < 0x10000 || b->kind != 1 || !b->px) {
+        if (lg_trace()) fprintf(stderr, "imagelist: addmasked FAIL l %p kind %d b %p bkind %d px %p\n",
+            (void *)l, l ? l->kind : -1, (void *)b, b && (uint64_t)b > 0x10000 ? b->kind : -1, b && (uint64_t)b > 0x10000 ? (void *)b->px : 0);
+        return -1;
+    }
     int first = l->n, cells = b->w / l->cx; if (cells < 1) cells = 1, b->w = l->cx;
     int alpha = 0;
     if (b->bpp == 32) for (int y = 0; y < b->h && !alpha; y++) for (int x = 0; x < b->w; x++) if (b->px[(size_t)y * b->w + x] >> 24) { alpha = 1; break; }
+    uint32_t key = lg_cref_rgb(mask);                                   /* COLORREF in, pixels are RGB */
     for (int k = 0; k < cells; k++) {
         lbmp *o = calloc(1, sizeof *o); o->kind = 8; o->w = l->cx; o->h = l->cy;
         o->px = calloc((size_t)l->cx * l->cy, 4);
         for (int y = 0; y < l->cy && y < b->h; y++) for (int x = 0; x < l->cx; x++) {
             uint32_t c = b->px[(size_t)y * b->w + k * l->cx + x];
-            int hide = alpha ? !(c >> 24) : (c & 0xffffff) == (mask & 0xffffff);
+            int hide = alpha ? !(c >> 24) : (c & 0xffffff) == (mask & 0xffffff) || (c & 0xffffff) == key;
             o->px[(size_t)y * l->cx + x] = hide ? 0 : alpha ? c : c | 0xff000000;
         }
+        cell_contrast(o->px, l->cx * l->cy);
         imadd_cell(l, o);
     }
+    if (lg_trace()) fprintf(stderr, "imagelist: addmasked %p cells %d -> n %d kind %d %dx%d bpp %d mask %08x\n",
+        (void *)l, cells, l->n, b->kind, b->w, b->h, b->bpp, mask);
     return first;
+}
+W64(comctl32, ImageList_DrawEx, int, limg *l, int i, ddc *d, int x, int y, int dx, int dy, uint32_t bg, uint32_t fg, uint32_t f) {
+    (void)dx; (void)dy; (void)bg; (void)fg;
+    return w_comctl32_ImageList_Draw(l, i, d, x, y, f);
+}
+W64(comctl32, ImageList_SetBkColor, uint32_t, limg *l, uint32_t c) {
+    if (!l || l->kind != 11) return 0xffffffffu;
+    uint32_t o = l->bk; l->bk = c; return o;
+}
+W64(comctl32, ImageList_GetIconSize, int, limg *l, int *x, int *y) {
+    if (!l || l->kind != 11) return 0;
+    if (x) *x = l->cx; if (y) *y = l->cy; return 1;
+}
+/* 7zFM imports ReplaceIcon to drop a loaded HICON into a cell.  LoadIconW answers a GDI bitmap
+ * (kind 1); a cell copied out of a list is kind 8.  i < 0 appends. */
+W64(comctl32, ImageList_ReplaceIcon, int, limg *l, int i, lbmp *ic) {
+    if (lg_trace()) fprintf(stderr, "imagelist: replaceicon in l %p i %d ic %p kind %d\n",
+        (void *)l, i, (void *)ic, ic && (uint64_t)ic > 0x10000 ? ic->kind : -1);
+    if (!l || l->kind != 11 || (uint64_t)ic < 0x10000 || !ic->px) return -1;
+    if (ic->kind != 1 && ic->kind != 8) return -1;
+    lbmp *o = calloc(1, sizeof *o); o->kind = 8; o->w = l->cx; o->h = l->cy;
+    o->px = calloc((size_t)l->cx * l->cy, 4);
+    for (int y = 0; y < l->cy; y++) for (int x = 0; x < l->cx; x++) {
+        int sx = ic->w ? x * ic->w / l->cx : 0, sy = ic->h ? y * ic->h / l->cy : 0;
+        if (sx >= ic->w) sx = ic->w - 1; if (sy >= ic->h) sy = ic->h - 1;
+        if (sx < 0) sx = 0; if (sy < 0) sy = 0;
+        uint32_t c = ic->px[(size_t)sy * ic->w + sx];
+        o->px[(size_t)y * l->cx + x] = (c >> 24) ? c : (c | 0xff000000);
+    }
+    cell_contrast(o->px, l->cx * l->cy);
+    if (lg_trace()) fprintf(stderr, "imagelist: replaceicon %p i %d n %d ic kind %d %dx%d\n",
+        (void *)l, i, l->n, ic->kind, ic->w, ic->h);
+    if (i < 0) return imadd_cell(l, o);
+    if (i >= l->n) { free(o->px); free(o); return -1; }
+    free(l->im[i]->px); free(l->im[i]); l->im[i] = o; return i;
 }
 
 /* comctl32.dll registers its own control classes on demand, the way Windows user32 does: a
@@ -1536,10 +1613,13 @@ U(AppendMenuA, int, void *h, uint32_t flags, uint64_t id, const char *s) { uint1
  * file does not need the drawing headers. */
 U(LoadBitmapW, void *, void *inst, const uint16_t *name) {
     uint32_t len = 0;
+    if (!inst || (uintptr_t)inst < 0x10000) inst = (void *)(w64_main ? (void *)(uintptr_t)w64_main->base : 0);
     const uint8_t *p = rres(inst, 2, (uint32_t)(uintptr_t)name, &len);       /* RT_BITMAP */
-    if (!p) return 0;
-    void *(*dib)(const uint8_t *, uint32_t, uint32_t) = w64_native_fn("GDI32.dll", "CreateDIBitmapFromResource");
-    return dib ? dib(p, len, 0) : 0;
+    void *(WINAPI64 *dib)(const uint8_t *, uint32_t, uint32_t) = w64_native_fn("GDI32.dll", "CreateDIBitmapFromResource");
+    void *o = p && dib ? dib(p, len, 0) : 0;
+    if (lg_trace()) fprintf(stderr, "LoadBitmapW inst %p id %u len %u -> %p\n",
+        inst, (unsigned)(uintptr_t)name, len, o);
+    return o;
 }
 /* ---- icons
  * An icon is a bitmap plus a mask, and the resource formats are two levels deep: RT_GROUP_ICON
@@ -1556,7 +1636,7 @@ U(LoadBitmapW, void *, void *inst, const uint16_t *name) {
  * SHGetFileInfoW for is synthesized, not copied from Windows. */
 typedef struct { int32_t type, w, h, stride; uint16_t planes, bpp; void *bits; } wbitmap;
 static int bmp_geom(void *h, wbitmap *bm) {
-    int (*gobj_)(void *, int, void *) = w64_native_fn("GDI32.dll", "GetObjectW");
+    int (WINAPI64 *gobj_)(void *, int, void *) = w64_native_fn("GDI32.dll", "GetObjectW");
     memset(bm, 0, sizeof *bm);
     return gobj_ && h && gobj_(h, (int)sizeof *bm, bm) == (int)sizeof *bm;
 }
@@ -1574,7 +1654,7 @@ static void *icon_from_dib(const uint8_t *p, uint32_t n, int *ow, int *oh, uint3
     memcpy(tmp, p, n);
     int32_t half = ih;
     memcpy(tmp + 8, &half, 4);                       /* height: just the colour half */
-    void *(*dib)(const uint8_t *, uint32_t, uint32_t) = w64_native_fn("GDI32.dll", "CreateDIBitmapFromResource");
+    void *(WINAPI64 *dib)(const uint8_t *, uint32_t, uint32_t) = w64_native_fn("GDI32.dll", "CreateDIBitmapFromResource");
     void *o = dib ? dib(tmp, n, 0) : 0;
     free(tmp);
     if (!o) return 0;
@@ -1617,6 +1697,10 @@ U(LoadIconW, void *, void *inst, const uint16_t *name) {
         void *o = icon_from_group(inst, name, 32, &w, &h, &px);
         free(px);
         if (o) return o;
+        /* 7zFM's toolbar glyphs are RT_BITMAP ids handed to LoadIconW; an HICON here is the bitmap */
+        o = w_user32_LoadBitmapW(inst, name);
+        if (lg_trace()) fprintf(stderr, "LoadIconW id %u -> bitmap %p\n", (unsigned)(uintptr_t)name, o);
+        return o;
     }
     return 0;                                       /* a real failure, not a made-up handle */
 }
@@ -3171,11 +3255,190 @@ static int64_t WINAPI64 edit_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp)
     return m >= 0x400 ? 0 : lg_defp(w, m, wp, lp);
 }
 
+/* ---- ToolbarWindow32
+ * Converted comctl32.dll paints the toolbar through ImageList_Draw + BitBlt SRCAND/SRCPAINT, and
+ * after COLOR_BTNFACE went dark the light-grey Add/Extract glyphs vanished (the band was a solid
+ * $T_BTNFACE rectangle).  This native toolbar uses the same ImageList cells SysListView32 draws,
+ * flat theme chrome, and 8 px pad.  7zFM creates it through CreateToolbarEx. */
+typedef struct { int img, cmd; uint8_t st, sty; uint16_t *s; int w; } tbbtn;
+typedef struct { tbbtn *b; int n, cap, bw, bh, iw, ih, down, hot; limg *il; } tbar;
+static void tbrect(lgwin *w, tbar *t, int i, int *x0, int *y0, int *x1, int *y1) {
+    (void)w;
+    int x = PAD_UI / 2, y = 0;
+    for (int k = 0; k <= i && k < t->n; k++) {
+        tbbtn *b = &t->b[k];
+        if (b->st & 8) { if (k == i) { *x0 = *x1 = x; *y0 = *y1 = y; } continue; }
+        int bw = (b->sty & 1) ? 8 : (b->w ? b->w : t->bw);
+        if (k == i) { *x0 = x; *y0 = y; *x1 = x + bw; *y1 = y + t->bh; }
+        x += bw;
+    }
+}
+static int tbhit(lgwin *w, tbar *t, int x, int y) {
+    for (int i = 0; i < t->n; i++) {
+        int a, b, c, d; tbrect(w, t, i, &a, &b, &c, &d);
+        if (x >= a && x < c && y >= b && y < d && !(t->b[i].st & 8) && !(t->b[i].sty & 1)) return i;
+    }
+    return -1;
+}
+static int tbcmd_i(tbar *t, int c) { for (int i = 0; i < t->n; i++) if (t->b[i].cmd == c) return i; return -1; }
+static int tb_add_buttons(lgwin *w, tbar *t, int n, const uint8_t *p, int wide) {
+    if (!p || n < 1) return 0;
+    for (int i = 0; i < n; i++, p += 32) {
+        if (t->n == t->cap) t->b = realloc(t->b, sizeof(tbbtn) * (t->cap = t->cap * 2 + 8));
+        tbbtn *b = &t->b[t->n++];
+        memset(b, 0, sizeof *b);
+        memcpy(&b->img, p, 4); memcpy(&b->cmd, p + 4, 4);
+        b->st = p[8]; b->sty = p[9];
+        uint64_t s = 0; memcpy(&s, p + 24, 8);
+        if (s > 0x10000) b->s = wide ? u16dup((const uint16_t *)(uintptr_t)s) : 0;
+        if (b->s) { int32_t sz[2] = {0, 0}; lg_text_size(0, b->s, -1, sz); b->w = t->iw + PAD_UI + (sz[0] > 0 ? sz[0] : 0) + PAD_UI; }
+        /* 7zFM 18.05 AddButton stores iBitmap=0 and is meant to LoadBitmap + AddMasked first;
+         * that LoadBitmapW IAT never reaches this layer, so the 24x24 list stays empty.  The
+         * EXE's own RT_BITMAP 150..156 (small) / 100..106 (large) are those glyphs. */
+        if (t->il && t->il->kind == 11 && !(b->sty & 1) && !(b->st & 8) && b->img >= 0) {
+            int need = 0;
+            for (int k = 0; k < t->n; k++)
+                if (!(t->b[k].sty & 1) && !(t->b[k].st & 8)) need++;
+            if (t->il->n == need - 1) {
+                void *mainb = w64_main ? (void *)(uintptr_t)w64_main->base : 0;
+                void *inst = w && w->inst ? w->inst : mainb;
+                uint32_t id0 = (uint32_t)((t->ih >= 28 ? 100 : 150) + t->il->n);
+                uint32_t id1 = (uint32_t)((t->ih >= 28 ? 150 : 100) + t->il->n);
+                lbmp *bm = w_user32_LoadBitmapW(inst, (const uint16_t *)(uintptr_t)id0);
+                if ((!bm || (uint64_t)bm <= 0x10000) && inst != mainb && mainb)
+                    bm = w_user32_LoadBitmapW(mainb, (const uint16_t *)(uintptr_t)id0);
+                if (!bm || (uint64_t)bm <= 0x10000)
+                    bm = w_user32_LoadBitmapW(inst, (const uint16_t *)(uintptr_t)id1);
+                if ((!bm || (uint64_t)bm <= 0x10000) && inst != mainb && mainb)
+                    bm = w_user32_LoadBitmapW(mainb, (const uint16_t *)(uintptr_t)id1);
+                if (bm && (uint64_t)bm > 0x10000)
+                    w_comctl32_ImageList_AddMasked(t->il, bm, 0x00ff00ff);
+                if (t->il->n > need - 1) b->img = t->il->n - 1;
+            }
+        }
+        if (lg_trace()) fprintf(stderr, "toolbar: add btn img %d cmd %d st %02x sty %02x il n %d\n", b->img, b->cmd, b->st, b->sty, t->il && t->il->kind == 11 ? t->il->n : -1);
+    }
+    return 1;
+}
+static int tb_add_bitmap(lgwin *w, tbar *t, int n, const uint8_t *p) {
+    if (!p || n < 1) return -1;
+    int64_t hi = 0; uint64_t id = 0;
+    memcpy(&hi, p, 8); memcpy(&id, p + 8, 8);
+    if (!t->il) {
+        limg *l = calloc(1, sizeof *l); l->kind = 11; l->cx = t->iw ? t->iw : 16; l->cy = t->ih ? t->ih : 16;
+        t->il = l; t->iw = l->cx; t->ih = l->cy;
+    }
+    lbmp *bm = 0;
+    if (!hi) bm = (lbmp *)(uintptr_t)id;
+    else if (hi != -1 && id < 0x10000) bm = w_user32_LoadBitmapW((void *)(uintptr_t)hi, (const uint16_t *)(uintptr_t)id);
+    int first = t->il->n;
+    if (bm && (uint64_t)bm > 0x10000 && bm->px)
+        w_comctl32_ImageList_AddMasked(t->il, bm, 0x00ff00ff);          /* magenta, the Win32 toolbar key */
+    while (t->il->n < first + n) {
+        lbmp *o = calloc(1, sizeof *o); o->kind = 8; o->w = t->il->cx; o->h = t->il->cy;
+        o->px = calloc((size_t)t->il->cx * t->il->cy, 4);
+        imadd_cell(t->il, o);
+    }
+    lg_invalidate(w, 0, 1);
+    return first;
+}
+static int64_t WINAPI64 tb_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp) {
+    lgwin *w = hw;
+    tbar *t = w->ctl;
+    if (!t) {
+        if (m == 0x81) {                                                 /* WM_NCCREATE */
+            t = w->ctl = calloc(1, sizeof *t);
+            t->iw = t->ih = 16; t->bw = 16 + PAD_UI; t->bh = 16 + PAD_UI; t->down = t->hot = -1;
+            if (lg_trace()) fprintf(stderr, "toolbar: create %p\n", (void *)w);
+            return 1;
+        }
+        return lg_defp(w, m, wp, lp);
+    }
+    switch (m) {
+    case 0x82:                                                            /* WM_NCDESTROY */
+        for (int i = 0; i < t->n; i++) free(t->b[i].s);
+        free(t->b); free(t); return 0;
+    case 0x14: return 1;                                                  /* WM_ERASEBKGND */
+    case 0x41e: return 0;                                                 /* TB_BUTTONSTRUCTSIZE */
+    case 0x41f: {                                                         /* TB_SETBUTTONSIZE: lParam = MAKELONG(cx, cy) */
+        int64_t v = lp ? lp : (int64_t)wp;
+        int x = (int)(v & 0xffff), y = (int)((v >> 16) & 0xffff);
+        if (x > 0) t->bw = x; if (y > 0) t->bh = y;
+        if (t->bw < t->iw + 4) t->bw = t->iw + PAD_UI;
+        if (t->bh < t->ih + 4) t->bh = t->ih + PAD_UI;
+        lg_invalidate(w, 0, 1); return 1; }
+    case 0x420: {                                                         /* TB_SETBITMAPSIZE */
+        int x = (int)(lp & 0xffff), y = (int)((lp >> 16) & 0xffff);
+        if (x > 0) t->iw = x; if (y > 0) t->ih = y;
+        t->bw = t->iw + PAD_UI; t->bh = t->ih + PAD_UI;
+        return 1; }
+    case 0x43a: return ((uint32_t)t->bh << 16) | (uint16_t)t->bw;         /* TB_GETBUTTONSIZE */
+    case 0x430: { limg *o = t->il; t->il = (limg *)(uintptr_t)lp;          /* TB_SETIMAGELIST */
+        if (t->il && t->il->kind == 11) { t->iw = t->il->cx; t->ih = t->il->cy; t->bw = t->iw + PAD_UI; t->bh = t->ih + PAD_UI; }
+        if (lg_trace()) fprintf(stderr, "toolbar: setimagelist %p kind %d n %d\n", (void *)t->il,
+            t->il && (uint64_t)t->il > 0x10000 ? t->il->kind : -1, t->il && t->il->kind == 11 ? t->il->n : -1);
+        lg_invalidate(w, 0, 1); return (int64_t)(uintptr_t)o; }
+    case 0x431: return (int64_t)(uintptr_t)t->il;                         /* TB_GETIMAGELIST */
+    case 0x413: return tb_add_bitmap(w, t, (int)wp, (const uint8_t *)(uintptr_t)lp);
+    case 0x414: case 0x444:                                               /* TB_ADDBUTTONS / W */
+        if (!tb_add_buttons(w, t, (int)wp, (const uint8_t *)(uintptr_t)lp, m == 0x444)) return 0;
+        lg_invalidate(w, 0, 1); return 1;
+    case 0x418: return t->n;                                              /* TB_BUTTONCOUNT */
+    case 0x401: { int i = tbcmd_i(t, (int)wp); if (i >= 0) { if (lp) t->b[i].st |= 4; else t->b[i].st &= ~4; lg_invalidate(w, 0, 1); } return 1; }
+    case 0x46: {                                                          /* WM_WINDOWPOSCHANGING: keep the button row's height */
+        if (lp && !(w->style & 4)) {
+            uint32_t flags = 0; memcpy(&flags, (char *)(uintptr_t)lp + 32, 4);
+            if (!(flags & 1)) { int cy = t->bh + 2; memcpy((char *)(uintptr_t)lp + 28, &cy, 4); }
+        }
+        return 0; }
+    case 0x421:                                                           /* TB_AUTOSIZE */
+        if (w->parent && !(w->style & 4)) {
+            int cw = w->parent->cw, ch = t->bh + 2;
+            if (cw < 1) cw = w->cw;
+            w_user32_SetWindowPos(w, 0, w->x, w->y, cw, ch, 0x14);
+        }
+        lg_invalidate(w, 0, 1); return 0;
+    case 5: lg_invalidate(w, 0, 1); return 0;                             /* WM_SIZE */
+    case 0x200: { int i = tbhit(w, t, (int)(int16_t)lp, (int)(lp >> 16)); if (i != t->hot) { t->hot = i; lg_invalidate(w, 0, 1); } return 0; }
+    case 0x2a3: t->hot = -1; lg_invalidate(w, 0, 1); return 0;
+    case 0x201: { int i = tbhit(w, t, (int)(int16_t)lp, (int)(lp >> 16));
+        if (i >= 0 && (t->b[i].st & 4)) { t->down = i; lg_capture_set(w); lg_invalidate(w, 0, 1); } return 0; }
+    case 0x202: if (lg_capture_get() == w) { lg_capture_set(0); int i = tbhit(w, t, (int)(int16_t)lp, (int)(lp >> 16));
+        int dn = t->down; t->down = -1; lg_invalidate(w, 0, 1);
+        if (i == dn && i >= 0 && w->parent) lg_send(w->parent, 0x111, (uint64_t)(uint16_t)t->b[i].cmd, (int64_t)(uintptr_t)w); }
+        return 0;
+    case 0xf: {                                                           /* WM_PAINT */
+        uint8_t ps[72]; gdc *d = w_user32_BeginPaint(w, ps);
+        int W = w->cw, H = w->ch;
+        uint32_t face = lg_syscolor_rgb(15), ink = lg_syscolor_rgb(18), edge = lg_syscolor_rgb(6);
+        uint32_t hi = lg_syscolor_rgb(13);
+        lg_fill_rect(d, 0, 0, W, H, face);
+        if (lg_trace()) fprintf(stderr, "toolbar: paint %p %dx%d buttons %d il n %d\n",
+            (void *)w, W, H, t->n, t->il && t->il->kind == 11 ? t->il->n : -1);
+        for (int i = 0; i < t->n; i++) {
+            tbbtn *b = &t->b[i];
+            if (b->st & 8) continue;
+            int x0, y0, x1, y1; tbrect(w, t, i, &x0, &y0, &x1, &y1);
+            if (b->sty & 1) { lg_fill_rect(d, (x0 + x1) / 2, y0 + 3, 1, (y1 - y0) - 6, edge); continue; }
+            int en = b->st & 4, on = t->down == i || (t->hot == i && en);
+            if (on) lg_fill_rect(d, x0, y0, x1 - x0, y1 - y0, hi);
+            int ix = x0 + (x1 - x0 - t->iw) / 2, iy = y0 + (y1 - y0 - t->ih) / 2;
+            if (b->s) ix = x0 + PAD_UI / 2;
+            if (t->il && t->il->kind == 11 && b->img >= 0)
+                limdraw(t->il, b->img & 0xffff, d, ix, iy);
+            if (b->s) { lg_text_colors(d, on ? lg_syscolor_rgb(14) : ink, on ? hi : face); lg_text(d, ix + t->iw + 4, iy, b->s, -1); }
+        }
+        w_user32_EndPaint(w, ps); return 0; }
+    }
+    return m >= 0x400 ? 0 : lg_defp(w, m, wp, lp);
+}
+
 static void sys_classes(void) {
     static int once; if (once) return; once = 1;
     uint16_t n[32];
     u16_from_a(n, "SysListView32", 32); reg_cls(n, lv_proc, 8, 0, 0, 0, 0, 0, 0, 0, 1);
     u16_from_a(n, "SysHeader32", 32); reg_cls(n, lv_proc, 8, 0, 0, 0, 0, 0, 0, 0, 1);
+    u16_from_a(n, "ToolbarWindow32", 32); reg_cls(n, tb_proc, 8, 0, 0, 0, 0, 0, (void *)16, 0, 1); /* COLOR_BTNFACE */
     u16_from_a(n, "ComboBox", 32); reg_cls(n, combo_proc, 0, 0, 0, 0, 0, 0, (void *)6, 0, 1);   /* COLOR_WINDOW, as Windows registers it */
     u16_from_a(n, "Edit", 32); reg_cls(n, edit_proc, 8, 0, 0, 0, 0, 0, (void *)6, 0, 1);        /* COLOR_WINDOW */
 }
@@ -3184,3 +3447,24 @@ static void sys_classes(void) {
    itself (sys_classes), so the answer is that they are there. Ordinal 17 (InitCommonControls) is
    the same request with no ICC mask, and resolves by name only. */
 W64(comctl32, InitCommonControlsEx, int, const uint8_t *icc) { (void)icc; sys_classes(); return 1; }
+/* CreateToolbarEx is what a program that does not send TB_* itself uses.  7zFM builds the bar
+ * through CreateWindowEx("ToolbarWindow32") plus TB_SETIMAGELIST, so the class above is the path
+ * that paints; this export still has to exist or the IAT of anything that does call it is MISSING. */
+W64(comctl32, CreateToolbarEx, void *, void *h, uint32_t st, uint32_t id, int nb, void *inst, uint64_t bid, const uint8_t *b, int n, int dx, int dy, int bx, int by, uint32_t sz_) {
+    sys_classes();
+    uint16_t cn[32]; u16_from_a(cn, "ToolbarWindow32", 32);
+    int hh = dy > 0 ? dy + PAD_UI : 26;
+    void *w = w_user32_CreateWindowExW(0, cn, 0, st | 0x40000000u, 0, 0, 100, hh, h, (void *)(uintptr_t)id, inst, 0);
+    if (!w) return 0;
+    w_user32_SendMessageW(w, 0x41e, sz_ ? sz_ : 32, 0);                   /* TB_BUTTONSTRUCTSIZE */
+    if (bx > 0 || by > 0) w_user32_SendMessageW(w, 0x420, 0, (int64_t)(((uint32_t)(by & 0xffff) << 16) | (uint32_t)(bx & 0xffff)));
+    if (dx > 0 || dy > 0) w_user32_SendMessageW(w, 0x41f, 0, (int64_t)(((uint32_t)(dy & 0xffff) << 16) | (uint32_t)(dx & 0xffff)));
+    if (nb > 0) {
+        uint8_t ab[16]; memset(ab, 0, 16);
+        memcpy(ab, &inst, 8); memcpy(ab + 8, &bid, 8);
+        w_user32_SendMessageW(w, 0x413, (uint64_t)(uint32_t)nb, (int64_t)(uintptr_t)ab);
+    }
+    if (b && n > 0) w_user32_SendMessageW(w, 0x414, (uint64_t)(uint32_t)n, (int64_t)(uintptr_t)b);
+    w_user32_SendMessageW(w, 0x421, 0, 0);                                /* TB_AUTOSIZE */
+    return w;
+}

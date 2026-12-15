@@ -149,6 +149,15 @@ static void *find_native(const char *dll, const char *fn) {
 }
 static const w64_mod *load_deferred(const char *dll);
 void *w64_export(const w64_mod *m, const char *name) {
+    /* ImageList_* and CreateToolbarEx live in this layer as gobj/lgwin objects.  Converted
+     * comctl32.dll has its own copies that composite through BitBlt ROPs and a foreign
+     * HIMAGELIST layout; a TB_SETIMAGELIST of that handle into the native toolbar draws
+     * nothing.  Prefer the natives whenever this module is comctl32. */
+    if (m && name && !strncasecmp(m->name, "comctl32", 8) &&
+        ((!strncmp(name, "ImageList_", 10)) || !strcmp(name, "CreateToolbarEx"))) {
+        void *nat = find_native("comctl32.dll", name);
+        if (nat) return nat;
+    }
     uint32_t *nt = AT(m, *AT(m, 0x3c, uint32_t), uint32_t), *d = AT(m, nt[(24 + 112) / 4], uint32_t);
     if (!nt[(24 + 112) / 4]) return 0;
     uint32_t *fn = AT(m, d[7], uint32_t), *nm = AT(m, d[8], uint32_t); uint16_t *od = AT(m, d[9], uint16_t);

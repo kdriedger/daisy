@@ -14,7 +14,7 @@ mkdir -p $B $X
 # assertion names a theme colour instead of a Win9x beige.  Classic table if no colors.toml.
 eval "$($PY tests/linux/gui/omarchy_theme.py --export)"
 eval "$($PY tests/linux/gui/omarchy_font.py --export)"
-IMPL="e1 e2 e3 e4 e5 e6 e7 e8 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 e20 7zfm"         # a milestone is only green when its section below exists
+IMPL="e1 e2 e3 e4 e5 e6 e7 e8 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 e20 e21 7zfm"         # a milestone is only green when its section below exists
 want="${*:-${IMPL% 7zfm}}"                                             # 7zfm needs a real 7zFM.exe, so it is opt-in
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
@@ -533,6 +533,29 @@ if sel e20; then
     fi
 fi
 
+# ---- e21: native ToolbarWindow32, dark-glyph contrast, CreateToolbarEx ------------------------
+# A 16x16 dark-grey plus on magenta, AddMasked into an image list, one enabled button on a
+# ToolbarWindow32 (the 7zFM construction).  CreateToolbarEx is the other construction and
+# sits in the lower half.  Both bands must show glyph ink that is not COLOR_BTNFACE.
+if sel e21; then
+    echo "== e21 toolbar"
+    out=$(gui_exe e21 tests/linux/gui/e21_toolbar.c "300:move:56,52 320:down:1 340:up:1 400:close" 120); rc=$?
+    printf '%s\n' "$out" | grep -E '^e21 ' | tail -8
+    if [ $rc -ne 0 ]; then bad "e21: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'e21 ok'; then bad "e21: the program reported failed checks"
+    elif ! printf '%s\n' "$out" | grep -qx 'e21 buttons 1'; then bad "e21: ToolbarWindow32 button count"
+    elif ! printf '%s\n' "$out" | grep -q 'e21 CreateToolbarEx '; then bad "e21: CreateToolbarEx did not return a window"
+    else
+        $PY tests/linux/gui/pngcheck.py "$B/e21.png" 320x80 \
+            count:0,0,320,32,$T_BTNFACE,400 \
+            ink:0,0,40,32,$T_BTNFACE,20 \
+            count:0,40,320,72,$T_BTNFACE,400 \
+            ink:0,40,40,72,$T_BTNFACE,20 \
+            && ok "e21: native toolbar paints contrast glyphs on COLOR_BTNFACE, CreateToolbarEx is live" \
+            || bad "e21: the captured frame has no toolbar glyph ink"
+    fi
+fi
+
 # ---- 7zfm: the real 7-Zip file manager, opened on a real archive, sorted, and closed three ways --
 # Not part of the default suite: it needs a genuine 7zFM.exe (and its 7z.dll/7-zip.dll) which this
 # repository does not carry.  With /tmp/7zip/7zFM.exe absent the section skips cleanly, so the
@@ -589,11 +612,12 @@ if sel 7zfm; then
                         count:0,0,768,16,$T_MENUBAR,1000 \
                         ink:0,0,768,16,$T_MENUBAR,40 \
                         count:0,24,768,48,$T_BTNFACE,10000 \
+                        ink:8,24,200,48,$T_BTNFACE,30 \
                         count:0,56,768,80,$T_WINDOW,1000 \
                         diff:0,56,768,80,000000,1000 \
                         count:0,96,768,500,$T_WINDOW,100000 \
                         diff:0,556,768,576,000000,1000; then
-                    ok "7zfm/$path: exit 0, no MISSING, 768x576 shot with the menu bar, the face-coloured toolbar/path band, the list view's rows and the status bar"
+                    ok "7zfm/$path: exit 0, no MISSING, 768x576 shot with the menu bar, toolbar glyph ink, the path band, the list view's rows and the status bar"
                 else bad "7zfm/$path: the shot's regions are wrong"
                 fi
             fi

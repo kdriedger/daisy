@@ -730,17 +730,26 @@ G(PatBlt, int, gdc *d, int x, int y, int w, int h, uint32_t rop) {
  * source (S), the destination (D) and the pattern (P), and only a few are ever asked for by the
  * controls that draw images. ImageList_Draw is the reason the first group matters: it blits the
  * MASK with SRCAND (1bpp: white keeps the destination, black clears it) and then the colour
- * bitmap with SRCPAINT (which ORs over what the mask left). A ROP this switch does not know is
- * reported as a failure, not silently treated as a copy. */
+ * bitmap with SRCPAINT (which ORs over what the mask left). SRCCOPY is the fast path and stays
+ * a straight copy so e11's band test does not move. */
+static uint32_t rop3(uint32_t op, uint32_t P, uint32_t S, uint32_t D) {
+    uint8_t r = (uint8_t)(op >> 16);
+    uint32_t o = 0;
+    for (int i = 0; i < 8; i++)
+        if ((r >> i) & 1) o |= (i & 4 ? P : ~P) & (i & 2 ? S : ~S) & (i & 1 ? D : ~D);
+    return o & 0xffffff;
+}
 G(BitBlt, int, gdc *d, int x, int y, int w, int h, gdc *s, int sx, int sy, uint32_t rop) {
     if (!d || !s || !s->px || !d->px) return 0;
+    uint32_t code = rop & 0x00ffffff;
+    int uses_p = ((code >> 16) & 15) != ((code >> 20) & 15);
+    uint32_t P = uses_p ? (lg_color(d->br) & 0xffffff) : 0;
     for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) {
         int px = sx + i, py = sy + j, dx = x + i, dy = y + j;
         if (px < 0 || py < 0 || px >= s->W || py >= s->H || !in_box(d, dx, dy)) continue;
-        uint32_t v = s->px[(size_t)py * s->W + px];
-        if (rop == 0x00330008) v ^= d->px[(size_t)dy * d->W + dx];         /* NOTSRCCOPY-ish */
-        else if (rop == 0x00660046) v ^= d->px[(size_t)dy * d->W + dx];    /* SRCINVERT */
-        setp(d, dx, dy, v & 0xffffff);
+        uint32_t S = s->px[(size_t)py * s->W + px] & 0xffffff;
+        uint32_t v = (code == 0x00cc0020) ? S : rop3(code, P, S, d->px[(size_t)dy * d->W + dx] & 0xffffff);
+        setp(d, dx, dy, v);
     }
     d->dirty = 1; return 1;
 }

@@ -205,3 +205,29 @@ void lg_theme_poll(void) {
     load_now();
     dirty_all();
 }
+
+static int luma8(uint32_t rgb) {
+    int r = (int)((rgb >> 16) & 255), g = (int)((rgb >> 8) & 255), b = (int)(rgb & 255);
+    return (r * 77 + g * 150 + b * 29) >> 8;
+}
+
+void lg_glyph_contrast(uint32_t *px, int n, int has_alpha) {
+    if (!px || n <= 0) return;
+    ensure();
+    uint32_t face = lg_cref_rgb(g_sysc[C_BTNFACE]);
+    uint32_t text = lg_cref_rgb(g_sysc[C_BTNTEXT]);
+    int fy = luma8(face), ty = luma8(text);
+    for (int i = 0; i < n; i++) {
+        uint32_t c = px[i], rgb = c & 0xffffff, a = c >> 24;
+        if (has_alpha && !a) continue;
+        if (rgb == 0xff00ff || rgb == 0x00ffff) continue;          /* ImageList mask keys */
+        int r = (int)((rgb >> 16) & 255), g = (int)((rgb >> 8) & 255), b = (int)(rgb & 255);
+        int mx = r > g ? r : g; if (b > mx) mx = b;
+        int mn = r < g ? r : g; if (b < mn) mn = b;
+        if (mx - mn > 48) continue;                                 /* keep the colourful bits */
+        int y = luma8(rgb);
+        if (abs(y - fy) >= abs(y - ty) - 8) continue;               /* already closer to text */
+        uint32_t inv = (255u - (uint32_t)r) << 16 | (255u - (uint32_t)g) << 8 | (255u - (uint32_t)b);
+        px[i] = has_alpha ? (a << 24) | inv : inv;
+    }
+}
