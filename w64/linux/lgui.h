@@ -54,7 +54,7 @@ typedef struct lgwin {
     wndproc proc; void *inst; void *menu;
     uint64_t userdata; uint64_t extra[8];
     void *bk;                            /* background brush (gobj*) */
-    struct lgwin *parent, *kids, *next, *lastf, *allnext;  /* next: kids or tops; allnext: the registry */
+    struct lgwin *parent, *owner, *kids, *next, *lastf, *allnext;  /* next: kids or tops; allnext: the registry */
     int client;                          /* 1: client of a parent (child window) - never has an SDL window */
     int hotx, hoty, minw, minh, maxw, maxh;
     int cur;                             /* cursor id */
@@ -76,9 +76,12 @@ int  lp_init(void);                       /* SDL_Init(VIDEO|AUDIO|GAMEPAD) once;
 void lp_attach(lgwin *w);                 /* create the SDL window/renderer/texture for a new top window */
 void lp_resize(lgwin *w);                 /* (re)allocate the client pixel buffer after a size change */
 void lp_title(lgwin *w);
+void lp_set_cursor(int id);               /* set SDL system cursor by Win32 IDC_* resource id */
+int  lp_cursor_get(void);
 void lp_menu_update(lgwin *w);           /* SetMenu/DrawMenuBar: reconcile the menu strip with w->menu */
 void menu_hover(lgwin *t, int x, int y); /* the bar/popup hot item follows a client-space pointer */
 void lp_show(lgwin *w, int show);
+void lp_set_owner(lgwin *w, lgwin *owner, int modal);
 void lp_sync(lgwin *w);                   /* move/resize/focus the SDL window from w->x/y/ww/wh */
 void lp_present(lgwin *w);                /* upload pixels and present, if dirty */
 void lp_present_all(void);
@@ -106,6 +109,7 @@ lgwin *lg_focus_get(void);
 void lg_focus_set(lgwin *w);
 lgwin *lg_capture_get(void);
 void lg_capture_set(lgwin *w);
+void lg_capture_release(lgwin *w);
 int64_t lg_defproc(lgwin *w, uint32_t msg, uint64_t wp, int64_t lp);
 void lg_invalidate(lgwin *w, const int32_t *r, int erase);
 int  lg_client_size(lgwin *w, int *cw, int *ch);
@@ -116,7 +120,23 @@ int  lg_menu_click(lgwin *w, int x, int y); /* a click at a surface point: 1 if 
 void lg_menu_pop_paint(lgwin *w);        /* draw the open popup over the bar */
 int  lg_menu_pop_hit(lgwin *w, int x, int y); /* the open popup's item under a surface point, or -1 */
 int  lg_menu_pop_level(lgwin *w, int x, int y, int *item); /* deepest popup under a point: its level, or -1 */
+void lg_menu_hover_pop(lgwin *w, int x, int y);            /* hover update inside open popups */
 int  lg_menu_key(lgwin *w, uint32_t vk);  /* a keydown while the menu is live: 1 if the menu took it */
+void lg_menu_init_popup(lgwin *w, int bar_idx); /* send WM_INITMENUPOPUP for a bar item's submenu */
+int  lg_tpm_active(void);
+void lg_tpm_prepaint(lgwin *w);
+void lg_tpm_paint(lgwin *w);
+void lg_tpm_hover(lgwin *t, int x, int y);
+int  lg_tpm_click(lgwin *t, int btn, int down, int x, int y);
+int  lg_tpm_key(uint32_t vk);
+void lg_tpm_cancel(int for_close);
+int  lg_cb_drop_active(void);
+void lg_cb_drop_paint(lgwin *w);
+int  lg_cb_drop_hover(lgwin *t, int x, int y);
+int  lg_cb_drop_click(lgwin *t, int btn, int down, int x, int y);
+int  lg_cb_drop_wheel(lgwin *t, int notches);
+int  lg_cb_drop_key(uint32_t vk);
+void lg_cb_drop_cancel(void);
 void lg_active(lgwin *w, int on);
 uint64_t lg_now(void);
 int  lg_cls_dblclks(lgwin *w);            /* the window's class set CS_DBLCLKS (u32.c reads the registry) */
@@ -131,6 +151,7 @@ void *lg_brush(uint32_t color);           /* cached solid brush, for backgrounds
 uint32_t lg_color(void *brush);           /* 0x00RRGGBB of a brush, ~0 if not a brush */
 int  lg_fill_rect(void *dc, int x, int y, int w, int h, uint32_t color);
 int  lg_text(void *dc, int x, int y, const uint16_t *s, int n);
+int  lg_text_clip(void *dc, int x, int y, const uint16_t *s, int n, const int32_t *clip);
 int  lg_text_size(void *dc, const uint16_t *s, int n, int32_t *o);   /* w,h of a run in the DC's font */
 void lg_text_colors(void *dc, uint32_t fg, uint32_t bk);
 void lg_dc_font(void *dc, void *f);          /* the DC's selected font (gdi32 SelectObject's GK_FONT) */

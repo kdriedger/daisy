@@ -17,6 +17,8 @@
 
 int g_lp_quit, g_lp_down[512], g_lp_mx = 100, g_lp_my = 100, g_lp_running;
 static int g_inited;
+static SDL_Cursor *g_sdl_cur[SDL_SYSTEM_CURSOR_COUNT];
+static int g_cur_id = 32512;
 static uint64_t g_t0;
 static lgwin *g_tops;               /* the top windows, in creation order (for lp_present_all/lp_dump) */
 static void lp_dump_windows(void);   /* DAISY_TRACE_WIN, defined with lp_dump at the bottom */
@@ -72,6 +74,14 @@ static int snap_keep(void) {
  * the compositor thinks in, and their ratio is the only honest description of the session (a
  * fractional 1.5 session reports 1.501, and 1915 px, not 1914). */
 static int g_dpi_aware;
+static int g_manifest_read;
+void lp_dpi_manifest(void);
+static void ensure_dpi_manifest(void) {
+    if (!g_manifest_read && !g_dpi_aware) {
+        g_manifest_read = 1;
+        lp_dpi_manifest();
+    }
+}
 
 /* DAISY_DPI=<scale>: the scale of a session that cannot report one.
  *
@@ -105,39 +115,49 @@ static float win_density(lgwin *w) {
     float d = (float)pw / (float)lw;
     return d > 0.0f ? d : 1.0f;
 }
+/* real scale from drawable/window/display, never DAISY_DPI */
+static float real_scale(lgwin *w) {
+    float d = win_density(w);
+    if (d <= 1.001f && w && w->sw) {
+        float wd = SDL_GetWindowDisplayScale(w->sw);
+        if (wd > 1.001f) d = wd;
+    }
+    if (d <= 1.001f) {
+        if (!SDL_WasInit(SDL_INIT_VIDEO)) SDL_InitSubSystem(SDL_INIT_VIDEO);
+        float dd = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
+        if (dd > 1.001f) d = dd;
+    }
+    return d > 0.0f ? d : 1.0f;
+}
 /* the scale the program is told it is on: declared by DAISY_DPI, or measured */
-static float dpi_scale(lgwin *w) { float s = dpi_sim(); return s > 0.0f ? s : win_density(w); }
+static float dpi_scale(lgwin *w) { float s = dpi_sim(); return s > 0.0f ? s : real_scale(w); }
 
 void lp_dpi_set(int level) {
     if (level < 0) level = 0;
     if (level > 3) level = 3;
     g_dpi_aware = level;
+    g_manifest_read = 1;
 }
-int lp_dpi_aware(void) { return g_dpi_aware; }
+int lp_dpi_aware(void) { ensure_dpi_manifest(); return g_dpi_aware; }
 
 /* What GetDpiForWindow answers: 96 for an unaware process (the ruler it is measured in), and the
  * real thing for an aware one. Rounded, because DPI is an integer on Windows and a fractional scale
  * is not: 1.501 * 96 is 144.1 and the program is 144. */
 int lp_dpi_of(lgwin *w) {
+    ensure_dpi_manifest();
     if (!g_dpi_aware) return 96;
     float d = dpi_scale(w);
     int v = (int)(96.0f * d + 0.5f);
     return v > 0 ? v : 96;
 }
 int lp_dpi(void) {
+    ensure_dpi_manifest();
     if (!g_dpi_aware) return 96;
     for (lgwin *w = g_tops; w; w = w->next) if (!w->client && !w->dead && w->sw) return lp_dpi_of(w);
     /* No window yet - which is when a program asks GetDpiForMonitor to decide how big to make the
      * window it is about to create, i.e. the one question where 96 is most wrong on a 1.5x screen.
      * Answer with the display's own scale: declared by DAISY_DPI, else what SDL knows. */
-    float d = dpi_sim();
-    if (!(d > 0.0f)) {
-        /* SDL is only opened on first window, and this question is asked before that: open just
-         * the video subsystem so the display's scale is answerable, as a desktop always has one. */
-        if (!SDL_WasInit(SDL_INIT_VIDEO)) SDL_InitSubSystem(SDL_INIT_VIDEO);
-        d = SDL_GetDisplayContentScale(0);
-    }
-    if (!(d > 0.0f)) d = 1.0f;
+    float d = dpi_scale(0);
     int v = (int)(96.0f * d + 0.5f);
     return v > 0 ? v : 96;
 }
@@ -146,12 +166,13 @@ int lp_dpi(void) {
  * process - whose client areas are pixels - gets them multiplied, and an unaware one gets them as
  * SDL reports. This is what GetMonitorInfo and a program's "fit the screen" arithmetic read. */
 void lp_desktop(int *ow, int *oh) {
+    ensure_dpi_manifest();
     int dw = 0, dh = 0;
     SDL_Rect r;
-    if (lp_init() && SDL_GetDisplayBounds(0, &r)) { dw = r.w; dh = r.h; }
+    SDL_DisplayID disp = lp_init() ? SDL_GetPrimaryDisplay() : 0;
+    if (disp && SDL_GetDisplayBounds(disp, &r)) { dw = r.w; dh = r.h; }
     if (g_dpi_aware) {
-        float d = dpi_sim();
-        if (!(d > 0.0f)) d = SDL_GetDisplayContentScale(0);
+        float d = dpi_scale(0);
         if (d > 0.0f) { dw = (int)(dw * d + 0.5f); dh = (int)(dh * d + 0.5f); }
     }
     if (dw < 1 || dh < 1) { dw = 1024; dh = 768; }
@@ -249,9 +270,35 @@ void lg_warn(const char *fmt, ...) {
     va_end(ap);
 }
 
+int lp_cursor_get(void) { return g_cur_id; }
+
+void lp_set_cursor(int id) {
+    if (id <= 0) id = 32512;
+    if (id == g_cur_id) return;
+    g_cur_id = id;
+    if (!g_inited) return;
+    SDL_SystemCursor sc = SDL_SYSTEM_CURSOR_DEFAULT;
+    switch (id) {
+    case 32513: sc = SDL_SYSTEM_CURSOR_TEXT; break;
+    case 32514: sc = SDL_SYSTEM_CURSOR_WAIT; break;
+    case 32515: sc = SDL_SYSTEM_CURSOR_CROSSHAIR; break;
+    case 32642: sc = SDL_SYSTEM_CURSOR_NWSE_RESIZE; break;
+    case 32643: sc = SDL_SYSTEM_CURSOR_NESW_RESIZE; break;
+    case 32644: sc = SDL_SYSTEM_CURSOR_EW_RESIZE; break;
+    case 32645: sc = SDL_SYSTEM_CURSOR_NS_RESIZE; break;
+    case 32646: sc = SDL_SYSTEM_CURSOR_MOVE; break;
+    case 32648: sc = SDL_SYSTEM_CURSOR_NOT_ALLOWED; break;
+    case 32649: sc = SDL_SYSTEM_CURSOR_POINTER; break;
+    case 32650: sc = SDL_SYSTEM_CURSOR_PROGRESS; break;
+    default: sc = SDL_SYSTEM_CURSOR_DEFAULT; break;
+    }
+    if (!g_sdl_cur[sc]) g_sdl_cur[sc] = SDL_CreateSystemCursor(sc);
+    if (g_sdl_cur[sc]) SDL_SetCursor(g_sdl_cur[sc]);
+}
+
 int lp_init(void) {
+    ensure_dpi_manifest();                  /* the program's own declaration, before it makes a window */
     if (g_inited) return 1;
-    lp_dpi_manifest();                  /* the program's own declaration, before it makes a window */
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) {
         lg_warn("SDL_Init: %s", SDL_GetError());
         return 0;
@@ -327,7 +374,8 @@ void lp_attach(lgwin *w) {
     if (w->client) return;
     if (!lp_init()) return;
     char title[1024]; utf8_title(w->title, title, sizeof title);
-    SDL_WindowFlags f = SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    SDL_WindowFlags f = SDL_WINDOW_HIDDEN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    if ((w->style & 0x00040000) || w->cls[0] != '#') f |= SDL_WINDOW_RESIZABLE;
     int lw = w->ww > 0 ? w->ww : 640, lh = w->wh > 0 ? w->wh : 480;
     w->sw = SDL_CreateWindow(*title ? title : "daisy", lw, lh, f);
     if (!w->sw) { lg_warn("CreateWindow: %s", SDL_GetError()); return; }
@@ -341,15 +389,17 @@ void lp_attach(lgwin *w) {
      * back buffer is created 1915x1038, and the texture reaches the window 1:1 instead of being
      * blown up from 1276x692. */
     if (g_dpi_aware) {
-        float d = win_density(w);
+        float d = real_scale(w);
         int tw = lw, th = lh;
         if (d > 1.001f) { tw = (int)(lw / d + 0.5f); th = (int)(lh / d + 0.5f); }
         if (tw < 1) tw = 1;
         if (th < 1) th = 1;
         if (tw != lw || th != lh) SDL_SetWindowSize(w->sw, tw, th);
         int pw = 0, ph = 0;
-        if (SDL_GetWindowSizeInPixels(w->sw, &pw, &ph) && pw > 0 && ph > 0) { w->cw = pw; w->ch = ph; }
-        else { w->cw = lw; w->ch = lh; }
+        if (SDL_GetWindowSizeInPixels(w->sw, &pw, &ph) && pw > 0 && ph > 0) {
+            if (pw == tw && ph == th && d > 1.001f && (tw != lw || th != lh)) { w->cw = lw; w->ch = lh; }
+            else { w->cw = pw; w->ch = ph; }
+        } else { w->cw = lw; w->ch = lh; }
     } else { w->cw = lw; w->ch = lh; }
     /* The menu bar is non-client, as on Windows: the window is the size the program asked for and
      * the client is what is left below the strip - so a program that lays out against
@@ -394,6 +444,12 @@ void lp_show(lgwin *w, int show) {
     if (show) SDL_ShowWindow(w->sw); else SDL_HideWindow(w->sw);
     if (show) SDL_RaiseWindow(w->sw);
 }
+void lp_set_owner(lgwin *w, lgwin *owner, int modal) {
+    if (!w || !owner || !w->sw || !owner->sw || w == owner) return;
+    w->owner = owner;
+    SDL_SetWindowParent(w->sw, owner->sw);
+    if (modal) SDL_SetWindowModal(w->sw, true);
+}
 
 void lp_sync(lgwin *w) {
     if (!w->sw) return;
@@ -420,10 +476,22 @@ static void composite_kids(lgwin *w);
  * window created earlier (the list view) was drawn over the ones created after it (the rebar and
  * its toolbar) and the toolbar vanished under the list. Recurse to the end of the list and paint
  * on the way back, which is the reverse order. */
-static void composite_one(lgwin *w, lgwin *k, int top, int sh) {
+static int is_groupbox(lgwin *k) {
+    if (!k || (k->style & 15) != 7) return 0;
+    static const uint16_t btn[] = u"Button";
+    for (int i = 0; ; i++) {
+        uint16_t a = k->cls[i], b = btn[i];
+        if (a >= 'A' && a <= 'Z') a += 32;
+        if (b >= 'A' && b <= 'Z') b += 32;
+        if (a != b) return 0;
+        if (!a) return 1;
+    }
+}
+static void composite_one(lgwin *w, lgwin *k, int top, int sh, int grp_pass) {
     if (!k) return;                                     /* end of the sibling list */
-    composite_one(w, k->next, top, sh);                 /* older siblings first */
+    composite_one(w, k->next, top, sh, grp_pass);       /* older siblings first */
     if (k->dead || !k->shown || !k->px) return;
+    if (is_groupbox(k) != grp_pass) return;
     composite_kids(k);
     int ox = k->x, oy = k->y + top;
     int y0 = oy < top ? top - oy : 0, y1 = k->ch; if (oy + y1 > sh) y1 = sh - oy;
@@ -436,7 +504,8 @@ static void composite_kids(lgwin *w) {
     if (!w->px) return;
     /* the client area starts below this window's menu bar, so a child at client y composites at
      * surface y + mh: a child never covers the bar, exactly as it cannot on Windows */
-    composite_one(w, w->kids, w->mh, surf_h(w));
+    composite_one(w, w->kids, w->mh, surf_h(w), 1);
+    composite_one(w, w->kids, w->mh, surf_h(w), 0);
 }
 
 /* Re-entrant by construction: painting the frame uses a DC on the window, and freeing a DC
@@ -454,8 +523,11 @@ void lp_present(lgwin *w) {
     if (!w->client) {
         /* the non-client strip is drawn last, over whatever the client painted under it: the
          * program's own paint never touches rows 0..mh, because its DC starts at mh */
+        lg_tpm_prepaint(w);
         composite_kids(w);
+        lg_cb_drop_paint(w);
         if (w->mh > 0) { lg_menu_paint(w); lg_menu_pop_paint(w); }
+        lg_tpm_paint(w);
     }
     if (!SDL_UpdateTexture(w->tx, NULL, w->px, w->cw * 4)) { w->pxdirty = 0; return; }
     if (w->ren) {
@@ -523,7 +595,7 @@ void lp_close(lgwin *w) {
     lgwin **p = &g_tops; while (*p && *p != w) p = &(*p)->next; if (*p) *p = w->next;
     if (w->tx) SDL_DestroyTexture(w->tx);
     if (w->ren) SDL_DestroyRenderer(w->ren);
-    if (w->sw) SDL_DestroyWindow(w->sw);
+    if (w->sw) { if (w->owner) SDL_SetWindowModal(w->sw, false); SDL_DestroyWindow(w->sw); }
     w->tx = 0; w->ren = 0; w->sw = 0;
     free(w->px); w->px = 0;
 }
@@ -679,6 +751,7 @@ static void hover_set(lgwin *now) {
 /* ---- buttons ---- */
 static int g_btn[8];                    /* buttons SDL says are down, by SDL index (1 = left) */
 static lgwin *g_implicit;                /* the capture the platform took, not the program */
+static int g_tpm_swallow;               /* bitmask of buttons consumed by tracked popup, ignore matching up */
 
 static uint64_t btn_mask(int btn) { return btn == SDL_BUTTON_LEFT ? 1 : btn == SDL_BUTTON_RIGHT ? 2 : 16; }
 static int any_button_down(void) { for (int i = 0; i < 8; i++) if (g_btn[i]) return 1; return 0; }
@@ -700,6 +773,26 @@ static int is_dblclk(lgwin *w, int btn, int x, int y) {
 }
 static void btn_at(int btn, int down, lgwin *t, int x, int y) {
     cursor_to(t, x, y);
+    int bbit = 1 << (btn & 7);
+    if (!down && (g_tpm_swallow & bbit)) {
+        g_tpm_swallow &= ~bbit;
+        if (btn >= 0 && btn < 8 && g_btn[btn]) g_btn[btn]--;
+        return;
+    }
+    if (lg_tpm_active()) {
+        if (down && t && lg_tpm_click(t, btn, down, x, y + t->mh)) {
+            g_tpm_swallow |= bbit;
+            if (btn >= 0 && btn < 8) g_btn[btn]++;
+        }
+        return;
+    }
+    if (lg_cb_drop_active()) {
+        if (down && t && lg_cb_drop_click(t, btn, down, x, y + t->mh)) {
+            g_tpm_swallow |= bbit;
+            if (btn >= 0 && btn < 8) g_btn[btn]++;
+            return;
+        }
+    }
     /* a left click on the menu bar (or on an open popup) is the menu's: it opens the popup or
      * posts WM_COMMAND, and the client never sees it - as on Windows, the bar is non-client.
      * (x,y) is the top window's client point, so the bar is y in [-mh,-1] and the surface point
@@ -727,7 +820,7 @@ static void btn_at(int btn, int down, lgwin *t, int x, int y) {
         if (btn >= 0 && btn < 8 && g_btn[btn]) g_btn[btn]--;
         /* posted first: the program sees the release, then learns who holds the pointer now */
         lg_post((uint64_t)w, msg, wp, lp_xy(cx, cy));
-        if (!any_button_down() && g_implicit && g_implicit == lg_capture_get()) { g_implicit = 0; lg_capture_set(0); }
+        if (!any_button_down() && g_implicit && g_implicit == lg_capture_get()) { lgwin *c = g_implicit; g_implicit = 0; lg_capture_release(c); }
         return;
     }
     lg_post((uint64_t)w, msg, wp, lp_xy(cx, cy));
@@ -741,31 +834,33 @@ void menu_hover(lgwin *t, int x, int y) {
     int hit = lg_menu_hit(t, x, y + t->mh);
     /* with a popup open, moving along the bar switches which one is open (Windows does this),
      * and moving into the popup lights the row under the pointer */
-    if (hit != t->mhot) {
+    if (hit != t->mhot || (t->md > 0 && hit >= 0 && hit != t->mopen)) {
         t->mhot = hit;
-        if (t->md > 0 && hit >= 0) {
+        if (t->md > 0 && hit >= 0 && hit != t->mopen) {
             t->md = 1; t->mp[0] = hit; t->mp[1] = 0;
             t->mopen = hit; t->mpop = 0; t->pxdirty = 1;
+            lg_menu_init_popup(t, hit);
         }
         t->pxdirty = 1;
     }
     if (t->md <= 0) return;
     /* the deepest popup under the pointer; a row that has a submenu opens it on hover, as a
      * Windows menu does, and a pointer over an outer popup trims the deeper ones back */
-    int it, lev = lg_menu_pop_level(t, x, y + t->mh, &it);
-    if (lev < 0) return;
-    if (lev + 1 == t->md && t->mp[t->md] != it) { t->mp[t->md] = it; t->mpop = it; t->pxdirty = 1; }
-    else if (lev + 1 < t->md) { t->md = lev + 1; t->mp[t->md] = it; t->mpop = it; t->pxdirty = 1; }
+    lg_menu_hover_pop(t, x, y + t->mh);
 }
 
 /* one motion message, in the client space of the top window it belongs to */
 static void move_at(lgwin *t, int x, int y) {
     cursor_to(t, x, y);
+    if (lg_tpm_active()) { lg_tpm_hover(t, x, y + t->mh); lp_set_cursor(32512); return; }
+    if (lg_cb_drop_active() && lg_cb_drop_hover(t, x, y + t->mh)) { lp_set_cursor(32512); return; }
     menu_hover(t, x, y);
     hover_set(in_client(t, x, y) ? t : 0);
+    if (t->md > 0 || y < 0) lp_set_cursor(32512);
     int cx, cy;
     lgwin *w = pointer_target(t, x, y, &cx, &cy);
     if (!w) return;
+    if (t->md <= 0 && y >= 0) lg_send(w, 0x0020, (uint64_t)(uintptr_t)w, (int64_t)(1u | (0x0200u << 16)));
     lg_post((uint64_t)w, 0x200, 0, lp_xy(cx, cy));
 }
 
@@ -773,6 +868,7 @@ static void move_at(lgwin *t, int x, int y) {
  * mouse message - its lParam is the *screen* point, so a program can scroll a window it is not in. */
 static void wheel_at(int notches, int sx, int sy) {
     int cx, cy; lgwin *t = from_desktop(sx, sy, &cx, &cy); if (!t) return;
+    if (lg_cb_drop_active() && lg_cb_drop_wheel(t, notches)) return;
     hover_set(in_client(t, cx, cy) ? t : 0);
     int wx, wy; lgwin *w = pointer_target(t, cx, cy, &wx, &wy); if (!w) return;
     lg_post((uint64_t)w, 0x020a, (uint64_t)((uint32_t)(uint16_t)(notches * 120) << 16), lp_xy(sx, sy));
@@ -851,6 +947,8 @@ static void key_ev(uint32_t vk, int down, int repeat) {
     if (vk < 512 && down && !repeat) { if (!g_lp_down[vk]) { g_lp_down[vk] = 1; } }
     if (vk < 512 && !down) g_lp_down[vk] = 0;
     lgwin *top = top_focus(); if (!top) return;
+    if (down && lg_tpm_active() && lg_tpm_key(vk)) return;
+    if (down && lg_cb_drop_active() && lg_cb_drop_key(vk)) return;
     /* the menu owns the arrow keys and Escape once it is live (a popup is open): Windows sends
      * the program no WM_KEYDOWN for them, and the menu moves instead */
     if (down && top->mh > 0 && lg_menu_key(top, vk)) { lg_invalidate(top, 0, 0); return; }
@@ -949,7 +1047,9 @@ static void do_event(const SDL_Event *e) {
     case SDL_EVENT_KEY_DOWN: { uint32_t vk = vk_of(e->key.scancode); if (vk) key_ev(vk, 1, e->key.repeat); break; }
     case SDL_EVENT_KEY_UP:   { uint32_t vk = vk_of(e->key.scancode); if (vk) key_ev(vk, 0, 0); break; }
     case SDL_EVENT_TEXT_INPUT: {
-        lgwin *w = top_focus(); if (!w) break;
+        lgwin *w = lg_focus_get();
+        if (!w || w->dead) w = top_focus();
+        if (!w) break;
         const uint8_t *p = (const uint8_t *)e->text.text;
         while (p && *p) {
             uint32_t c = *p++;
@@ -1011,6 +1111,8 @@ void lp_event_script(void) {
         case 5: script_btn(e->a ? e->a : SDL_BUTTON_LEFT, 1); break;
         case 6: script_btn(e->a ? e->a : SDL_BUTTON_LEFT, 0); break;
         case 7: lp_dump_windows();   /* before the close: a program tears its windows down on the way out */
+                if (lg_cb_drop_active()) lg_cb_drop_cancel();
+                if (lg_tpm_active()) lg_tpm_cancel(1);
                 for (lgwin *w = g_tops; w; w = w->next) if (!w->dead) lg_post((uint64_t)w, 0x0010, 0, 0); break;
         case 8: { lgwin *w = top_focus(); if (w) resized(w, e->a, e->b); break; }
         case 9: wheel_at(e->a, g_lp_mx, g_lp_my); break;

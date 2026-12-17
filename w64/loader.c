@@ -129,7 +129,7 @@ static void *find_native(const char *dll, const char *fn) {
     const char *w64_ole_ord(int); if (fn[0] == '#' && !strcasecmp(want, "oleaut32.dll")) { const char *q = w64_ole_ord(atoi(fn + 1)); if (q) fn = q; }
     if (fn[0] == '#' && !strcasecmp(want, "shell32.dll") && atoi(fn + 1) == 165) fn = "SHCreateDirectory";   /* exported by ordinal only */
     if (fn[0] == '#' && !strcasecmp(want, "shlwapi.dll") && atoi(fn + 1) == 12) fn = "SHCreateMemStream";   /* imported by ordinal (WinMerge) */
-    if (fn[0] == '#' && !strcasecmp(want, "comctl32.dll")) { int o = atoi(fn + 1); if (o == 380) fn = "LoadIconMetric"; else if (o == 381) fn = "LoadIconWithScaleDown"; }
+    if (fn[0] == '#' && !strcasecmp(want, "comctl32.dll")) { int o = atoi(fn + 1); if (o == 17) fn = "InitCommonControls"; else if (o == 380) fn = "LoadIconMetric"; else if (o == 381) fn = "LoadIconWithScaleDown"; }
     if (!strcasecmp(want, "ncrypt.dll") && !strncmp(fn, "BCrypt", 6)) want = "bcrypt.dll";   /* MPC-HC takes BCrypt from ncrypt, which forwards it */
     if (!strcasecmp(want, "shfolder.dll")) want = "shell32.dll"; if (!strcasecmp(want, "security.dll")) want = "secur32.dll";
     char dash[96]; snprintf(dash, 96, "%s", want); for (char *q = dash; *q; q++) if (*q == '-') *q = '_'; want = dash;

@@ -7,3 +7,9 @@ w64/steam_tables.commit
 __pycache__/
 imgui.ini
 docs/*.bak-*
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key
+.beads/proxieddb/

@@ -176,6 +176,29 @@ int main(void) {
     SendMessageW(g_lv, LVM_SETITEMW_W, 0, (LPARAM)&ii);
     ShowWindow(h, 5);
     UpdateWindow(h);
+    HWND hdr = (HWND)SendMessageW(g_lv, 0x101f, 0, 0);    /* LVM_GETHEADER */
+    if (!hdr) { printf("e7 FAIL LVM_GETHEADER returned null\n"); return 1; }
+    if (SendMessageW(hdr, 0x1200, 0, 0) != 2) { printf("e7 FAIL HDM_GETITEMCOUNT != 2\n"); return 1; }
+    {
+        struct { u32 mask; int cxy; wchar16 *pszText; void *hbm; int cchTextMax; int fmt; LPARAM lParam; int iImage; int iOrder; u32 type; void *pvFilter; u32 state; } hi;
+        memset(&hi, 0, sizeof hi);
+        hi.mask = 4; hi.fmt = 0x0400;                     /* HDI_FORMAT | HDF_SORTUP */
+        if (!SendMessageW(hdr, 0x120c, 0, (LPARAM)&hi)) { printf("e7 FAIL HDM_SETITEMW col 0\n"); return 1; }
+        hi.fmt = 0;
+        if (!SendMessageW(hdr, 0x120b, 0, (LPARAM)&hi) || !(hi.fmt & 0x0400)) { printf("e7 FAIL HDM_GETITEMW HDF_SORTUP\n"); return 1; }
+        hi.mask = 4; hi.fmt = 0x0200;                     /* HDI_FORMAT | HDF_SORTDOWN */
+        if (!SendMessageW(hdr, 0x120c, 1, (LPARAM)&hi)) { printf("e7 FAIL HDM_SETITEMW col 1\n"); return 1; }
+        hi.fmt = 0;
+        if (!SendMessageW(hdr, 0x120b, 1, (LPARAM)&hi) || !(hi.fmt & 0x0200)) { printf("e7 FAIL HDM_GETITEMW HDF_SORTDOWN\n"); return 1; }
+    }
+    SendMessageW(g_lv, 0x0201, 1, (8 << 16) | 120); /* WM_LBUTTONDOWN on col 0 divider */
+    SendMessageW(g_lv, 0x0200, 1, (8 << 16) | 160); /* WM_MOUSEMOVE -> 160 */
+    SendMessageW(g_lv, 0x0202, 0, (8 << 16) | 160); /* WM_LBUTTONUP */
+    if (SendMessageW(g_lv, 0x101d, 0, 0) != 160) { printf("e7 FAIL col drag resize\n"); return 1; }
+    SendMessageW(g_lv, 0x0201, 1, (8 << 16) | 160); /* drag back to 120 */
+    SendMessageW(g_lv, 0x0200, 1, (8 << 16) | 120);
+    SendMessageW(g_lv, 0x0202, 0, (8 << 16) | 120);
+    if (SendMessageW(g_lv, 0x101d, 0, 0) != 120) { printf("e7 FAIL col drag restore\n"); return 1; }
     InvalidateRect(g_lv, 0, 1);
     UpdateWindow(g_lv);                                   /* paints now, so the dispinfo count is settled */
     int n = (int)SendMessageW(g_lv, LVM_GETITEMCOUNT, 0, 0);

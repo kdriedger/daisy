@@ -36,7 +36,7 @@ static gobj **g_objs; static int g_nobj;
 static gobj *obj_new(int kind) { gobj *o = calloc(1, sizeof *o); o->kind = kind; g_objs = realloc(g_objs, sizeof(void *) * (g_nobj + 1)); g_objs[g_nobj++] = o; return o; }
 static gobj *obj_of(void *h) {
     uintptr_t v = (uintptr_t)h;
-    if (!v || (v & 0xff000000) == 0x1000000 || (v & 0xff000000) == 0x2000000) return 0;
+    if (!v || (!(v >> 32) && ((v & 0xf0000000u) == 0x10000000u || (v & 0xf0000000u) == 0x20000000u))) return 0;
     for (int i = 0; i < g_nobj; i++) if (g_objs[i] == (gobj *)h) return g_objs[i];
     return 0;
 }
@@ -52,7 +52,7 @@ static uint32_t ref_rgb(uint32_t cref) { return ((cref & 0xff) << 16) | (cref & 
  * nibble and not in the byte, or a 3-pixel pen (width in bits 24-27) reads as neither brush nor pen
  * and SelectObject quietly keeps the old one - which is how a thick line came out black. */
 void *lg_brush(uint32_t color) { return (void *)(uintptr_t)(0x10000000u | ref_rgb(color & 0xffffff)); }
-uint32_t lg_color(void *b) { uintptr_t v = (uintptr_t)b; return (v & 0xf0000000u) == 0x10000000u ? (uint32_t)(v & 0xffffff) : 0xffffffffu; }
+uint32_t lg_color(void *b) { uintptr_t v = (uintptr_t)b; return !(v >> 32) && (v & 0xf0000000u) == 0x10000000u ? (uint32_t)(v & 0xffffff) : 0xffffffffu; }
 void *lg_pen(uint32_t color, int width) { return (void *)(uintptr_t)(0x20000000u | ref_rgb(color & 0xffffff) | ((uint32_t)(width > 0 && width < 16 ? width : 1) << 24)); }
 static uint32_t pen_color(void *p) { return (uint32_t)((uintptr_t)p & 0xffffff); }
 static int pen_width(void *p) { int w = (int)(((uintptr_t)p >> 24) & 0xf); return w ? w : 1; }
@@ -130,33 +130,84 @@ static uint16_t g_cp_of(const uint16_t *s, int i, int *len) {
     *len = 1; return c;
 }
 static long glyph_advance(FT_Face ft, uint32_t cp) { if (!ft) return 0; if (FT_Load_Char(ft, cp, FT_LOAD_BITMAP_METRICS_ONLY)) return 0; return ft->glyph->advance.x >> 6; }
+static FT_Face g_fb[32]; static int g_nfb, g_fb_loaded;
+static void load_fallbacks(void) {
+    if (g_fb_loaded) return;
+    g_fb_loaded = 1;
+    if (!g_ft && FT_Init_FreeType(&g_ft)) return;
+    static const char *const paths[] = {
+        "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSansArabic-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSansGeorgian-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSansGurmukhi-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSansHebrew-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSansDevanagari-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSansBengali-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSansGujarati-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSansTamil-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSansTelugu-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSansKannada-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSansMalayalam-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSansSinhala-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSansThai-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSansLao-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSansKhmer-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSansMyanmar-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSerifTibetan-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSansArmenian-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSansEthiopic-Regular.ttf",
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/TTF/DejaVuSans.ttf",
+        0
+    };
+    for (int i = 0; paths[i] && g_nfb < 32; i++) {
+        FT_Face f = 0;
+        if (FT_New_Face(g_ft, paths[i], 0, &f) == 0 && f) g_fb[g_nfb++] = f;
+    }
+}
+static FT_Face face_for_cp(FT_Face primary, uint32_t cp, int px) {
+    if (primary && (cp < 0x80 || FT_Get_Char_Index(primary, cp) != 0)) return primary;
+    load_fallbacks();
+    for (int i = 0; i < g_nfb; i++) {
+        if (FT_Get_Char_Index(g_fb[i], cp) != 0) {
+            FT_Set_Pixel_Sizes(g_fb[i], 0, (FT_UInt)px);
+            return g_fb[i];
+        }
+    }
+    return primary;
+}
 static int text_out(gdc *d, int x, int y, const uint16_t *s, int n, const int32_t *clip);
 int lg_text(void *dc, int x, int y, const uint16_t *s, int n) { return text_out((gdc *)dc, x, y, s, n, 0); }
+int lg_text_clip(void *dc, int x, int y, const uint16_t *s, int n, const int32_t *clip) {
+    return text_out((gdc *)dc, x, y, s, n, clip);
+}
 void lg_text_colors(void *dc, uint32_t fg, uint32_t bk) { gdc *d = dc; if (d) { d->text = fg; d->bk = bk; d->bkmode = 1; } }
 void lg_dc_font(void *dc, void *f) { gdc *d = dc; if (d) d->font = f; }
 static int text_out(gdc *d, int x, int y, const uint16_t *s, int n, const int32_t *clip) {
     if (!d || d->magic != DCM || !d->px || !s) return 0;
     if (n < 0) for (n = 0; s[n]; n++);        /* -1: null-terminated, as Windows' text calls take it */
-    FT_Face ft = font_face(d);
-    int asc = ft && ft->size ? (int)(ft->size->metrics.ascender >> 6) : 10;
+    FT_Face primary = font_face(d);
+    int px = font_px(d->font);
+    int asc = primary && primary->size ? (int)(primary->size->metrics.ascender >> 6) : 10;
     int penx = x, basey = y + asc;
     if (d->align & 2) {                 /* TA_RIGHT */
-        int w = 0; for (int i = 0; i < n; ) { int l, cp = g_cp_of(s, i, &l); w += (int)glyph_advance(ft, cp); i += l; }
+        int w = 0; for (int i = 0; i < n; ) { int l, cp = g_cp_of(s, i, &l); w += (int)glyph_advance(face_for_cp(primary, cp, px), cp); i += l; }
         penx -= w;
     } else if (d->align & 6) {          /* TA_CENTER */
-        int w = 0; for (int i = 0; i < n; ) { int l, cp = g_cp_of(s, i, &l); w += (int)glyph_advance(ft, cp); i += l; }
+        int w = 0; for (int i = 0; i < n; ) { int l, cp = g_cp_of(s, i, &l); w += (int)glyph_advance(face_for_cp(primary, cp, px), cp); i += l; }
         penx -= w / 2;
     }
     for (int i = 0; i < n; ) {
         int l = 1; uint32_t cp = g_cp_of(s, i, &l); i += l;
         if (cp == '\r') continue;
-        if (cp == '\n') { penx = x; basey += font_px(d->font) + 2; continue; }
+        if (cp == '\n') { penx = x; basey += px + 2; continue; }
+        FT_Face ft = face_for_cp(primary, cp, px);
         long adv = glyph_advance(ft, cp);
         if (!ft || FT_Load_Char(ft, cp, FT_LOAD_RENDER)) { penx += adv ? (int)adv : 6; continue; }
         FT_GlyphSlot g = ft->glyph;
         int gx = penx + g->bitmap_left, gy = basey - g->bitmap_top;
         if (d->bkmode == 2) {
-            int cw = (int)adv, ch = (int)(ft->size->metrics.height >> 6);
+            int cw = (int)adv, ch = primary && primary->size ? (int)(primary->size->metrics.height >> 6) : px;
             int y0 = y < basey - asc ? y : basey - asc;
             lg_fill_rect(d, penx, y0, cw, ch, d->bk);
         }
@@ -172,16 +223,16 @@ static int text_out(gdc *d, int x, int y, const uint16_t *s, int n, const int32_
     return 1;
 }
 static int text_size(gdc *d, const uint16_t *s, int n, int32_t *o) {
-    FT_Face ft = font_face(d);
+    FT_Face primary = font_face(d);
+    int px = font_px(d->font);
     int w = 0, mx = 0, lines = 0;
     for (int i = 0; i < n; ) {
         int l = 1; uint32_t cp = g_cp_of(s, i, &l); i += l;
         if (cp == '\n') { if (w > mx) mx = w; w = 0; lines++; continue; }
-        w += (int)glyph_advance(ft, cp);
+        w += (int)glyph_advance(face_for_cp(primary, cp, px), cp);
     }
     if (w > mx) mx = w;
-    int h = font_px(d->font);
-    if (o) { o[0] = mx; o[1] = h * (lines + 1); }
+    if (o) { o[0] = mx; o[1] = px * (lines + 1); }
     return 1;
 }
 
@@ -336,7 +387,7 @@ G(GetDeviceCaps, int, gdc *d, int i) {
 }
 G(SelectObject, void *, gdc *d, void *h) {
     if (!d || d->magic != DCM) return 0;
-    if ((uintptr_t)h & 0xf0000000u) {
+    if (!((uintptr_t)h >> 32) && ((uintptr_t)h & 0xf0000000u)) {
         if (((uintptr_t)h & 0xf0000000u) == 0x10000000u) { void *o = d->br; d->br = h; return o ? o : lg_brush(0xffffff); }
         if (((uintptr_t)h & 0xf0000000u) == 0x20000000u) { void *o = d->pen; d->pen = h; return o ? o : lg_pen(0, 1); }
     }
@@ -597,21 +648,31 @@ G(PatBlt, int, gdc *d, int x, int y, int w, int h, uint32_t rop) {
     if (rop == 0x00f00021) c = d->bk;                  /* PATCOPY of the brush */
     return lg_fill_rect(d, x, y, w, h, c);
 }
-/* The ternary raster operations, as GDI defines them: the ROP is a 16-bit selector over the
- * source (S), the destination (D) and the pattern (P), and only a few are ever asked for by the
- * controls that draw images. ImageList_Draw is the reason the first group matters: it blits the
- * MASK with SRCAND (1bpp: white keeps the destination, black clears it) and then the colour
- * bitmap with SRCPAINT (which ORs over what the mask left). A ROP this switch does not know is
- * reported as a failure, not silently treated as a copy. */
+/* A ternary raster operation, evaluated bit by bit over the source (S) and the destination (D).
+ * A ROP3 code is an 8-bit truth table indexed by (P<<2)|(S<<1)|D, where P is the pattern. BitBlt
+ * has no pattern, and GDI reduces the table with P = 1: that turns SRCCOPY (0xcc) into S,
+ * SRCAND (0x88) into S&D and SRCPAINT (0xee) into S|D, which is exactly what the icon-mask idiom
+ * (blit the mask with SRCAND, then the colour bitmap with SRCPAINT) relies on. The table is the
+ * high byte of the 32-bit ROP code (0x00cc0020 carries 0xcc); the low word only describes which
+ * operands are used and how the pattern is aligned, which a pixel blit does not need. The four
+ * surviving functions are applied as all-ones/all-zero masks, so this is one expression per
+ * pixel and correct for every ROP3, not a switch over the handful a program happens to use. */
+static uint32_t rop3(uint32_t rop, uint32_t s, uint32_t d) {
+    uint32_t r = (rop >> 16) & 0xff;
+    uint32_t t00 = (r & 0x10) ? 0xffffffffu : 0u;   /* P=1 S=0 D=0 */
+    uint32_t t01 = (r & 0x20) ? 0xffffffffu : 0u;   /* P=1 S=0 D=1 */
+    uint32_t t10 = (r & 0x40) ? 0xffffffffu : 0u;   /* P=1 S=1 D=0 */
+    uint32_t t11 = (r & 0x80) ? 0xffffffffu : 0u;   /* P=1 S=1 D=1 */
+    return (~s & ~d & t00) | (~s & d & t01) | (s & ~d & t10) | (s & d & t11);
+}
 G(BitBlt, int, gdc *d, int x, int y, int w, int h, gdc *s, int sx, int sy, uint32_t rop) {
     if (!d || !s || !s->px || !d->px) return 0;
     for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) {
         int px = sx + i, py = sy + j, dx = x + i, dy = y + j;
         if (px < 0 || py < 0 || px >= s->W || py >= s->H || !in_box(d, dx, dy)) continue;
-        uint32_t v = s->px[(size_t)py * s->W + px];
-        if (rop == 0x00330008) v ^= d->px[(size_t)dy * d->W + dx];         /* NOTSRCCOPY-ish */
-        else if (rop == 0x00660046) v ^= d->px[(size_t)dy * d->W + dx];    /* SRCINVERT */
-        setp(d, dx, dy, v & 0xffffff);
+        uint32_t sv = s->px[(size_t)py * s->W + px];
+        uint32_t dv = d->px[(size_t)dy * d->W + dx];
+        setp(d, dx, dy, rop3(rop, sv, dv) & 0xffffff);
     }
     d->dirty = 1; return 1;
 }

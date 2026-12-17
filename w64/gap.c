@@ -162,7 +162,20 @@ RET(user32, ActivateKeyboardLayout, 0x4090409) RET(user32, AllowSetForegroundWin
 RET(user32, DisplayConfigGetDeviceInfo, 50) RET(user32, GetDisplayConfigBufferSizes, 50) RET(user32, QueryDisplayConfig, 50) W64(user32, GetRawInputDeviceInfoW, uint32_t, void *h, uint32_t c, void *o, uint32_t *n) { *n = 0; return 0; } W64(user32, GetRawInputBuffer, uint32_t, void *o, uint32_t *n, uint32_t h) { *n = 0; return 0; }
 W64(user32, GetWindowInfo, int, void *w, uint8_t *o) { H int (*f)(void *, void *) = w64_native_fn("user32.dll", "GetWindowRect"); H int64_t (*g)(void *, int) = w64_native_fn("user32.dll", "GetWindowLongPtrW"); if (!f(w, o + 4)) return 0; memcpy(o + 20, o + 4, 16); uint32_t s = (uint32_t)g(w, -16), e = (uint32_t)g(w, -20); memcpy(o + 36, &s, 4); memcpy(o + 40, &e, 4); memset(o + 44, 0, 16); return 1; }
 W64(user32, EnumDisplayDevicesA, int, const void *d, uint32_t i, uint8_t *o, uint32_t f) { if (i) return 0; memset(o + 4, 0, 420); strcpy((char *)o + 4, "\\\\.\\DISPLAY1"); strcpy((char *)o + 36, "Mac display"); uint32_t st = 5; memcpy(o + 164, &st, 4); return 1; }
-FAIL(shell32, ShellExecuteExW, 50) FAIL(shell32, SHFileOperationW, 50) RET(ole32, CoCreateFreeThreadedMarshaler, 0x80004001) RET(ole32, CoSetProxyBlanket, 0) RET(ole32, CLSIDFromProgID, 0x800401f3) RET(ole32, DoDragDrop, 0x80004001)
+W64(shell32, ShellExecuteExW, int, uint8_t *sei) {
+    if (!sei || *(uint32_t *)sei < 64) { err(87); return 0; }
+    H int64_t (*se)(void *, const uint16_t *, const uint16_t *, const uint16_t *, const uint16_t *, int32_t) =
+        w64_native_fn("shell32.dll", "ShellExecuteW");
+    if (!se) { err(50); return 0; }
+    void *hw = 0; const uint16_t *op = 0, *fn = 0, *pr = 0, *dr = 0; int32_t sh = 0;
+    memcpy(&hw, sei + 8, 8); memcpy(&op, sei + 16, 8); memcpy(&fn, sei + 24, 8);
+    memcpy(&pr, sei + 32, 8); memcpy(&dr, sei + 40, 8); memcpy(&sh, sei + 48, 4);
+    int64_t r = se(hw, op, fn, pr, dr, sh);
+    memcpy(sei + 56, &r, 8);
+    if (r <= 32) { err(50); return 0; }
+    return 1;
+}
+RET(ole32, CoCreateFreeThreadedMarshaler, 0x80004001) RET(ole32, CoSetProxyBlanket, 0) RET(ole32, CLSIDFromProgID, 0x800401f3) RET(ole32, DoDragDrop, 0x80004001)
 W64(ole32, CoTaskMemRealloc, void *, void *p, uint64_t n) { return realloc(p, n); }
 W64(ole32, PropVariantCopy, uint32_t, uint8_t *d, const uint8_t *s) { uint16_t t; memcpy(&t, s, 2); memcpy(d, s, 24); if (t == 31) { const uint16_t *p; memcpy(&p, s + 8, 8); int n = wl(p) + 1; uint16_t *q = malloc(n * 2); memcpy(q, p, n * 2); memcpy(d + 8, &q, 8); } return 0; }
 W64(ole32, IIDFromString, uint32_t, const uint16_t *s, uint8_t *o) { H uint32_t (*f)(const uint16_t *, uint8_t *) = w64_native_fn("ole32.dll", "CLSIDFromString"); if (!f) return 0x800401f3; return f(s, o); }
@@ -229,8 +242,17 @@ RET(USER32, SetProcessDpiAwarenessContext, 1)
 W64(HID, HidD_GetFeature, int, void *h, void *b, uint32_t n) { err(1); return 0; }
 W64(HID, HidD_SetFeature, int, void *h, void *b, uint32_t n) { err(1); return 0; }
 W64(WMVCore, WMCreateReader, uint32_t, void *a, uint32_t r, void **o) { if (o) *o = 0; return 0x80004005u; }
-W64(SHELL32, SHGetSpecialFolderLocation, uint32_t, void *w, int f, void **o) { if (o) *o = 0; return 0x80004005u; }
-W64(SHELL32, ShellExecuteA, int64_t, void *w, void *o, void *f, void *p, void *d, int s) { return 2; }   /* ERROR_FILE_NOT_FOUND: nothing opened */
+W64(SHELL32, ShellExecuteA, int64_t, void *w, const char *o, const char *f, const char *p, const char *d, int s) {
+    H int64_t (*se)(void *, const uint16_t *, const uint16_t *, const uint16_t *, const uint16_t *, int32_t) =
+        w64_native_fn("shell32.dll", "ShellExecuteW");
+    if (!se || !f) return 2;
+    uint16_t uo[64], uf[512], up[512], ud[512];
+    if (o) { size_t i = 0; for (; o[i] && i < 63; i++) uo[i] = (uint8_t)o[i]; uo[i] = 0; }
+    size_t i = 0; for (; f[i] && i < 511; i++) uf[i] = (uint8_t)f[i]; uf[i] = 0;
+    if (p) { size_t j = 0; for (; p[j] && j < 511; j++) up[j] = (uint8_t)p[j]; up[j] = 0; }
+    if (d) { size_t j = 0; for (; d[j] && j < 511; j++) ud[j] = (uint8_t)d[j]; ud[j] = 0; }
+    return se(w, o ? uo : 0, uf, p ? up : 0, d ? ud : 0, s);
+}
 W64(OLEAUT32, VariantInit, void, uint8_t *v) { if (v) memset(v, 0, 24); }
 /* OLEAUT32 strings and variants, in the layout Windows uses: a BSTR is a pointer to UTF-16 text with a
  * four-byte byte length just before it and a terminating null after it.  7-Zip's DLL is a real MS
@@ -303,7 +325,20 @@ void w64_sleep_ms(uint32_t ms);
 /* bWait: a connect or read still pending on its helper thread (named pipes) is waited for */
 K(GetOverlappedResult, int, void *h, uint64_t *o, uint32_t *n, int w) { if (!o) { err(87); return 0; } while (w && __atomic_load_n(&o[0], __ATOMIC_ACQUIRE) == 0x103) w64_sleep_ms(1); if (n) *n = (uint32_t)o[1]; if (o[0] == 0x103) { err(996); return 0; } if (o[0]) { err((uint32_t)o[0]); return 0; } return 1; }
 K(GetOverlappedResultEx, int, void *h, uint64_t *o, uint32_t *n, uint32_t t, int a) { return w_KERNEL32_GetOverlappedResult(h, o, n, t != 0); }
+#ifdef __linux__
+K(CreateProcessA, int, const char *a, char *c, void *pa, void *ta, int i, uint32_t f, void *e, const char *d, void *si, void *pi) {
+    uint16_t wa[1024], wc[4096], wd[1024];
+    H int (*mb2w)(uint32_t, uint32_t, const char *, int, uint16_t *, int) = w64_native_fn("KERNEL32.dll", "MultiByteToWideChar");
+    H int (*cpw)(const uint16_t *, const uint16_t *, void *, void *, int, uint32_t, void *, const uint16_t *, void *, void *) = w64_native_fn("KERNEL32.dll", "CreateProcessW");
+    if (!cpw || !mb2w) { err(50); return 0; }
+    if (a) mb2w(65001, 0, a, -1, wa, 1024);
+    if (c) mb2w(65001, 0, c, -1, wc, 4096);
+    if (d) mb2w(65001, 0, d, -1, wd, 1024);
+    return cpw(a ? wa : 0, c ? wc : 0, pa, ta, i, f, e, d ? wd : 0, si, pi);
+}
+#else
 K(CreateProcessA, int, const char *a, char *c, void *pa, void *ta, int i, uint32_t f, void *e, const char *d, void *si, void *pi) { err(2); return 0; }   /* no Windows programs are started from here */
+#endif
 K(DebugActiveProcess, int, uint32_t p) { err(5); return 0; }
 K(GetSystemDefaultLCID, uint32_t, void) { return 0x409; }
 W64(USER32, ToAscii, int, uint32_t vk, uint32_t sc, const uint8_t *ks, uint16_t *o, uint32_t f) { uint16_t w[4] = {0}; H int (*g)(uint32_t, uint32_t, const uint8_t *, uint16_t *, int, uint32_t) = w64_native_fn("USER32.dll", "ToUnicode");
@@ -363,6 +398,7 @@ W64(SHCORE, SetProcessDpiAwareness, uint32_t, int v) { return 0; }
 W64(SHCORE, GetDpiForMonitor, uint32_t, void *m, int t, uint32_t *x, uint32_t *y) { if (x) *x = 96; if (y) *y = 96; return 0; }
 W64(SHCORE, GetProcessDpiAwareness, uint32_t, void *p, int *v) { if (v) *v = 1; return 0; }
 #endif
+W64(SHELL32, InitNetworkAddressControl, int, void) { return 1; }
 W64(SHELL32, SetCurrentProcessExplicitAppUserModelID, uint32_t, const uint16_t *id) { return 0; }
 W64(SHELL32, SHGetPropertyStoreForWindow, uint32_t, void *w, const void *iid, void **o) { if (o) *o = 0; return 0x80004001u; }
 W64(SHLWAPI, SHStrDupW, uint32_t, const uint16_t *s, uint16_t **o) {
@@ -374,7 +410,9 @@ W64(SHLWAPI, PathAppendA, int, char *p, const char *m) {
     if (n && p[n - 1] != '\\' && *m) p[n++] = '\\'; snprintf(p + n, 260 > n ? 260 - n : 0, "%s", m); return 1;
 }
 W64(uiautomationcore, UiaLookupId, int, int type, const void *guid) { return 0; }
+#ifndef __linux__
 W64(user32, SetWindowsHookExA, void *, int i, void *f, void *m, uint32_t t) { return (void *)1; }
+#endif
 W64(user32, GetThreadDpiAwarenessContext, void *, void) { return (void *)(intptr_t)(gap_dpi_aware() ? -4 : -1); }   /* PER_MONITOR_AWARE_V2, or unaware */
 W64(user32, IsValidDpiAwarenessContext, int, void *c) { return 1; }
 W64(gdi32, GetTextCharsetInfo, int, void *dc, void *sig, uint32_t f) { if (sig) memset(sig, 0, 24); return 0; }   /* ANSI_CHARSET */
@@ -438,6 +476,12 @@ W64(SHLWAPI, StrIsIntlEqualW, int, int cs, const uint16_t *a, const uint16_t *b,
 /* a definite answer, each as Windows gives it when the thing is not there */
 FAIL(advapi32, LookupAccountNameW, 1332)          /* ERROR_NONE_MAPPED: no such account (Flameshot) */
 FAIL(advapi32, OpenSCManagerW, 5)                 /* access denied: no service manager to open (OBS) */
+W64(advapi32, InitializeAcl, int, void *acl, uint32_t len, uint32_t rev) { (void)rev; if (acl && len >= 8) memset(acl, 0, len); return 1; }
+W64(advapi32, AddAccessAllowedAce, int, void *acl, uint32_t rev, uint32_t mask, void *sid) { (void)acl; (void)rev; (void)mask; (void)sid; return 1; }
+W64(advapi32, IsValidSecurityDescriptor, int, void *sd) { return sd != 0; }
+W64(advapi32, ImpersonateSelf, int, int lvl) { (void)lvl; return 1; }
+W64(advapi32, LookupPrivilegeValueA, int, const char *sys, const char *name, uint64_t *luid) { (void)sys; (void)name; if (luid) *luid = 1; return 1; }
+W64(advapi32, AdjustTokenPrivileges, int, void *tok, int dis, void *nw, uint32_t len, void *prev, uint32_t *rlen) { (void)tok; (void)dis; (void)nw; (void)len; (void)prev; if (rlen) *rlen = 0; return 1; }
 W64(advapi32, RegOpenCurrentUser, int, uint32_t a, uint64_t *h) { if (!h) return 87; *h = 0x80000001; return 0; }   /* HKEY_CURRENT_USER */
 K(IsValidLanguageGroup, int, uint32_t g, uint32_t f) { return g >= 1 && g <= 17; }
 W64(secur32, AcquireCredentialsHandleW, uint32_t, void *a, void *b, uint32_t c, void *d, void *e, void *f, void *g, void *h, void *i) { return 0x80090305; }   /* SEC_E_SECPKG_NOT_FOUND */

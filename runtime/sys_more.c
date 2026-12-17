@@ -2,6 +2,7 @@
    functions that programs with a window interface use (the Inno Setup compiler, Delphi VCL programs). A function
    that cannot do what Windows does fails the way Windows reports it (an error code), never pretends. */
 #include "pe2.h"
+#include "../w64/winerror_msg.h"
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -162,21 +163,14 @@ NATIVE(kernel32, WaitForMultipleObjectsEx, 5) { int pe2_apc_run(void); if (a[4] 
 /* only the Gregorian calendar exists here; it has no era names to enumerate */
 NATIVE(kernel32, EnumCalendarInfoW, 4) { return 1; }
 
-/* FormatMessage: system messages for the common codes; a given format string is copied with %1..%9 filled from
-   an argument array of strings */
-static const struct { uint32_t c; const char *t; } g_msgs[] = {
-    {0, "The operation completed successfully."}, {1, "Incorrect function."}, {2, "The system cannot find the file specified."},
-    {3, "The system cannot find the path specified."}, {5, "Access is denied."}, {6, "The handle is invalid."},
-    {8, "Not enough memory resources are available to process this command."}, {32, "The process cannot access the file because it is being used by another process."},
-    {80, "The file exists."}, {87, "The parameter is incorrect."}, {122, "The data area passed to a system call is too small."},
-    {123, "The filename, directory name, or volume label syntax is incorrect."}, {126, "The specified module could not be found."},
-    {183, "Cannot create a file when that file already exists."}, {1400, "Invalid window handle."}, {1150, "The specified program requires a newer version of Windows."},
-};
+/* FormatMessage: system messages come from ../w64/winerror_msg.h (shared with the 64-bit runtime); a given
+   format string is copied with %1..%9 filled from an argument array of strings */
 NATIVE(kernel32, FormatMessageW, 7) {
     uint32_t fl = a[0]; char t[2048] = "";
     if (fl & 0x1000) {   /* FROM_SYSTEM */
-        const char *m = 0; for (size_t i = 0; i < sizeof g_msgs / sizeof *g_msgs; i++) if (g_msgs[i].c == a[2]) m = g_msgs[i].t;
-        if (m) snprintf(t, sizeof t, "%s\r\n", m); else snprintf(t, sizeof t, "Error %u.\r\n", a[2]);
+        const char *m = winerror_text(a[2]);
+        if (!m) { set_last_error(317); return 0; }
+        snprintf(t, sizeof t, "%s\r\n", m);
     } else if (fl & 0x400) {   /* FROM_STRING */
         char *f = w2u(P(a[1])); if (!f) { set_last_error(87); return 0; }
         size_t k = 0; for (const char *p = f; *p && k + 1 < sizeof t; p++) {

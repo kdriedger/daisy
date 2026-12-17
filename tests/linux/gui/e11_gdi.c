@@ -8,6 +8,7 @@
 DECL(gdi32, HBITMAP, CreateBitmapIndirect, const void *);
 DECL(gdi32, int, GetObjectW, void *, int, void *);
 DECL(gdi32, u32, SetPixel, HDC, int, int, u32);
+DECL(gdi32, u32, GetPixel, HDC, int, int);
 DECL(user32, int, GetPropW, HWND, const wchar16 *);
 DECL(user32, int, SetPropW, HWND, const wchar16 *, void *);
 DECL(user32, void *, RemovePropW, HWND, const wchar16 *);
@@ -52,6 +53,37 @@ static LRESULT __stdcall wndproc(HWND h, u32 m, WPARAM wp, LPARAM lp) {
         SelectObject(mem, old);
         DeleteObject(hb);
         DeleteDC(mem);
+        /* The ternary raster operations, one pixel at a time: the destination starts as D and
+         * the source is S, so each ROP's answer is its truth table (with the pattern all ones,
+         * which is how GDI defines BitBlt). S and D have R == B so a COLORREF round-trip through
+         * the pixel store is the identity, and the expected values below are the plain boolean
+         * operations: S, S&D, S|D, S^D, ~S, ~D, ~S|D, all ones, all zeros. */
+        {
+            enum { S = 0x00A050A0, D = 0x005A3C5A };
+            static const struct { u32 rop, want; const char *name; } rc[] = {
+                {0x00CC0020, S,           "SRCCOPY"},
+                {0x008800C6, S & D,       "SRCAND"},
+                {0x00EE0086, S | D,       "SRCPAINT"},
+                {0x00660046, S ^ D,       "SRCINVERT"},
+                {0x00330008, ~S & 0xffffff, "NOTSRCCOPY"},
+                {0x00550009, ~D & 0xffffff, "DSTINVERT"},
+                {0x00BB0226, (~S | D) & 0xffffff, "MERGEPAINT"},
+                {0x00F00021, 0xffffff,    "PATCOPY"},
+                {0x00000042, 0,           "BLACKNESS"},
+                {0x00FF0062, 0xffffff,    "WHITENESS"},
+            };
+            HDC dd = CreateCompatibleDC(dc), sd = CreateCompatibleDC(dc);
+            HBITMAP db = CreateCompatibleBitmap(dc, 1, 1), sb = CreateCompatibleBitmap(dc, 1, 1);
+            SelectObject(dd, db); SelectObject(sd, sb);
+            SetPixel(sd, 0, 0, S);
+            for (unsigned k = 0; k < sizeof rc / sizeof rc[0]; k++) {
+                SetPixel(dd, 0, 0, D);
+                BitBlt(dd, 0, 0, 1, 1, sd, 0, 0, rc[k].rop);
+                u32 got = GetPixel(dd, 0, 0);
+                if (got != rc[k].want) { printf("e11 FAIL %s: got %06x want %06x\n", rc[k].name, got, rc[k].want); g_bad = 1; }
+            }
+            DeleteObject(db); DeleteObject(sb); DeleteDC(dd); DeleteDC(sd);
+        }
         /* FreeResource is the no-op pair for LoadResource and answers 0 (success) */
         if (FreeResource(0) != 0) { printf("e11 FAIL FreeResource\n"); g_bad = 1; }
         EndPaint(h, &ps);

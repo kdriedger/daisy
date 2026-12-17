@@ -11,7 +11,11 @@
 #include <time.h>
 #include <errno.h>
 #include <unistd.h>
+#include <dirent.h>
+#include <fcntl.h>
 #include <pthread.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
 #ifndef __linux__
 #include <sys/sysctl.h>
 #include <mach/mach.h>
@@ -126,7 +130,7 @@ K(QueueUserWorkItem, int, void *f, void *a, uint32_t fl) { qwi *q = malloc(sizeo
 K(HeapQueryInformation, int, void *h, int c, uint32_t *o, uint64_t n, uint64_t *r) { if (o && n >= 4) *o = 2; if (r) *r = 4; return 1; }
 K(RtlCaptureStackBackTrace, uint16_t, uint32_t s, uint32_t n, void **o, uint32_t *h) { return 0; }
 K(GetComputerNameA, int, char *o, uint32_t *n) { if (*n < 4) { *n = 4; err(111); return 0; } strcpy(o, "MAC"); *n = 3; return 1; }
-NO(KERNEL32, GetLogicalProcessorInformationEx, 50, 0) NO(KERNEL32, PeekConsoleInputW, 6, 0) NO(KERNEL32, PeekConsoleInputA, 6, 0) NO(KERNEL32, ReadConsoleInputW, 6, 0) NO(KERNEL32, ReadConsoleInputA, 6, 0) NO(KERNEL32, GetConsoleTitleW, 6, 0)  NO(KERNEL32, CancelSynchronousIo, 1168, 0)   NO(KERNEL32, OpenFileMappingA, 2, 0) NO(KERNEL32, GetNamedPipeHandleStateW, 6, 0) NO(KERNEL32, Module32FirstW, 18, 0) NO(KERNEL32, Module32NextW, 18, 0) NO(KERNEL32, FindFirstVolumeW, 18, ~0ull) NO(KERNEL32, Wow64DisableWow64FsRedirection, 1, 0) NO(KERNEL32, Wow64RevertWow64FsRedirection, 1, 0)
+NO(KERNEL32, GetLogicalProcessorInformationEx, 50, 0) NO(KERNEL32, PeekConsoleInputW, 6, 0) NO(KERNEL32, PeekConsoleInputA, 6, 0) NO(KERNEL32, ReadConsoleInputW, 6, 0) NO(KERNEL32, ReadConsoleInputA, 6, 0) NO(KERNEL32, GetConsoleTitleW, 6, 0)  NO(KERNEL32, CancelSynchronousIo, 1168, 0)   NO(KERNEL32, GetNamedPipeHandleStateW, 6, 0) NO(KERNEL32, Module32FirstW, 18, 0) NO(KERNEL32, Module32NextW, 18, 0) NO(KERNEL32, FindFirstVolumeW, 18, ~0ull) NO(KERNEL32, Wow64DisableWow64FsRedirection, 1, 0) NO(KERNEL32, Wow64RevertWow64FsRedirection, 1, 0)
 /* registry: empty. Keys cannot be made or found. */
 NO(advapi32, RegCreateKeyW, 0, 5) NO(advapi32, RegDeleteKeyW, 0, 2) NO(advapi32, RegDeleteKeyExW, 0, 2) NO(advapi32, RegDeleteValueW, 0, 2) NO(advapi32, RegEnumKeyA, 0, 259) NO(advapi32, RegEnumKeyExA, 0, 259) NO(advapi32, RegEnumKeyExW, 0, 259) NO(advapi32, RegEnumValueA, 0, 259) NO(advapi32, RegEnumValueW, 0, 259) NO(advapi32, RegFlushKey, 0, 0) NO(advapi32, RegGetValueW, 0, 2) NO(advapi32, RegQueryInfoKeyW, 0, 2) NO(advapi32, RegNotifyChangeKeyValue, 0, 2) NO(advapi32, RegConnectRegistryW, 0, 53)
 NO(advapi32, EventRegister, 0, 0) NO(advapi32, EventUnregister, 0, 0) NO(advapi32, EventWriteTransfer, 0, 0) NO(advapi32, EventSetInformation, 0, 0) NO(advapi32, RegisterEventSourceW, 5, 0) NO(advapi32, RegisterEventSourceA, 5, 0) NO(advapi32, GetTokenInformation, 5, 0) NO(advapi32, AllocateAndInitializeSid, 5, 0) NO(advapi32, LookupAccountSidW, 1332, 0)
@@ -442,7 +446,71 @@ W64(shell32, SHGetFileInfoW, uint64_t, const uint16_t *path, uint32_t attr, uint
     if (want_idx) return (uint64_t)sys_imagelist(small);
     return want_icon ? 1 : 0;
 }
-NO(shell32, SHGetStockIconInfo, 0, 0x80004005) NO(shell32, SHGetPathFromIDListW, 0, 0) NO(shell32, SHGetKnownFolderIDList, 0, 0x80070002)
+#define PIDL_MAGIC 0x4c444950u
+typedef struct { uint16_t cb; uint32_t magic; uint16_t path[260]; } daisy_pidl;
+static int csidl_winpath(int csidl, char *out, size_t cap) {
+    const char *home = getenv("HOME");
+    if (!home || !*home) home = "/tmp";
+    const char *sub = 0;
+    switch (csidl & 0xff) {
+    case 5: case 12: sub = "Documents"; break;          /* CSIDL_PERSONAL / CSIDL_MYDOCUMENTS */
+    case 0: case 0x10: sub = "Desktop"; break;          /* CSIDL_DESKTOP / DESKTOPDIRECTORY */
+    case 0x28: sub = ""; break;                         /* CSIDL_PROFILE */
+    case 0x1a: sub = ".config"; break;                  /* CSIDL_APPDATA */
+    case 0x1c: sub = ".local/share"; break;             /* CSIDL_LOCAL_APPDATA */
+    default: return 0;
+    }
+    char probe[512];
+    if (sub[0]) snprintf(probe, sizeof probe, "%s/%s", home, sub);
+    else snprintf(probe, sizeof probe, "%s", home);
+    struct stat st;
+    if (sub[0] && (csidl & 0xff) != 0x1a && (csidl & 0xff) != 0x1c && (stat(probe, &st) != 0 || !S_ISDIR(st.st_mode)))
+        snprintf(probe, sizeof probe, "%s", home);
+    int n = snprintf(out, cap, "C:%s", probe);
+    if (n < 0 || (size_t)n >= cap) return 0;
+    for (char *p = out; *p; p++) if (*p == '/') *p = '\\';
+    return 1;
+}
+W64(shell32, SHGetSpecialFolderLocation, uint32_t, void *w, int csidl, void **o) {
+    (void)w;
+    if (!o) return 0x80070057u;
+    *o = 0;
+    char p[512];
+    if (!csidl_winpath(csidl, p, sizeof p)) return 0x80004005u;
+    daisy_pidl *id = calloc(1, sizeof *id);
+    if (!id) return 0x8007000eu;
+    id->cb = 4; id->magic = PIDL_MAGIC;
+    n2w(p, id->path, 260);
+    *o = id;
+    return 0;
+}
+W64(shell32, SHGetPathFromIDListW, int, const void *pidl, uint16_t *out) {
+    if (!out) return 0;
+    out[0] = 0;
+    if (!pidl || (uintptr_t)pidl < 0x10000) return 0;
+    const daisy_pidl *id = pidl;
+    if (id->magic != PIDL_MAGIC) return 0;
+    for (int i = 0; i < 260; i++) { out[i] = id->path[i]; if (!out[i]) break; }
+    return 1;
+}
+#ifdef __linux__
+W64(shell32, SHGetFolderPathA, uint32_t, void *w, int id, void *t, uint32_t f, char *o) {
+    (void)w; (void)t; (void)f;
+    if (!o) return 0x80070057u;
+    return csidl_winpath(id, o, 260) ? 0 : 0x80004005u;
+}
+W64(shell32, SHGetFolderPathW, uint32_t, void *w, int id, void *t, uint32_t f, uint16_t *o) {
+    (void)w; (void)t; (void)f;
+    char p[512];
+    if (!o) return 0x80070057u;
+    if (!csidl_winpath(id, p, sizeof p)) return 0x80004005u;
+    n2w(p, o, 260);
+    return 0;
+}
+W64(shell32, SHGetSpecialFolderPathW, int, void *w, uint16_t *o, int id, int mk) { (void)mk; return w_shell32_SHGetFolderPathW(w, id, 0, 0, o) == 0; }
+W64(shell32, SHGetSpecialFolderPathA, int, void *w, char *o, int id, int mk) { (void)mk; return w_shell32_SHGetFolderPathA(w, id, 0, 0, o) == 0; }
+#endif
+NO(shell32, SHGetStockIconInfo, 0, 0x80004005) NO(shell32, SHGetKnownFolderIDList, 0, 0x80070002)
 NO(wtsapi32, WTSQuerySessionInformationW, 0, 0) NO(KERNEL32, GetGeoInfoW, 0, 0) NO(KERNEL32, GetUserGeoID, 0, 244) NO(KERNEL32, FindFirstChangeNotificationW, 50, ~0ull) NO(KERNEL32, GetVolumePathNamesForVolumeNameW, 18, 0) NO(KERNEL32, GetVolumeNameForVolumeMountPointW, 18, 0) NO(KERNEL32, CheckRemoteDebuggerPresent, 0, 0) NO(KERNEL32, WTSGetActiveConsoleSessionId, 0, 1) NO(KERNEL32, GetProductInfo, 0, 0) NO(KERNEL32, SetSearchPathMode, 0, 1) NO(KERNEL32, RegisterWaitForSingleObject, 50, 0) NO(KERNEL32, UnregisterWaitEx, 0, 1) 
 W64(KERNEL32, NtQueryTimerResolution, uint32_t, uint32_t *a, uint32_t *b, uint32_t *c) { *a = 156250; *b = 5000; *c = 10000; return 0; }
 NO(gdi32, SetGraphicsMode, 0, 1) NO(gdi32, SetWorldTransform, 0, 1) NO(gdi32, SetLayout, 0, 0) NO(gdi32, AddFontMemResourceEx, 0, 0) NO(gdi32, RemoveFontMemResourceEx, 0, 0) NO(gdi32, RemoveFontResourceExW, 0, 0)
@@ -632,3 +700,486 @@ K(RoActivateInstance, uint32_t, hstr *cls, void **o) {
     return uf_make(f, o); }
 W64(ole32, CoGetMalloc, uint32_t, uint32_t ctx, void **o) { if (!o) return 0x80070057u; *o = &im_obj; return 0; }
 W64(shell32, SHGetMalloc, uint32_t, void **o) { if (!o) return 0x80070057u; *o = &im_obj; return 0; }
+#ifdef __linux__
+/* ---- IShellFolder / IContextMenu ("Properties" verb for Info / Properties) ---- */
+static const uint8_t IID_ISHELLFOLDER[16] = {0xe6,0x14,0x02,0x00,0x00,0x00,0x00,0x00,0xc0,0x00,0x00,0x00,0x00,0x00,0x00,0x46};
+static const uint8_t IID_ICONTEXTMENU[16] = {0xe4,0x14,0x02,0x00,0x00,0x00,0x00,0x00,0xc0,0x00,0x00,0x00,0x00,0x00,0x00,0x46};
+typedef struct { void **vt; int ref; uint16_t path[260]; } sf_obj;
+typedef struct { void **vt; int ref; uint16_t path[260]; } cm_obj;
+static void u16_join_win(uint16_t *dst, int cap, const uint16_t *base, const uint16_t *sub) {
+    int n = 0;
+    if (!sub || !sub[0]) { if (base) for (; base[n] && n < cap - 1; n++) dst[n] = base[n]; dst[n] = 0; return; }
+    int has_drv = ((sub[0] && sub[1] == ':') || sub[0] == '\\' || sub[0] == '/');
+    if (base && base[0] && !has_drv) {
+        for (; base[n] && n < cap - 1; n++) dst[n] = base[n];
+        if (n > 0 && dst[n - 1] != '\\' && dst[n - 1] != '/' && n < cap - 1) dst[n++] = '\\';
+    }
+    for (int i = 0; sub[i] && n < cap - 1; i++) dst[n++] = (sub[i] == '/') ? '\\' : sub[i];
+    dst[n] = 0;
+}
+static WINAPI64 uint32_t cm_qi(cm_obj *t, const uint8_t *iid, void **o) {
+    if (!o) return 0x80004003u;
+    if (iid_is(iid, IID_UNKNOWN) || iid_is(iid, IID_ICONTEXTMENU)) { *o = t; __atomic_add_fetch(&t->ref, 1, __ATOMIC_RELAXED); return 0; }
+    *o = 0; return 0x80004002u;
+}
+static WINAPI64 uint32_t cm_addref(cm_obj *t) { return (uint32_t)__atomic_add_fetch(&t->ref, 1, __ATOMIC_RELAXED); }
+static WINAPI64 uint32_t cm_release(cm_obj *t) { uint32_t r = (uint32_t)__atomic_sub_fetch(&t->ref, 1, __ATOMIC_ACQ_REL); if (!r) free(t); return r; }
+static WINAPI64 uint32_t cm_query(cm_obj *t, void *hm, uint32_t idx, uint32_t idf, uint32_t idl, uint32_t fl) {
+    (void)t; (void)hm; (void)idx; (void)idf; (void)idl; (void)fl;
+    return 0;
+}
+static int u8_to_u16(const char *s, uint16_t *o, int cap) {
+    if (!o || cap <= 0) return 0;
+    const uint8_t *p = (const uint8_t *)s;
+    int n = 0;
+    while (p && *p && n < cap - 1) {
+        uint32_t c = *p++;
+        int m = c >= 0xf0 ? 3 : c >= 0xe0 ? 2 : c >= 0xc0 ? 1 : 0;
+        c &= m == 3 ? 7 : m == 2 ? 0xf : m == 1 ? 0x1f : 0xff;
+        for (int k = 0; k < m && (*p & 0xc0) == 0x80; k++) c = (c << 6) | (*p++ & 0x3f);
+        if (c >= 0x10000) {
+            if (n + 2 >= cap) break;
+            c -= 0x10000;
+            o[n++] = (uint16_t)(0xd800 + (c >> 10));
+            o[n++] = (uint16_t)(0xdc00 + (c & 0x3ff));
+        } else {
+            o[n++] = (uint16_t)c;
+        }
+    }
+    o[n] = 0;
+    return n;
+}
+static int rm_rf_host(const char *path) {
+    struct stat st;
+    if (lstat(path, &st) != 0) return errno == ENOENT ? 0 : -1;
+    if (!S_ISDIR(st.st_mode)) return unlink(path);
+    DIR *dir = opendir(path);
+    if (!dir) return -1;
+    struct dirent *de;
+    int err_rc = 0;
+    while ((de = readdir(dir)) != 0) {
+        if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..")) continue;
+        size_t need = strlen(path) + 1 + strlen(de->d_name) + 1;
+        char *child = malloc(need);
+        if (!child) { err_rc = -1; break; }
+        snprintf(child, need, "%s/%s", path, de->d_name);
+        if (rm_rf_host(child) != 0) err_rc = -1;
+        free(child);
+    }
+    closedir(dir);
+    if (err_rc != 0) return -1;
+    return rmdir(path);
+}
+static int trash_or_delete_host(const char *path, int allow_undo) {
+    struct stat st;
+    if (lstat(path, &st) != 0) return errno == ENOENT ? 0 : -1;
+    const char *drv = getenv("SDL_VIDEODRIVER");
+    int headless = drv && (!strcmp(drv, "offscreen") || !strcmp(drv, "dummy"));
+    if (allow_undo && !headless && !getenv("DAISY_NO_TRASH")) {
+        pid_t pid = fork();
+        if (pid == 0) {
+            int dn = open("/dev/null", O_RDWR);
+            if (dn >= 0) { dup2(dn, 0); dup2(dn, 1); dup2(dn, 2); if (dn > 2) close(dn); }
+            const char *av[] = {"gio", "trash", path, 0};
+            execvp("gio", (char *const *)av);
+            _exit(127);
+        }
+        if (pid > 0) {
+            int status = 0;
+            while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+            if (WIFEXITED(status) && WEXITSTATUS(status) == 0) return 0;
+        }
+    }
+    return rm_rf_host(path);
+}
+static int copy_file_host(const char *src, const char *dst, mode_t mode) {
+    int in = open(src, O_RDONLY);
+    if (in < 0) return -1;
+    int out = open(dst, O_WRONLY | O_CREAT | O_TRUNC, mode & 0777 ? (mode & 0777) : 0644);
+    if (out < 0) { close(in); return -1; }
+    char buf[65536];
+    ssize_t r;
+    int rc = 0;
+    while ((r = read(in, buf, sizeof buf)) > 0) {
+        ssize_t off = 0;
+        while (off < r) {
+            ssize_t w = write(out, buf + off, (size_t)(r - off));
+            if (w <= 0) { rc = -1; break; }
+            off += w;
+        }
+        if (rc < 0) break;
+    }
+    if (r < 0) rc = -1;
+    close(out);
+    close(in);
+    return rc;
+}
+static int copy_rf_host(const char *src, const char *dst) {
+    struct stat st;
+    if (lstat(src, &st) != 0) return -1;
+    if (!S_ISDIR(st.st_mode)) return copy_file_host(src, dst, st.st_mode);
+    if (mkdir(dst, 0755) != 0 && errno != EEXIST) return -1;
+    DIR *dir = opendir(src);
+    if (!dir) return -1;
+    struct dirent *de;
+    int rc = 0;
+    while ((de = readdir(dir)) != 0) {
+        if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..")) continue;
+        size_t sl = strlen(src) + 1 + strlen(de->d_name) + 1;
+        size_t dl = strlen(dst) + 1 + strlen(de->d_name) + 1;
+        char *cs = malloc(sl), *cd = malloc(dl);
+        if (!cs || !cd) { free(cs); free(cd); rc = -1; break; }
+        snprintf(cs, sl, "%s/%s", src, de->d_name);
+        snprintf(cd, dl, "%s/%s", dst, de->d_name);
+        if (copy_rf_host(cs, cd) != 0) rc = -1;
+        free(cs); free(cd);
+    }
+    closedir(dir);
+    return rc;
+}
+static int sh_delete_paths(void *hwnd, char *const *paths, int count, uint16_t flags, int *aborted) {
+    if (aborted) *aborted = 0;
+    if (count <= 0) return 0;
+    if (!(flags & 0x10u) && !(flags & 0x04u)) {
+        char msg[2048] = "", cap[128] = "";
+        int allow_undo = (flags & 0x40u) != 0;
+        if (count == 1) {
+            struct stat st;
+            int is_dir = (lstat(paths[0], &st) == 0 && S_ISDIR(st.st_mode));
+            const char *base = strrchr(paths[0], '/');
+            base = (base && base[1]) ? base + 1 : paths[0];
+            snprintf(cap, sizeof cap, "%s", is_dir ? "Confirm Folder Delete" : "Confirm File Delete");
+            snprintf(msg, sizeof msg, allow_undo
+                     ? "Are you sure you want to move '%s' to the Trash?"
+                     : "Are you sure you want to permanently delete '%s'?", base);
+        } else {
+            snprintf(cap, sizeof cap, "Confirm Multiple File Delete");
+            snprintf(msg, sizeof msg, allow_undo
+                     ? "Are you sure you want to move these %d items to the Trash?"
+                     : "Are you sure you want to permanently delete these %d items?", count);
+        }
+        uint16_t wmsg[2048], wcap[128];
+        u8_to_u16(msg, wmsg, 2048);
+        u8_to_u16(cap, wcap, 128);
+        int (WINAPI64 *mbw)(void *, const uint16_t *, const uint16_t *, uint32_t) = w64_native_fn("USER32.dll", "MessageBoxW");
+        if (mbw) {
+            int ans = mbw(hwnd, wmsg, wcap, 0x24u);
+            if (ans != 6) {
+                if (aborted) *aborted = 1;
+                return 0;
+            }
+        }
+    }
+    const char *sl = getenv("DAISY_SHELL_LOG");
+    int allow_undo = (flags & 0x40u) != 0;
+    for (int i = 0; i < count; i++) {
+        if (sl && *sl) {
+            FILE *lf = fopen(sl, "ab");
+            if (lf) { fprintf(lf, "delete: %s\n", paths[i]); fclose(lf); }
+        }
+        if (trash_or_delete_host(paths[i], allow_undo) != 0)
+            return errno == ENOENT ? 2 : (errno == EACCES || errno == EPERM) ? 5 : 1;
+    }
+    return 0;
+}
+static int parse_zz_paths(const void *zz, int wide_in, char ***out_v, int *out_n) {
+    *out_v = 0; *out_n = 0;
+    if (!zz) return 0;
+    int cap = 8, n = 0;
+    char **v = calloc((size_t)cap, sizeof *v);
+    if (!v) return 0;
+    if (wide_in) {
+        const uint16_t *p = zz;
+        while (*p) {
+            int len = 0; while (p[len]) len++;
+            char wbuf[1024] = "", hbuf[1024] = "";
+            if (w64_wide(p, wbuf, sizeof wbuf) && w64_hpath(wbuf, hbuf, sizeof hbuf)) {
+                size_t hl = strlen(hbuf);
+                while (hl > 1 && hbuf[hl - 1] == '/') hbuf[--hl] = 0;
+                if (n == cap) { cap *= 2; v = realloc(v, (size_t)cap * sizeof *v); }
+                v[n++] = strdup(hbuf);
+            }
+            p += len + 1;
+        }
+    } else {
+        const char *p = zz;
+        while (*p) {
+            size_t len = strlen(p);
+            char hbuf[1024] = "";
+            if (w64_hpath(p, hbuf, sizeof hbuf)) {
+                size_t hl = strlen(hbuf);
+                while (hl > 1 && hbuf[hl - 1] == '/') hbuf[--hl] = 0;
+                if (n == cap) { cap *= 2; v = realloc(v, (size_t)cap * sizeof *v); }
+                v[n++] = strdup(hbuf);
+            }
+            p += len + 1;
+        }
+    }
+    *out_v = v; *out_n = n;
+    return n;
+}
+static void free_str_arr(char **v, int n) {
+    for (int i = 0; i < n; i++) free(v[i]);
+    free(v);
+}
+static int sh_file_op(uint8_t *op, int wide_in) {
+    if (!op) return 87;
+    void *hwnd = *(void *const *)(op + 0);
+    uint32_t func = *(const uint32_t *)(op + 8);
+    const void *pfrom = *(const void *const *)(op + 16);
+    const void *pto = *(const void *const *)(op + 24);
+    uint16_t flags = *(const uint16_t *)(op + 32);
+    int32_t zero = 0;
+    memcpy(op + 36, &zero, 4);
+    char **from = 0, **to = 0;
+    int nf = 0, nt = 0;
+    parse_zz_paths(pfrom, wide_in, &from, &nf);
+    if (nf <= 0) { free_str_arr(from, nf); return 0; }
+    int rc = 0, aborted = 0;
+    if (func == 3) {                                                        /* FO_DELETE */
+        rc = sh_delete_paths(hwnd, from, nf, flags, &aborted);
+        int32_t ab = aborted ? 1 : 0;
+        memcpy(op + 36, &ab, 4);
+    } else if (func == 1 || func == 2 || func == 4) {                       /* FO_MOVE / COPY / RENAME */
+        parse_zz_paths(pto, wide_in, &to, &nt);
+        if (nt <= 0) rc = 87;
+        else {
+            struct stat dst_st;
+            int single_dst_dir = (nt == 1 && stat(to[0], &dst_st) == 0 && S_ISDIR(dst_st.st_mode));
+            for (int i = 0; i < nf; i++) {
+                const char *dst_raw = (nt == 1) ? to[0] : to[i < nt ? i : nt - 1];
+                char dst[2048];
+                if (single_dst_dir && (nf > 1 || func != 4)) {
+                    const char *base = strrchr(from[i], '/');
+                    base = (base && base[1]) ? base + 1 : from[i];
+                    snprintf(dst, sizeof dst, "%s/%s", dst_raw, base);
+                } else {
+                    snprintf(dst, sizeof dst, "%s", dst_raw);
+                }
+                if (func == 2) {
+                    if (copy_rf_host(from[i], dst) != 0) { rc = 1; break; }
+                } else {
+                    if (rename(from[i], dst) != 0) {
+                        if (errno == EXDEV && copy_rf_host(from[i], dst) == 0 && rm_rf_host(from[i]) == 0)
+                            continue;
+                        rc = 1; break;
+                    }
+                }
+            }
+        }
+    } else {
+        rc = 50;
+    }
+    free_str_arr(from, nf);
+    free_str_arr(to, nt);
+    return rc;
+}
+W64(shell32, SHFileOperationW, int, uint8_t *op) { return sh_file_op(op, 1); }
+W64(shell32, SHFileOperationA, int, uint8_t *op) { return sh_file_op(op, 0); }
+
+static WINAPI64 uint32_t cm_invoke(cm_obj *t, const uint8_t *ici) {
+    if (!ici) return 0x80070057u;
+    uint32_t cb = *(const uint32_t *)(ici + 0);
+    uint32_t fmask = *(const uint32_t *)(ici + 4);
+    void *hwnd = *(void *const *)(ici + 8);
+    uint64_t verb_a = *(const uint64_t *)(ici + 16);
+    uint64_t verb_w = (cb >= 72 && (fmask & 0x4000u)) ? *(const uint64_t *)(ici + 64) : 0;
+    char verb[64] = "";
+    if (verb_w > 0xffff) w64_wide((const uint16_t *)(uintptr_t)verb_w, verb, sizeof verb);
+    else if (verb_a > 0xffff) snprintf(verb, sizeof verb, "%s", (const char *)(uintptr_t)verb_a);
+    char wpath[1024] = "", hpath[1024] = "";
+    if (!w64_wide(t->path, wpath, sizeof wpath) || !w64_hpath(wpath, hpath, sizeof hpath))
+        snprintf(hpath, sizeof hpath, "%s", wpath);
+    size_t hl = strlen(hpath);
+    while (hl > 1 && hpath[hl - 1] == '/') hpath[--hl] = 0;
+    if (strcasecmp(verb, "delete") == 0) {
+        char *hp_arr[1] = { hpath };
+        int aborted = 0;
+        int rc = sh_delete_paths(hwnd, hp_arr, 1, 0x40u, &aborted);
+        return (rc == 0) ? 0 : 0x80004005u;
+    }
+    if (strcasecmp(verb, "properties") != 0) return 0x80004005u;
+    const char *sl = getenv("DAISY_SHELL_LOG");
+    if (sl && *sl) {
+        FILE *lf = fopen(sl, "ab");
+        if (lf) { fprintf(lf, "properties: %s\n", hpath); fclose(lf); }
+    }
+    struct stat st;
+    char body[1536];
+    const char *base = strrchr(hpath, '/');
+    base = (base && base[1]) ? base + 1 : hpath;
+    if (stat(hpath, &st) == 0) {
+        char mb[64] = "";
+        struct tm tm; localtime_r(&st.st_mtime, &tm);
+        snprintf(mb, sizeof mb, "%04d-%02d-%02d %02d:%02d:%02d",
+                 tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
+        snprintf(body, sizeof body, "Name: %s\nPath: %s\nType: %s\nSize: %llu bytes\nModified: %s",
+                 base, hpath, S_ISDIR(st.st_mode) ? "Folder" : "File",
+                 (unsigned long long)st.st_size, mb);
+    } else {
+        snprintf(body, sizeof body, "Name: %s\nPath: %s\n(Not found on host)", base, hpath);
+    }
+    uint16_t wmsg[1536], wcap[280];
+    n2w(body, wmsg, 1536);
+    char cap[280]; snprintf(cap, sizeof cap, "%s Properties", base);
+    n2w(cap, wcap, 280);
+    int (WINAPI64 *mbw)(void *, const uint16_t *, const uint16_t *, uint32_t) = w64_native_fn("USER32.dll", "MessageBoxW");
+    if (mbw) mbw(hwnd, wmsg, wcap, 0x40u);
+    return 0;
+}
+static WINAPI64 uint32_t cm_getcmd(cm_obj *t, uint64_t id, uint32_t type, void *res, char *name, uint32_t cch) {
+    (void)t; (void)id; (void)type; (void)res; (void)name; (void)cch;
+    return 0x80004001u;
+}
+static void *cm_vt[6] = {cm_qi, cm_addref, cm_release, cm_query, cm_invoke, cm_getcmd};
+
+static sf_obj *sf_new(const uint16_t *path);
+static WINAPI64 uint32_t sf_qi(sf_obj *t, const uint8_t *iid, void **o) {
+    if (!o) return 0x80004003u;
+    if (iid_is(iid, IID_UNKNOWN) || iid_is(iid, IID_ISHELLFOLDER)) { *o = t; __atomic_add_fetch(&t->ref, 1, __ATOMIC_RELAXED); return 0; }
+    *o = 0; return 0x80004002u;
+}
+static WINAPI64 uint32_t sf_addref(sf_obj *t) { return (uint32_t)__atomic_add_fetch(&t->ref, 1, __ATOMIC_RELAXED); }
+static WINAPI64 uint32_t sf_release(sf_obj *t) { uint32_t r = (uint32_t)__atomic_sub_fetch(&t->ref, 1, __ATOMIC_ACQ_REL); if (!r) free(t); return r; }
+static WINAPI64 uint32_t sf_parse(sf_obj *t, void *hwnd, void *pbc, const uint16_t *disp, uint32_t *eaten, void **ppidl, uint32_t *attr) {
+    (void)hwnd; (void)pbc;
+    if (!disp || !ppidl) return 0x80070057u;
+    daisy_pidl *id = calloc(1, sizeof *id);
+    if (!id) return 0x8007000eu;
+    id->cb = sizeof *id; id->magic = PIDL_MAGIC;
+    u16_join_win(id->path, 260, t->path, disp);
+    int n = 0; while (disp[n]) n++;
+    if (eaten) *eaten = (uint32_t)n;
+    if (attr) *attr = 0;
+    *ppidl = id;
+    return 0;
+}
+static WINAPI64 uint32_t sf_enum(sf_obj *t, void *hwnd, uint32_t f, void **o) { (void)t; (void)hwnd; (void)f; if (o) *o = 0; return 0x80004001u; }
+static WINAPI64 uint32_t sf_bind(sf_obj *t, const void *pidl, void *pbc, const uint8_t *riid, void **ppv) {
+    (void)pbc;
+    if (!ppv) return 0x80070057u;
+    *ppv = 0;
+    const daisy_pidl *id = pidl;
+    if (!id || (uintptr_t)id < 0x10000 || id->magic != PIDL_MAGIC) return 0x80070057u;
+    uint16_t full[260];
+    u16_join_win(full, 260, t->path, id->path);
+    sf_obj *ch = sf_new(full);
+    if (!ch) return 0x8007000eu;
+    uint32_t hr = sf_qi(ch, riid, ppv);
+    sf_release(ch);
+    return hr;
+}
+static WINAPI64 uint32_t sf_stub(void) { return 0x80004001u; }
+static WINAPI64 uint32_t sf_getui(sf_obj *t, void *hwnd, uint32_t cidl, const void *const *apidl, const uint8_t *riid, uint32_t *res, void **ppv) {
+    (void)hwnd; (void)res;
+    if (!ppv) return 0x80070057u;
+    *ppv = 0;
+    if (!iid_is(riid, IID_ICONTEXTMENU) && !iid_is(riid, IID_UNKNOWN)) return 0x80004002u;
+    if (cidl == 0 || !apidl || !apidl[0]) return 0x80070057u;
+    const daisy_pidl *id = apidl[0];
+    if (!id || (uintptr_t)id < 0x10000 || id->magic != PIDL_MAGIC) return 0x80070057u;
+    cm_obj *cm = calloc(1, sizeof *cm);
+    if (!cm) return 0x8007000eu;
+    cm->vt = cm_vt; cm->ref = 1;
+    u16_join_win(cm->path, 260, t->path, id->path);
+    *ppv = cm;
+    return 0;
+}
+static void *sf_vt[13] = {
+    sf_qi, sf_addref, sf_release,
+    sf_parse, sf_enum, sf_bind, sf_stub, sf_stub, sf_stub, sf_stub, sf_getui, sf_stub, sf_stub
+};
+static sf_obj *sf_new(const uint16_t *path) {
+    sf_obj *o = calloc(1, sizeof *o);
+    if (!o) return 0;
+    o->vt = sf_vt; o->ref = 1;
+    if (path) { int i = 0; for (; path[i] && i < 259; i++) o->path[i] = path[i]; o->path[i] = 0; }
+    return o;
+}
+W64(shell32, SHGetDesktopFolder, uint32_t, void **out) {
+    if (!out) return 0x80070057u;
+    sf_obj *o = sf_new(0);
+    *out = o;
+    return o ? 0 : 0x8007000eu;
+}
+static int pick_dir_host(const char *title, char *out, size_t cap) {
+    const char *ov = getenv("DAISY_PICK_DIR");
+    if (ov && *ov) { snprintf(out, cap, "%s", ov); return 1; }
+    const char *drv = getenv("SDL_VIDEODRIVER");
+    if ((drv && (!strcmp(drv, "offscreen") || !strcmp(drv, "dummy"))) || getenv("DAISY_NO_OPEN") ||
+        (!getenv("DISPLAY") && !getenv("WAYLAND_DISPLAY")))
+        return 0;
+    int fds[2];
+    if (pipe(fds) != 0) return 0;
+    pid_t pid = fork();
+    if (pid < 0) { close(fds[0]); close(fds[1]); return 0; }
+    if (pid == 0) {
+        close(fds[0]);
+        dup2(fds[1], 1);
+        close(fds[1]);
+        const char *av[8]; int ai = 0;
+        char tflag[300];
+        av[ai++] = "zenity";
+        av[ai++] = "--file-selection";
+        av[ai++] = "--directory";
+        if (title && *title) { snprintf(tflag, sizeof tflag, "--title=%s", title); av[ai++] = tflag; }
+        av[ai] = 0;
+        execvp("zenity", (char *const *)av);
+        _exit(127);
+    }
+    close(fds[1]);
+    size_t pos = 0; ssize_t r;
+    while (pos + 1 < cap && (r = read(fds[0], out + pos, cap - 1 - pos)) > 0) pos += (size_t)r;
+    out[pos] = 0;
+    close(fds[0]);
+    int st = 0;
+    while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+    while (pos > 0 && (out[pos - 1] == '\n' || out[pos - 1] == '\r')) out[--pos] = 0;
+    return WIFEXITED(st) && WEXITSTATUS(st) == 0 && pos > 0;
+}
+W64(shell32, SHBrowseForFolderW, void *, uint8_t *bi) {
+    if (!bi) return 0;
+    uint16_t *disp = *(uint16_t **)(bi + 16);
+    const uint16_t *wtit = *(const uint16_t *const *)(bi + 24);
+    char tit[256] = "", host[1024] = "", rp[1024] = "", rh[1024] = "", wp[1024] = "";
+    if (wtit && wtit[0]) w64_wide(wtit, tit, sizeof tit);
+    if (!pick_dir_host(tit, host, sizeof host)) return 0;
+    const char *hp = host;
+    if (realpath(host, rh)) hp = rh;
+    const char *root = getenv("W64_ROOT");
+    if (root && *root && realpath(root, rp)) {
+        size_t n = strlen(rp);
+        if (!strncmp(hp, rp, n) && (!hp[n] || hp[n] == '/'))
+            snprintf(wp, sizeof wp, "C:\\daisy%s", hp + n);
+        else
+            snprintf(wp, sizeof wp, hp[0] == '/' ? "C:%s" : "%s", hp);
+    } else {
+        snprintf(wp, sizeof wp, hp[0] == '/' ? "C:%s" : "%s", hp);
+    }
+    for (char *q = wp; *q; q++) if (*q == '/') *q = '\\';
+    daisy_pidl *id = calloc(1, sizeof *id);
+    if (!id) return 0;
+    id->cb = sizeof *id; id->magic = PIDL_MAGIC;
+    n2w(wp, id->path, 260);
+    if (disp) {
+        const char *base = strrchr(wp, '\\');
+        n2w((base && base[1]) ? base + 1 : wp, disp, 260);
+    }
+    return id;
+}
+#endif
+/* mpr.dll: no Windows SMB network neighborhood on Linux; return ERROR_NO_MORE_ITEMS (259) / ERROR_NO_NETWORK (1222) so WNetEnumResourceW stops cleanly instead of looping on w64_missing's 0. */
+W64(mpr, WNetOpenEnumW, uint32_t, uint32_t scope, uint32_t type, uint32_t usage, void *res, void **out) {
+    (void)scope; (void)type; (void)usage; (void)res;
+    if (out) *out = (void *)1;
+    return 0; }
+W64(mpr, WNetEnumResourceW, uint32_t, void *h, uint32_t *cnt, void *buf, uint32_t *sz) {
+    (void)h; (void)buf; (void)sz;
+    if (cnt) *cnt = 0;
+    return 259; }
+W64(mpr, WNetCloseEnum, uint32_t, void *h) { (void)h; return 0; }
+W64(mpr, WNetGetResourceParentW, uint32_t, void *res, void *buf, uint32_t *sz) { (void)res; (void)buf; (void)sz; return 1222; }
+W64(mpr, WNetGetResourceInformationW, uint32_t, void *res, void *buf, uint32_t *sz, void **sys) {
+    (void)res; (void)buf; (void)sz; if (sys) *sys = 0; return 1222; }
+W64(mpr, WNetAddConnection2W, uint32_t, void *res, const void *pw, const void *user, uint32_t flags) {
+    (void)res; (void)pw; (void)user; (void)flags; return 1222; }

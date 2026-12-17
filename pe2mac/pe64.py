@@ -152,6 +152,11 @@ def thunk(reg, size, disp, at, slot, back):
 def build(path, pfx, out, base=None, nogs=False, tables_ok=False, one_segment=False, late=False, elf=False):
     p = PE64(path)
     if not p.is64 or p.machine != 0x8664: raise SystemExit(f'{path}: not a 64-bit x86 program')
+    if elf and base is None and p.base < 0x40000000:
+        o_ = struct.unpack_from('<I', p.b, 60)[0]
+        reloc_stripped = (not p.dirs[5][1]) and bool(struct.unpack_from('<H', p.b, o_ + 22)[0] & 1) and any(p.iscode(x) for x in p.secs)
+        if not reloc_stripped:
+            base = 0x140000000
     base = base or p.base; delta = base - p.base; nrel = 0
     if delta:
         r, n = p.dirs[5]; end = r + n

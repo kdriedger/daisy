@@ -12,6 +12,7 @@ B=build/linux/gui/$name; PY="python3 -I"
 W64SRC="w64/crt.c w64/gap.c w64/ini.c w64/k32.c w64/loader.c w64/natives.c w64/net.c w64/pro.c w64/seh.c w64/shell.c w64/d9_ff.c w64/d9_shader.c w64/dinput.c w64/linux/plat.c w64/linux/u32.c w64/linux/g32.c w64/linux/audio.c w64/linux/a32.c w64/linux/dsnd.c w64/linux/xinput.c w64/linux/d9v_core.c w64/linux/d9v_api.c w64/linux/d9v_dispatch.c w64/linux/d9v_state.c w64/linux/d9v_dev.c w64/linux/d9v_draw.c w64/linux/d9v_shader.c w64/linux/d9v_thunks.c w64/linux/d11v_api.c w64/linux/d11v_pipe.c w64/linux/d11v_thunks.c w64/linux/d12v.c w64/linux/d12v_pipe.c w64/linux/d12v_thunks.c"
 W64FLAGS="-O1 -g -Wno-unused -Wno-format -Wno-empty-body -Iw64 -I. -Ithird_party/vulkan/include -fuse-ld=lld -Wl,-z,now -lpthread -lz -lcrypto -lm -ldl -lvulkan $(pkg-config --cflags --libs sdl3 freetype2)"
 mkdir -p "$B" || exit 1
+rm -f "$B"/prog.* "$B"/mod* "$B"/main.c "$B"/daisy.lds "$B"/link.err "$B/$name"
 
 # A program whose preferred base is low (0x400000 is the ordinary Windows default) would land on
 # the native runtime's own text, which is linked non-PIE at 0x400000. DAISY_PE_BASE rebases it;
@@ -19,31 +20,12 @@ mkdir -p "$B" || exit 1
 $PY pe2mac/pe64.py build "$exe" prog "$B/prog" --elf ${DAISY_PE_BASE:+--base "$DAISY_PE_BASE"} || exit 1
 
 mods=(); k=0; base=0x200000000
-imps=$($PY tools/pe_imports.py "$exe" | awk '{for(i=3;i<=NF;i++) print $i}' | sed 's/:.*//')
-for dll in $imps; do
-  case $dll in
-    KERNEL32.dll|KERNELBASE.dll|ntdll.dll|msvcrt.dll|ucrtbase.dll|api-ms-win-crt-*|USER32.dll|user32.dll|GDI32.dll|gdi32.dll|SHELL32.dll|ADVAPI32.dll|ole32.dll|oleaut32.dll|shlwapi.dll|version.dll|winmm.dll|psapi.dll|iphlpapi.dll|bcrypt.dll|ws2_32.dll|wsock32.dll|comdlg32.dll|COMDLG32.dll|dsound.dll|DSOUND.dll|xinput1_4.dll|XINPUT1_4.dll) continue;;
-  esac
-  f=$(dirname "$exe")/$dll; [ -f "$f" ] || f=build/msys2/mingw64/bin/$dll
-  if [ -f "$f" ]; then
-    pfx=mod$k
-    $PY pe2mac/pe64.py build "$f" $pfx "$B/$pfx" --base $(printf '0x%x' $((base + k * 0x10000000))) --elf || exit 1
-    mods+=("$pfx"); k=$((k + 1))
-  else
-    echo "note: $dll not found; its functions stay missing stubs"
-  fi
-done
-
-# DAISY_DLLS="a.dll b.dll": libraries the program opens with LoadLibrary at run time instead of
-# importing.  They are converted and linked like an imported one, but the loader starts them
-# lazily, so LoadLibrary finds them by name when the program asks.
-for dll in ${DAISY_DLLS:-}; do
-  f=$(dirname "$exe")/$dll; [ -f "$f" ] || f=build/msys2/mingw64/bin/$dll
-  [ -f "$f" ] || { echo "note: $dll not found; it stays missing at run time"; continue; }
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
   pfx=mod$k
   $PY pe2mac/pe64.py build "$f" $pfx "$B/$pfx" --base $(printf '0x%x' $((base + k * 0x10000000))) --elf || exit 1
   mods+=("$pfx"); k=$((k + 1))
-done
+done < <($PY tools/pe_deps.py "$exe" --msys2 build/msys2/mingw64/bin --extra-dlls "${DAISY_DLLS:-}" --gui)
 
 {  echo '#include "w64/w64.h"'
   echo 'void w64_prepare(const w64_mod *, int, char **);'

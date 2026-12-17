@@ -96,18 +96,17 @@ if sel e8; then
         printf '%s\n' "$out" | grep -E '^e8 ' | tail -6; bad "e8 keys: Down + Return + Return did not reach File > Recent > One"
     else ok "e8: Down + Return descends into the Recent submenu and Return takes its item, keys swallowed"; fi
     # the child popup is painted: after the descent (and no second Return, which would activate
-    # the child's item and close the menu) the frame has two popup faces - File's at y 20..60 and
-    # Recent's below it at y 60..80 - with the row on the path lit at each level. The parent alone
-    # is two rows tall, so a lit band at y 60..80 can only be the child.
+    # the child's item and close the menu) the frame has two popup faces - File's at x=8..168
+    # with Recent lit at y=40..60, and Recent's submenu flipped out beside it at x=160..320, y=40..60.
     out=$(gui_exe e8 tests/linux/gui/e8_menu.c "300:move:60,50 360:down:1 380:up:1 440:keydown:0x28 480:keydown:0x0d 620:close" 120); rc=$?
     if [ $rc -ne 0 ]; then bad "e8 nested: exit $rc"
     else
         $PY tests/linux/gui/pngcheck.py "$B/e8.png" 320x200 \
             count:8,20,168,40,d4d0c8,20 \
-            count:8,40,168,60,0a246a,100 \
-            count:8,60,168,80,d4d0c8,20 \
-            count:8,60,168,80,0a246a,100 \
-            && ok "e8: the Recent submenu is drawn below File's popup, both rows on the path lit" \
+            count:8,40,160,60,0a246a,100 \
+            count:160,40,320,60,d4d0c8,20 \
+            count:160,40,320,60,0a246a,100 \
+            && ok "e8: the Recent submenu flips out beside File's popup, both rows on the path lit" \
             || bad "e8 nested: the captured frame does not show the child popup"
     fi
     # Right walks the bar to Help and switches the open popup; Return takes its About (201).
@@ -492,6 +491,30 @@ if sel 7zfm; then
                 fi
             fi
         done
+        # nav: a double click on the first row (the 'sub' folder) descends into it - after it the
+        # list view's rows are sub's own (deep, nested.txt), not the parent's.
+        rm -f "$ZX/nav.png"
+        env SDL_VIDEODRIVER=offscreen W64_ROOT="${Z7DIR%/7zip}" DAISY_LVDUMP=1 \
+            DAISY_EVENTS="900:cmove:100,100 1000:cdown:1 1010:cup:1 1020:cdown:1 1030:cup:1 1200:close" \
+            DAISY_SHOT="$ZX/nav.png" timeout -s KILL 120 "$ZEXE" 'C:\daisy\test_daisy.7z' > "$ZX/nav.log" 2>&1
+        rc=$?
+        if [ $rc -ne 0 ]; then bad "7zfm/nav: exit $rc"
+        elif ! grep -q "'nested.txt'" "$ZX/nav.log"; then bad "7zfm/nav: a double click on the 'sub' row did not descend into it"
+        else ok "7zfm/nav: a double click on a folder row descends into it"
+        fi
+        # f9: keys reach the focused child, not just the top window. F9 is 7zFM's own dual-panel
+        # toggle (not an accelerator), so the trace having two 7-Zip::Panel windows proves the
+        # key reached the panel's list view and its WM_KEYDOWN handler ran.
+        rm -f "$ZX/f9.png"
+        env SDL_VIDEODRIVER=offscreen W64_ROOT="${Z7DIR%/7zip}" DAISY_TRACE_WIN=1 \
+            DAISY_EVENTS="800:keydown:0x78 850:keyup:0x78 1200:close" \
+            DAISY_SHOT="$ZX/f9.png" timeout -s KILL 120 "$ZEXE" 'C:\daisy\test_daisy.7z' > "$ZX/f9.log" 2>&1
+        rc=$?
+        np=$(grep -c "win: cls '7-Zip::Panel'" "$ZX/f9.log")
+        if [ $rc -ne 0 ]; then bad "7zfm/f9: exit $rc"
+        elif [ "$np" != 2 ]; then bad "7zfm/f9: F9 did not split the panel ($np panels)"
+        else ok "7zfm/f9: F9 reaches 7zFM and toggles the dual panel"
+        fi
     fi
 fi
 

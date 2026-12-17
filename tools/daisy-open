@@ -6,9 +6,9 @@ converts that program once with the repo's own tools/gui_run.sh (GUI subsystem) 
 tools/linux_run.sh (console subsystem), caches the native ELF under ~/.cache/daisy/<key>/, and then
 runs the ELF - never the .exe, never under Wine, never through an emulator or JIT.
 
-The cache key is the SHA-256 of the .exe plus the DAISY commit, so a rebuilt runtime or a changed
-program both miss the cache and a hit is always the ELF this exact pair produced. A tree with
-uncommitted changes adds "-dirty": a dirty runtime must not be served an ELF a clean one built.
+The cache key combines the SHA-256 of the .exe, the DAISY commit, and a content hash of
+DAISY's own converter and runtime sources, so any runtime/converter edit (committed or not) or
+changed program automatically misses the cache and prunes stale conversions for that .exe.
 
 Env:
   DAISY_ROOT              checkout to build with (default: ~/.config/daisy/open.conf, else
@@ -88,6 +88,36 @@ def runtime_ids(root: Path):
         except Exception:
             return ""
     return git("rev-parse", "--short=12", "HEAD") or "nogit", bool(git("status", "--porcelain", "--untracked-files=no"))
+
+
+def runtime_fingerprint(root: Path) -> str:
+    """Short SHA-256 over converter and runtime source files so any edit misses old cache entries."""
+    exts = {".c", ".h", ".S", ".s", ".py", ".sh", ".lds"}
+    skip_dirs = {"__pycache__", ".git", "build"}
+    h = hashlib.sha256()
+    for sub in ("pe2mac", "w64", "runtime", "m32", "tools"):
+        base = root / sub
+        if not base.is_dir():
+            continue
+        for dirpath, dirnames, filenames in os.walk(base):
+            dirnames[:] = sorted(d for d in dirnames if d not in skip_dirs)
+            for fn in sorted(filenames):
+                if ".bak-" in fn:
+                    continue
+                if Path(fn).suffix not in exts and fn != "daisy-open":
+                    continue
+                fp = Path(dirpath) / fn
+                if not fp.is_file():
+                    continue
+                rel = fp.relative_to(root).as_posix().encode("utf-8")
+                h.update(rel)
+                h.update(b"\0")
+                try:
+                    h.update(fp.read_bytes())
+                except OSError:
+                    continue
+                h.update(b"\0")
+    return h.hexdigest()[:12]
 
 
 TERMINAL_E = {"alacritty", "kitty", "foot", "wezterm", "xterm", "urxvt", "st", "terminator",
@@ -239,17 +269,18 @@ def main(argv):
         notify("DAISY: cannot open", msg, "critical")
         return 2
 
-    if os.environ.get("DAISY_OPEN_DRYRUN") == "1":
-        print(f"exe={exe} subsystem={'gui' if sub == 2 else 'console'} root={root} cache={cache}")
-        print(f"elf={cache}/<key>/{stem}")
-        return 0
-
     commit, dirty = runtime_ids(root)
+    rt_hash = runtime_fingerprint(root)
     sha = hashlib.sha256(exe.read_bytes()).hexdigest()
-    key = sha[:16] + "-" + commit + ("-dirty" if dirty else "")
+    key = f"{sha[:16]}-{commit}-{rt_hash}"
     d = cache / key
     elf = d / stem
     meta = d / "meta.json"
+
+    if os.environ.get("DAISY_OPEN_DRYRUN") == "1":
+        print(f"exe={exe} subsystem={'gui' if sub == 2 else 'console'} root={root} cache={cache}")
+        print(f"elf={elf}")
+        return 0
 
     if not (elf.is_file() and os.access(elf, os.X_OK)):
         cache.mkdir(parents=True, exist_ok=True)
@@ -286,13 +317,20 @@ def main(argv):
                 os.replace(tmp, elf)
                 meta.write_text(json.dumps({
                     "exe": str(exe), "exe_sha256": sha, "daisy_commit": commit,
-                    "daisy_dirty": dirty, "root": str(root), "subsystem": sub,
+                    "daisy_dirty": dirty, "daisy_rt_sha256": rt_hash,
+                    "root": str(root), "subsystem": sub,
                     "kind": "gui" if sub == 2 else "console", "elf": str(elf),
                     "built_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
                 }, indent=1) + "\n")
+                for old in cache.glob(f"{sha[:16]}-*"):
+                    if old != d and old.is_dir():
+                        shutil.rmtree(old, ignore_errors=True)
                 notify("DAISY: ready", f"{exe.name} converted in {secs:.0f}s; starting.")
 
     cwd = str(exe.parent)
+    os.environ["DAISY_OPEN"] = str(Path(__file__).resolve())
+    os.environ["DAISY_ROOT"] = str(root)
+    os.environ.setdefault("W64_ROOT", cwd)
     if sub == 2:
         # GUI: this process becomes the program, cwd = the folder the .exe lives in, so it finds
         # its own data files exactly as it would on Windows.

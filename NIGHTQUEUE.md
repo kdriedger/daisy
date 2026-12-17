@@ -12,6 +12,18 @@ Already working (2026-12-12): 7zfm runs under `w64/linux` with a converted `comc
 (768x576) with toolbar/tree/list children, paints a report-mode list view with a header and rows, a status bar, and
 idles in `GetMessage` instead of spinning. Commits `63035b6` (dirty vs pxdirty) and `bb45029` (window/menu/GDI calls).
 
+## Update 2026-12-16
+
+- The tracker is now a beads database (`bd list` in the repo root), initialized this day.
+- Item 7's open sub-item is closed: keys go to the focused child (`key_ev` sends to
+  `lg_focus_get()`), and F9 really toggles the dual panel (two `7-Zip::Panel` windows).
+- Item 9's open sub-items: navigating into a folder works (a double click or Enter descends -
+  the earlier "just relists" test was clicking above the first row); Packed Size is blank only
+  where 7-Zip itself leaves it blank in a solid block (the first file of the block has it).
+- Item 8: `BitBlt` now evaluates the full ROP3 truth table, so the icon mask passes composite;
+  `e11` checks ten ROPs. The toolbar bitmap's magenta colour key is still open (TB_ADDBITMAP).
+- The 7zfm rung now also asserts the folder descent and the F9 split.
+
 ## The queue
 
 1. `[x]` **Menu bar: draw it.** (`d55f488`: `mh`/`lp_menu_update`/`lg_menu_paint`, client origin at (0,mh), e8 proves it) The Linux layer has no non-client area (`w->ww = w->cw` in `lp_attach`) and paints no
