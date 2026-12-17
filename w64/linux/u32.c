@@ -1187,6 +1187,13 @@ static int64_t disp(msg64 *m) {
     /* DispatchMessage of WM_QUIT does nothing on Windows: the flag was already consumed when the
      * message was taken, and a program can dispatch a queue it read with PM_NOREMOVE. */
     if (m->m == 0x0012) return 0;
+    /* A timer made with a TIMERPROC is called by the message loop itself; the window
+     * procedure never sees WM_TIMER (Windows' DispatchMessage does exactly this). */
+    if (m->m == 0x0113 && m->l) {
+        void (WINAPI64 *cb)(void *, uint32_t, uint64_t, int64_t) = (void *)(uintptr_t)m->l;
+        cb((void *)(uintptr_t)m->h, 0x0113, m->w, m->l);
+        return 0;
+    }
     return lg_send(lg_win(m->h), m->m, m->w, m->l);
 }
 U(DispatchMessageW, int64_t, msg64 *m) { return disp(m); }

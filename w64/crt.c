@@ -248,7 +248,7 @@ C(sprintf_s, int, char *o, uint64_t n, const char *s, ...) { mva a; __builtin_ms
 C(vsprintf_s, int, char *o, uint64_t n, const char *s, mva a) { int r = vfmt(o, n, s, a); return (uint64_t)r < n ? r : -1; }
 /* count _TRUNCATE (-1) cuts to the buffer and returns -1; the result is always terminated */
 C(_vsnprintf_s, int, char *o, uint64_t n, uint64_t c, const char *f, mva a) { if (!o || !n) return -1; uint64_t lim = c == ~0ull || c + 1 > n ? n : c + 1; int r = vfmt(o, lim, f, a); if (r < 0 || (uint64_t)r >= lim) { o[lim - 1] = 0; return -1; } return r; }
-C(_vsnprintf, int, char *o, uint64_t n, const char *s, mva a) { char *t; mva b; __builtin_ms_va_copy(b, a); int r = vfmt(0, 0, s, b); t = malloc(r + 1); vfmt(t, r + 1, s, a); if (o) memcpy(o, t, (uint64_t)r + 1 <= n ? (uint64_t)r + 1 : n); free(t); return (uint64_t)r <= n ? r : -1; }
+C(_vsnprintf, int, char *o, uint64_t n, const char *s, mva a) { char *t; mva b; __builtin_ms_va_copy(b, a); int r = vfmt(0, 0, s, b); if (r < 0) return -1; if (n == 0) return r; /* a sizing call: MSVC says -1, but callers (libxml2) use the length */ t = malloc((size_t)r + 1); if (!t) return -1; vfmt(t, (size_t)r + 1, s, a); if (o) memcpy(o, t, (uint64_t)r + 1 <= n ? (uint64_t)r + 1 : n); free(t); return (uint64_t)r <= n ? r : -1; }
 static int vwfmt(uint16_t *o, uint64_t n, const uint16_t *f, mva a) {   /* in a wide format a bare %s is wide */
     size_t L = 0; while (f[L]) L++; char *g = malloc(2 * L + 1); size_t k = 0;
     for (size_t i = 0; i < L; i++) { if (f[i] == '%') { g[k++] = '%'; size_t j = i + 1; while (j < L && strchr("-+ #0123456789.*", (char)f[j]) && f[j] < 128) g[k++] = (char)f[j++]; if (j < L && f[j] == '%') g[k++] = '%'; else if (j < L) { if (f[j] == 's') g[k++] = 'l'; g[k++] = (char)f[j]; } i = j; } else g[k++] = (char)f[i]; }
@@ -757,6 +757,7 @@ C(_timespec64_get, int, int64_t *ts, int base) { struct timespec t; if (base != 
 C(_wperror, void, const uint16_t *s) { char b[512]; perror(s ? wn_(s, b, 512) : 0); }
 C(_putws, int, const uint16_t *s) { char b[4096]; fputs(wn_(s, b, 4096), stdout); fputc('\n', stdout); return 0; }
 C(_tempnam, char *, const char *d, const char *p) { char *r; asprintf(&r, "%s%sXXXXXX", w64_tmpdir(), p ? p : ""); int fd = mkstemp(r); if (fd < 0) { free(r); return 0; } close(fd); unlink(r); return r; }
+C(_wtempnam, uint16_t *, const uint16_t *d, const uint16_t *p) { char ds[1024] = "", ps[256] = ""; if (d) w_msvcrt_wcstombs(ds, d, sizeof ds); if (p) w_msvcrt_wcstombs(ps, p, sizeof ps); char *r = w_msvcrt__tempnam(ds[0] ? ds : 0, ps[0] ? ps : 0); if (!r) return 0; /* the name is a host path; a drive prefix makes it a Windows path the runtime maps back (hpath) */ char *win; asprintf(&win, "C:%s", r); free(r); if (!win) return 0; for (char *q = win; *q; q++) if (*q == '/') *q = '\\'; size_t n = strlen(win) + 1; uint16_t *w = malloc(n * 2); if (w) w_msvcrt_mbstowcs(w, win, n); free(win); return w; }
 /* multibyte strings are UTF-8 here: a byte-wise search is right for every ASCII character */
 C(_mbschr, unsigned char *, const unsigned char *s, unsigned int c) { return (unsigned char *)strchr((const char *)s, (int)c); }
 C(_mbsnbcmp, int, const unsigned char *a, const unsigned char *b, size_t n) { return strncmp((const char *)a, (const char *)b, n); }

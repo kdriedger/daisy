@@ -17,7 +17,8 @@ void *w64_native_fn(const char *, const char *);   /* another DLL's export by na
 #define GK_BRUSH 2
 #define GK_PEN 3
 #define GK_FONT 4
-typedef struct gobj { int kind, w, h, bpp, stride; uint32_t *px; uint32_t color; int used; uint32_t pal[256]; int npal; struct gobj *next; } gobj;
+#define GK_RGN 5
+typedef struct gobj { int kind, w, h, bpp, stride; uint32_t *px; uint32_t color; int used; uint32_t pal[256]; int npal; struct gobj *next; int sel; } gobj;
 
 typedef struct lgd {
     int magic;
@@ -41,6 +42,7 @@ static gobj *obj_of(void *h) {
     return 0;
 }
 static void obj_del(gobj *o) {
+    if (o->used == 1) return;   /* a stock object (the default bitmap) is never deleted */
     for (int i = 0; i < g_nobj; i++) if (g_objs[i] == o) { g_objs[i] = g_objs[--g_nobj]; free(o->px); free(o); return; }
 }
 /* COLORREF is 0x00BBGGRR - the RGB() macro puts red in the low byte - while a client pixel here is
@@ -272,8 +274,14 @@ gdc *lg_dc_window(lgwin *w) {
     return d;
 }
 
+static void dc_release_objs(gdc *d) {
+    if (d->bmp && d->bmp->sel) d->bmp->sel--;
+    if (d->font && d->font->sel) d->font->sel--;
+    d->bmp = d->font = NULL;
+}
 void lg_dc_free(gdc *d) {
     if (!d || d->magic != DCM) return;
+    dc_release_objs(d);
     if (d->w) {
         d->w->pxdirty = 1;
         { lgwin *t = d->w; while (t->parent) t = t->parent; if (t != d->w) t->pxdirty = 1; }
@@ -358,7 +366,7 @@ G(GetStockObject, void *, int i) {
     default: return lg_brush(0xffffff);
     }
 }
-G(DeleteObject, int, void *h) { gobj *o = obj_of(h); if (o) obj_del(o); return 1; }
+G(DeleteObject, int, void *h) { gobj *o = obj_of(h); if (!o) return 1; if (o->sel > 0) return 0; /* still selected into a DC, as Windows refuses */ obj_del(o); return 1; }
 G(CreateFontW, void *, int h, int w, int e, int o, int wt, uint32_t it, uint32_t u, uint32_t s, uint32_t cs, uint32_t op, uint32_t cp, uint32_t q, uint32_t pf, const uint16_t *f) { return lg_font(h, wt, it != 0, f); }
 G(CreateFontA, void *, int h, int w, int e, int o, int wt, uint32_t it, uint32_t u, uint32_t s, uint32_t cs, uint32_t op, uint32_t cp, uint32_t q, uint32_t pf, const char *f) { return lg_font(h, wt, it != 0, 0); }
 G(CreateFontIndirectW, void *, const uint8_t *l) { int32_t h = -12; int32_t wt = 400; if (l) { memcpy(&h, l, 4); memcpy(&wt, l + 16, 4); } return lg_font(h, wt, l ? l[20] : 0, 0); }
@@ -369,7 +377,7 @@ G(CreateCompatibleDC, void *, gdc *s) { gdc *d = dc_new(); if (s && s->font) d->
 G(CreateDCW, void *, void *a, void *b, void *c, void *e) { return dc_new(); }
 G(CreateDCA, void *, void *a, void *b, void *c, void *e) { return dc_new(); }
 G(CreateICW, void *, void *a, void *b, void *c, void *e) { return dc_new(); }
-G(DeleteDC, int, gdc *d) { if (d && d->magic == DCM) { d->magic = 0; free(d); } return 1; }
+G(DeleteDC, int, gdc *d) { if (d && d->magic == DCM) { dc_release_objs(d); d->magic = 0; free(d); } return 1; }
 G(SaveDC, int, gdc *d) { return 1; }
 G(RestoreDC, int, gdc *d, int n) { return 1; }
 G(GetDeviceCaps, int, gdc *d, int i) {
@@ -397,10 +405,10 @@ G(SelectObject, void *, gdc *d, void *h) {
      * hands back that default - never 0, which a caller reads as SelectObject having failed and
      * 7zFM does.  The default is only the answer, not the DC's surface: the caller's bitmap is
      * what the DC draws into. */
-    case GK_BMP: { gobj *p = d->bmp; d->bmp = o; use_bmp(d);
-        if (!p) { static gobj *def; if (!def) { def = obj_new(GK_BMP); def->w = def->h = 1; def->bpp = 1; def->stride = 4; def->px = calloc(1, 4); } return def; }
+    case GK_BMP: { gobj *p = d->bmp; if (p && p->sel) p->sel--; o->sel++; d->bmp = o; use_bmp(d);
+        if (!p) { static gobj *def; if (!def) { def = obj_new(GK_BMP); def->w = def->h = 1; def->bpp = 1; def->stride = 4; def->px = calloc(1, 4); def->used = 1; } return def; }
         return p; }
-    case GK_FONT: { gobj *p = d->font; d->font = o; return p; }
+    case GK_FONT: { gobj *p = d->font; if (p && p->sel) p->sel--; o->sel++; d->font = o; return p; }
     default: return 0;
     }
 }
@@ -803,10 +811,26 @@ G(GetObjectW, int, void *h, int n, void *o) {
     return 32;
 }
 G(GetObjectA, int, void *h, int n, void *o) { return w_gdi32_GetObjectW(h, n, o); }
-G(CreateRectRgn, void *, int a, int b, int c, int e) { return (void *)0x3300; }
-G(CreateRectRgnIndirect, void *, const int32_t *r) { return (void *)0x3300; }
-G(CombineRgn, int, void *d, void *a, void *b, int m) { return 1; }
-G(DeleteRgn, int, void *r) { return 1; }
+/* A region is a gobj of its own kind carrying one rectangle: w/h are its top-left and
+ * stride/color its bottom-right. That is enough for skins2, whose regions are window shapes. */
+static gobj *rgn_of(void *h) { gobj *o = obj_of(h); return o && o->kind == GK_RGN ? o : 0; }
+G(CreateRectRgn, void *, int a, int b, int c, int e) { gobj *o = obj_new(GK_RGN); o->w = a; o->h = b; o->stride = c; o->color = (uint32_t)e; return o; }
+G(CreateRectRgnIndirect, void *, const int32_t *r) { return r ? w_gdi32_CreateRectRgn(r[0], r[1], r[2], r[3]) : 0; }
+G(OffsetRgn, int, void *h, int x, int y) { gobj *o = rgn_of(h); if (!o) return 0; o->w += x; o->stride += x; o->h += y; o->color = (uint32_t)((int)o->color + y); return 2; }
+G(PtInRegion, int, void *h, int x, int y) { gobj *o = rgn_of(h); return o && x >= o->w && x < o->stride && y >= o->h && y < (int)o->color; }
+G(CombineRgn, int, void *dh, void *ah, void *bh, int m) {
+    gobj *d = rgn_of(dh), *a = rgn_of(ah), *b = rgn_of(bh);
+    if (!d || !a) return 0;
+    int l = a->w, t = a->h, r = a->stride, bt = (int)a->color;
+    if (m != 5) {
+        if (!b) return 0;
+        if (m == 1) { if (b->w > l) l = b->w; if (b->h > t) t = b->h; if (b->stride < r) r = b->stride; if ((int)b->color < bt) bt = (int)b->color; }
+        else if (m == 2 || m == 3) { if (b->w < l) l = b->w; if (b->h < t) t = b->h; if (b->stride > r) r = b->stride; if ((int)b->color > bt) bt = (int)b->color; }
+        else if (m != 4) return 0;
+    }
+    d->w = l; d->h = t; d->stride = r; d->color = (uint32_t)bt; return 2;
+}
+G(DeleteRgn, int, void *r) { gobj *o = rgn_of(r); if (o) obj_del(o); return 1; }
 G(SetWindowOrgEx, int, gdc *d, int x, int y, int32_t *o) { if (d) { if (o) { o[0] = d->ox; o[1] = d->oy; } d->ox = x; d->oy = y; } return 1; }
 G(OffsetWindowOrgEx, int, gdc *d, int x, int y, int32_t *o) { if (d) { if (o) { o[0] = d->ox; o[1] = d->oy; } d->ox += x; d->oy += y; } return 1; }
 G(GetNearestColor, uint32_t, gdc *d, uint32_t c) { return c & 0xffffff; }
@@ -888,3 +912,4 @@ G(SetDIBits, int, gdc *d, void *bmp, uint32_t start, uint32_t lines, const void 
     return (int)done;
 }
 G(AlphaBlend, int, gdc *d, int x, int y, int w, int h, gdc *s, int sx, int sy, int sw, int sh, uint8_t *f) { return w_gdi32_StretchBlt(d, x, y, w, h, s, sx, sy, sw, sh, 0xcc0020); }
+W64ALIAS(gdi32, msimg32, AlphaBlend)
