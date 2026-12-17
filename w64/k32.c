@@ -829,6 +829,7 @@ K(CompareStringOrdinal, int, const uint16_t *a, int n, const uint16_t *b, int m,
 K(GetLocaleInfoW, int, uint32_t l, uint32_t t, uint16_t *o, int n) { const char *v = (t & 0xffff) == 0x59 ? "en" : (t & 0xffff) == 0x5a ? "US" : "en"; if (n > 2) { o[0] = v[0]; o[1] = v[1]; o[2] = 0; } return 3; }
 K(GetLocaleInfoEx, int, void *l, uint32_t t, uint16_t *o, int n) { return w_KERNEL32_GetLocaleInfoW(0, t, o, n); }
 K(GetUserDefaultLCID, uint32_t, void) { return 0x409; }
+K(GetThreadLocale, uint32_t, void) { return 0x409; }   /* one locale, as GetUserDefaultLCID answers */
 K(GetUserDefaultUILanguage, uint16_t, void) { return 0x409; }
 K(GetUserDefaultLangID, uint16_t, void) { return 0x409; }
 K(GetUserDefaultLocaleName, int, uint16_t *o, int n) { const char *s = "en-US"; for (int i = 0; i < 6 && i < n; i++) o[i] = s[i]; return 6; }

@@ -131,6 +131,9 @@ NO(KERNEL32, GetLogicalProcessorInformationEx, 50, 0) NO(KERNEL32, PeekConsoleIn
 NO(advapi32, RegCreateKeyW, 0, 5) NO(advapi32, RegDeleteKeyW, 0, 2) NO(advapi32, RegDeleteKeyExW, 0, 2) NO(advapi32, RegDeleteValueW, 0, 2) NO(advapi32, RegEnumKeyA, 0, 259) NO(advapi32, RegEnumKeyExA, 0, 259) NO(advapi32, RegEnumKeyExW, 0, 259) NO(advapi32, RegEnumValueA, 0, 259) NO(advapi32, RegEnumValueW, 0, 259) NO(advapi32, RegFlushKey, 0, 0) NO(advapi32, RegGetValueW, 0, 2) NO(advapi32, RegQueryInfoKeyW, 0, 2) NO(advapi32, RegNotifyChangeKeyValue, 0, 2) NO(advapi32, RegConnectRegistryW, 0, 53)
 NO(advapi32, EventRegister, 0, 0) NO(advapi32, EventUnregister, 0, 0) NO(advapi32, EventWriteTransfer, 0, 0) NO(advapi32, EventSetInformation, 0, 0) NO(advapi32, RegisterEventSourceW, 5, 0) NO(advapi32, RegisterEventSourceA, 5, 0) NO(advapi32, GetTokenInformation, 5, 0) NO(advapi32, AllocateAndInitializeSid, 5, 0) NO(advapi32, LookupAccountSidW, 1332, 0)
 W64(advapi32, CryptAcquireContextW, int, void **h, void *a, void *b, uint32_t t, uint32_t f) { *h = (void *)1; return 1; }
+W64(advapi32, CryptAcquireContextA, int, void **h, const char *c, const char *p, uint32_t t, uint32_t f) { *h = (void *)1; return 1; }
+W64(advapi32, CryptGenRandom, int, void *h, uint32_t n, void *p) { arc4random_buf(p, n); return 1; }
+W64(advapi32, CryptReleaseContext, int, void *h, uint32_t f) { return 1; }
 NO(avicap32, capGetDriverDescriptionA, 0, 0) NO(shlwapi, SHLoadIndirectString, 0, 0x80004005) NO(dwrite, DWriteCreateFactory, 0, 0x80004005) NO(d2d1, D2D1CreateFactory, 0, 0x80004005)
 NO(crypt32, CertOpenSystemStoreW, 2, 0) NO(crypt32, CertOpenStore, 2, 0) NO(crypt32, CertEnumCertificatesInStore, 2, 0) NO(crypt32, CertCloseStore, 0, 1)
 

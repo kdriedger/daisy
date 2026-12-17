@@ -2427,6 +2427,62 @@ W64(shell32, ShellExecuteW, int64_t, void *w, const uint16_t *op, const uint16_t
     (void)w; (void)params; (void)dir; (void)show;
     return (int64_t)(int32_t)0x80004005;                /* E_FAIL, as an INT_PTR: <= 32, so a failure */
 }
+/* CommandLineToArgvW is shell32 too, and VLC cannot start without it: it parses its command line
+ * before anything else.  Microsoft's rules: the program name ends at the first space or tab, or at
+ * the closing quote when it starts with one; then, for each argument, 2n backslashes before a quote
+ * are n backslashes and a quote that toggles quoting, 2n+1 are n backslashes and a literal quote,
+ * and backslashes not before a quote are literal.  One block, as Windows returns it: the pointer
+ * array followed by the strings, so a caller's LocalFree(argv) frees everything (LocalFree is free
+ * here, which is what LocalAlloc's blocks are too). */
+W64(shell32, CommandLineToArgvW, uint16_t **, const uint16_t *cmd, int32_t *argc) {
+    if (!cmd || !argc) return 0;                        /* ERROR_INVALID_PARAMETER */
+    size_t n = 0; while (cmd[n]) n++;
+    uint16_t *buf = malloc(2 * (n + 2));
+    size_t cap = 16, k = 0;
+    uint64_t *starts = malloc(cap * sizeof *starts);
+    if (!buf || !starts) { free(buf); free(starts); return 0; }
+    uint16_t *o = buf; size_t i = 0;
+    /* the program name */
+    starts[k++] = 0;
+    if (cmd[i] == '"') { i++; while (i < n && cmd[i] != '"') *o++ = cmd[i++]; if (i < n) i++; }
+    else while (i < n && cmd[i] != ' ' && cmd[i] != '\t') *o++ = cmd[i++];
+    *o++ = 0;
+    for (;;) {
+        while (i < n && (cmd[i] == ' ' || cmd[i] == '\t')) i++;
+        if (i >= n) break;
+        if (k == cap) {
+            cap *= 2; uint64_t *g = realloc(starts, cap * sizeof *g);
+            if (!g) { free(buf); free(starts); return 0; }
+            starts = g;
+        }
+        starts[k++] = (uint64_t)(o - buf);
+        int q = 0;
+        while (i < n && (q || (cmd[i] != ' ' && cmd[i] != '\t'))) {
+            if (cmd[i] == '\\') {
+                size_t b = 0; while (i < n && cmd[i] == '\\') { b++; i++; }
+                if (i < n && cmd[i] == '"') {
+                    for (size_t j = 0; j < b / 2; j++) *o++ = '\\';
+                    if (b & 1) *o++ = cmd[i++];
+                } else for (size_t j = 0; j < b; j++) *o++ = '\\';
+            } else if (cmd[i] == '"') {
+                i++;
+                if (q && i < n && cmd[i] == '"') *o++ = cmd[i++];   /* "" inside quotes is one quote */
+                else q = !q;
+            } else *o++ = cmd[i++];
+        }
+        *o++ = 0;
+    }
+    size_t chars = (size_t)(o - buf);
+    uint16_t **v = malloc(k * sizeof *v + 2 * chars);
+    if (!v) { free(buf); free(starts); return 0; }
+    uint16_t *str = (uint16_t *)(v + k);
+    memcpy(str, buf, 2 * chars);
+    for (size_t j = 0; j < k; j++) v[j] = str + starts[j];
+    *argc = (int32_t)k;
+    free(buf); free(starts);
+    return v;
+}
+
 
 /* ---- standard controls --------------------------------------------------------------------------
  * The Linux window layer registered no control classes, so a program's SysListView32 was a plain
