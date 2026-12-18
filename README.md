@@ -82,6 +82,33 @@ also makes code while running. They work, but heavy Lua code runs slower than on
 - To keep a full-screen 32-bit game in a window, start it from Terminal with `PE2_WINDOWED=1`, for example
   `PE2_WINDOWED=1 open -a "My Game"`.
 
+## Linux look and feel
+
+On the Linux GUI runtime (`w64/linux`), you can choose between the classic Windows look and feel and the Omarchy
+(Hyprland) look and feel at runtime with `DAISY_LOOK`:
+
+```sh
+# Classic Windows look and feel (default)
+DAISY_LOOK=native tools/gui_run.sh /path/to/program.exe
+
+# Omarchy look and feel
+DAISY_LOOK=omarchy tools/gui_run.sh /path/to/program.exe
+```
+
+| Variable | Effect |
+|---|---|
+| `DAISY_LOOK` | `native` (default; also accepts `windows`, `classic`, `win32`, `0`) or `omarchy` (also `1`). If unset and `DAISY_THEME` is set, Omarchy mode is enabled automatically. |
+| `DAISY_THEME` | Path to a `colors.toml` theme file for Omarchy mode (default: `~/.local/state/omarchy/current/theme/colors.toml`, with live reload when the file changes). |
+| `DAISY_FONT` | Font file override for Omarchy mode. |
+| `DAISY_FONT_FAMILY` | Fontconfig family override for Omarchy mode (default: `monospace`). |
+| `DAISY_DPI` | Display scale factor override when the session does not report one (e.g. `DAISY_DPI=2`). |
+
+`native` keeps classic Win32 system colors, 2px 3D `DrawEdge` bevels, menu popup drop shadows, decorated SDL windows,
+Liberation Sans, and compact padding. `omarchy` maps `colors.toml` onto `GetSysColor`/`GetSysColorBrush`, draws flat
+1px borders, uses borderless windows for Hyprland (libdecor disabled), resolves the antialiased monospace font via
+fontconfig, renders 8px overlay scrollbars, uses 8px UI padding, and themes toolbar, rebar, combo, status, and dialog
+surfaces.
+
 ## When something goes wrong
 
 Every converted app writes a log to `~/Library/Logs/DAISY/<app name>.log`. The last few lines usually say what stopped
