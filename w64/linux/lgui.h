@@ -148,6 +148,7 @@ void lg_timers(void);
 gdc *lg_dc(lgwin *w, int ox, int oy);     /* a DC drawing on a window's client surface */
 gdc *lg_dc_window(lgwin *w);              /* a DC on the whole window surface, menu bar included */
 void lg_dc_free(gdc *d);
+void lg_dc_window_resized(lgwin *w);      /* a window's surface moved: follow it */
 void lg_flush_dc(gdc *d);
 void *lg_brush(uint32_t color);           /* cached solid brush, for backgrounds */
 uint32_t lg_color(void *brush);           /* 0x00RRGGBB of a brush, ~0 if not a brush */
