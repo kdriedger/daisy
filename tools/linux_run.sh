@@ -81,7 +81,7 @@ case "$imp" in
 esac
 
 B=build/linux/run/$name; PY="python3 -I"
-W64SRC="w64/crt.c w64/gap.c w64/ini.c w64/k32.c w64/loader.c w64/natives.c w64/net.c w64/pro.c w64/seh.c w64/shell.c w64/d9_ff.c w64/d9_shader.c w64/dinput.c"
+W64SRC="w64/crt.c w64/gap.c w64/ini.c w64/k32.c w64/loader.c w64/natives.c w64/net.c w64/reg.c w64/pro.c w64/seh.c w64/shell.c w64/d9_ff.c w64/d9_shader.c w64/dinput.c"
 W64FLAGS="-O1 -g -Wno-unused -Wno-format -Iw64 -I. -fuse-ld=lld -Wl,-z,now -lpthread -lz -lcrypto -lm -ldl"
 mkdir -p $B || exit 1
 rm -f "$B"/prog.* "$B"/mod* "$B"/main.c "$B"/daisy.lds "$B"/link.err "$B/$name"
