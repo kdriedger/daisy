@@ -980,7 +980,7 @@ U(SetWindowPos, int, void *h, void *after, int x, int y, int cw, int ch, uint32_
     if (!(f & 1)) {
         w->ww = w->cw = cw > 0 ? cw : 1; w->wh = ch > 0 ? ch : 1;
         w->ch = w->wh - w->mh; if (w->ch < 1) w->ch = 1;
-        if (w->client) { free(w->px); w->px = calloc((size_t)w->cw * w->ch, 4); } else lp_resize(w);
+        if (w->client) { free(w->px); w->px = calloc((size_t)w->cw * w->ch, 4); lg_dc_window_resized(w); } else lp_resize(w);
     }
     /* Compare against the WINDOW size, not the client height: for a window with a menu bar
      * ch is always wh - mh, so "oh != w->ch" was true on every call and every position change

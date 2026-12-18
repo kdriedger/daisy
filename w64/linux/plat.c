@@ -332,6 +332,7 @@ void lp_resize(lgwin *w) {
     if (w->cw < 1) w->cw = 1; if (w->ch < 1) w->ch = 1;
     free(w->px);
     w->px = calloc((size_t)w->cw * surf_h(w), 4);
+    lg_dc_window_resized(w);
     make_texture(w);
     w->dirty = w->pxdirty = w->erase = 1;
 }
@@ -493,12 +494,16 @@ static void composite_one(lgwin *w, lgwin *k, int top, int sh, int grp_pass) {
     if (k->dead || !k->shown || !k->px) return;
     if (is_groupbox(k) != grp_pass) return;
     composite_kids(k);
-    int ox = k->x, oy = k->y + top;
-    int y0 = oy < top ? top - oy : 0, y1 = k->ch; if (oy + y1 > sh) y1 = sh - oy;
-    int x0 = ox < 0 ? -ox : 0, x1 = k->cw; if (ox + x1 > w->cw) x1 = w->cw - ox;
-    for (int y = y0; y < y1; y++)
-        if (x1 > x0) memcpy(w->px + (size_t)(oy + y) * w->cw + ox + x0,
-                            k->px + (size_t)y * k->cw + x0, (size_t)(x1 - x0) * 4);
+    /* 64-bit: a window can carry CW_USEDEFAULT (INT_MIN) or any other extreme
+     * coordinate, and the clipping arithmetic must not overflow on it. */
+    int64_t ox = k->x, oy = (int64_t)k->y + top;
+    int64_t y0 = oy < top ? top - oy : 0, y1 = k->ch; if (oy + y1 > sh) y1 = sh - oy;
+    int64_t x0 = ox < 0 ? -ox : 0, x1 = k->cw; if (ox + x1 > w->cw) x1 = w->cw - ox;
+    if (x0 < 0) x0 = 0; if (y0 < 0) y0 = 0;
+    if (x1 > k->cw) x1 = k->cw; if (y1 > k->ch) y1 = k->ch;
+    for (int64_t y = y0; y < y1; y++)
+        if (x1 > x0) memcpy(w->px + (size_t)(oy + y) * w->cw + (size_t)(ox + x0),
+                            k->px + (size_t)y * k->cw + (size_t)x0, (size_t)(x1 - x0) * 4);
 }
 static void composite_kids(lgwin *w) {
     if (!w->px) return;

@@ -29,6 +29,8 @@ typedef struct lgd {
     uint32_t text, bk; int bkmode, align;   /* bkmode 2 = opaque, 1 = transparent */
     gobj *font, *br, *pen;
     int dirty, x, y;          /* x,y: the pen position */
+    int full;                 /* a DC on the whole window, non-client included */
+    struct lgd *next;         /* live DCs, so a window resize can refresh their surface */
 } gdc;
 #define DCM 0x44433121u
 
@@ -248,7 +250,8 @@ int lg_text_size(void *dc, const uint16_t *s, int n, int32_t *o) {
 }
 
 /* ---- DCs ---- */
-static gdc *dc_new(void) { gdc *d = calloc(1, sizeof *d); d->magic = DCM; d->text = 0; d->bk = 0xffffff; d->bkmode = 2; d->br = lg_brush(0xffffff); d->pen = lg_pen(0, 1); d->align = 0; return d; }
+static gdc *g_dcs;
+static gdc *dc_new(void) { gdc *d = calloc(1, sizeof *d); d->magic = DCM; d->text = 0; d->bk = 0xffffff; d->bkmode = 2; d->br = lg_brush(0xffffff); d->pen = lg_pen(0, 1); d->align = 0; d->next = g_dcs; g_dcs = d; return d; }
 
 gdc *lg_dc(lgwin *w, int ox, int oy) {
     gdc *d = dc_new();
@@ -269,6 +272,7 @@ gdc *lg_dc_window(lgwin *w) {
     gdc *d = dc_new();
     if (w) {
         d->w = w; d->px = w->px; d->W = w->cw; d->H = w->ch + w->mh; d->ox = 0; d->oy = 0;
+        d->full = 1;
         w->pxdirty = 1;
     }
     return d;
@@ -287,7 +291,20 @@ void lg_dc_free(gdc *d) {
         { lgwin *t = d->w; while (t->parent) t = t->parent; if (t != d->w) t->pxdirty = 1; }
         lp_present(d->w);
     }
+    for (gdc **q = &g_dcs; *q; q = &(*q)->next)
+        if (*q == d) { *q = d->next; break; }
     d->magic = 0; free(d);
+}
+/* A window DC caches the surface it draws on. lp_resize replaces that surface, so every live DC
+ * on the window has to follow it or it keeps writing into the freed buffer. */
+void lg_dc_window_resized(lgwin *w) {
+    if (!w) return;
+    int mh = w->mh > 0 ? w->mh : 0;
+    for (gdc *d = g_dcs; d; d = d->next) {
+        if (d->w != w || d->bmp) continue;
+        if (d->full) { d->px = w->px; d->W = w->cw; d->H = w->ch + mh; }
+        else { d->px = w->px + (size_t)mh * w->cw; d->W = w->cw; d->H = w->ch; }
+    }
 }
 void lg_flush_dc(gdc *d) { if (d && d->magic == DCM && d->w) { d->w->pxdirty = 1; lp_present(d->w); } }
 
