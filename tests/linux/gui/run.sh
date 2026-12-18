@@ -10,7 +10,7 @@ set -u
 cd "$(dirname "$0")/../../.." || exit 1
 B=build/linux/gui; X=build/win; PY="python3 -I"
 mkdir -p $B $X
-IMPL="e1 e2 e3 e4 e5 e6 e7 e8 e10 e11 e12 e13 e14 e15 e16 7zfm"             # a milestone is only green when its section below exists
+IMPL="e1 e2 e3 e4 e5 e6 e7 e8 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 e20 7zfm"             # a milestone is only green when its section below exists
 want="${*:-${IMPL% 7zfm}}"                                             # 7zfm needs a real 7zFM.exe, so it is opt-in
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
@@ -30,6 +30,10 @@ gui_exe() {
     cat "$B/$n.log"
     return $rc
 }
+
+# Omarchy palette/font values for e17/e19/e20 (DAISY_LOOK=omarchy).
+eval "$($PY tests/linux/gui/omarchy_theme.py --export 2>/dev/null)" || true
+T_FONT_MONO=$($PY tests/linux/gui/omarchy_font.py mono 2>/dev/null || echo 0)
 
 # ---- e1: a GDI window, a message loop, pixels ---------------------------------------------------
 if sel e1; then
@@ -515,6 +519,93 @@ if sel 7zfm; then
         elif [ "$np" != 2 ]; then bad "7zfm/f9: F9 did not split the panel ($np panels)"
         else ok "7zfm/f9: F9 reaches 7zFM and toggles the dual panel"
         fi
+    fi
+fi
+
+
+# ---- e17: GetSysColor is the Omarchy theme (DAISY_LOOK=omarchy) -------------------------------
+if sel e17; then
+    echo "== e17 Omarchy GetSysColor"
+    out=$(gui_exe e17 tests/linux/gui/e17_theme.c "400:close" 120 DAISY_LOOK=omarchy); rc=$?
+    printf '%s\n' "$out" | grep -E '^e17 ' | tail -8
+    win_c=$($PY tests/linux/gui/omarchy_theme.py --cref window)
+    face_c=$($PY tests/linux/gui/omarchy_theme.py --cref btnface)
+    hi_c=$($PY tests/linux/gui/omarchy_theme.py --cref highlight)
+    if [ $rc -ne 0 ]; then bad "e17: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'e17 ok'; then bad "e17: the program reported failed checks"
+    elif ! printf '%s\n' "$out" | grep -qx "e17 window $win_c"; then bad "e17: COLOR_WINDOW is not the theme ($win_c)"
+    elif ! printf '%s\n' "$out" | grep -qx "e17 btnface $face_c"; then bad "e17: COLOR_BTNFACE is not the theme ($face_c)"
+    elif ! printf '%s\n' "$out" | grep -qx "e17 highlight $hi_c"; then bad "e17: COLOR_HIGHLIGHT is not the theme ($hi_c)"
+    else
+        $PY tests/linux/gui/pngcheck.py "$B/e17.png" 200x120 \
+            solid:0,0,200,40,$T_WINDOW \
+            solid:0,40,200,80,$T_BTNFACE \
+            solid:0,80,200,120,$T_HIGHLIGHT \
+            && ok "e17: DAISY_LOOK=omarchy maps colors.toml onto GetSysColor/GetSysColorBrush" \
+            || bad "e17: the captured frame is not the theme's window/face/highlight bands"
+    fi
+fi
+
+# ---- e18: DPI queries (DAISY_LOOK=omarchy) -----------------------------------------------------
+if sel e18; then
+    echo "== e18 DPI"
+    out=$(gui_exe e18 tests/linux/gui/e18_dpi.c "400:close" 120 DAISY_DPI=2 DAISY_LOOK=omarchy); rc=$?
+    printf '%s\n' "$out" | grep -E '^e18 ' | tail -6
+    if [ $rc -ne 0 ]; then bad "e18: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'e18 ok'; then bad "e18: the program reported failed checks"
+    elif ! printf '%s\n' "$out" | grep -qx 'e18 unaware dpi 96'; then bad "e18: unaware GetDpiForSystem is not 96"
+    elif ! printf '%s\n' "$out" | grep -qx 'e18 aware dpi 192'; then bad "e18: DAISY_DPI=2 did not make GetDpiForSystem 192"
+    elif ! printf '%s\n' "$out" | grep -qx 'e18 window dpi 192 client 200 x 120'; then bad "e18: GetDpiForWindow/client size"
+    else ok "e18: unaware is 96 dpi, aware+DAISY_DPI=2 is 192, client stays 200x120"
+    fi
+fi
+
+# ---- e19: Omarchy UI/monospace font, antialiased (DAISY_LOOK=omarchy) --------------------------
+if sel e19; then
+    echo "== e19 Omarchy font"
+    out=$(gui_exe e19 tests/linux/gui/e19_font.c "400:close" 120 DAISY_LOOK=omarchy); rc=$?
+    printf '%s\n' "$out" | grep -E '^e19 ' | tail -8
+    fam=$($PY tests/linux/gui/omarchy_font.py family)
+    if [ $rc -ne 0 ]; then bad "e19: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'e19 ok'; then bad "e19: the program reported failed checks"
+    elif ! printf '%s\n' "$out" | grep -qx "e19 face $fam"; then
+        printf '%s\n' "$out" | grep -E '^e19 face '; bad "e19: GetTextFaceW is not '$fam'"
+    elif ! printf '%s\n' "$out" | grep -qx "e19 stock $fam"; then bad "e19: DEFAULT_GUI_FONT is not '$fam'"
+    elif ! printf '%s\n' "$out" | grep -qx 'e19 indirect DaisyTestFace'; then bad "e19: CreateFontIndirectW did not keep lfFaceName"
+    else
+        iw=$(printf '%s\n' "$out" | sed -n 's/^e19 i_w \([0-9]*\) m_w \([0-9]*\)$/\1/p')
+        mw=$(printf '%s\n' "$out" | sed -n 's/^e19 i_w \([0-9]*\) m_w \([0-9]*\)$/\2/p')
+        if [ "$T_FONT_MONO" = 1 ] && [ -n "$iw" ] && [ "$iw" != "$mw" ]; then
+            bad "e19: Omarchy font is monospace but i_w $iw != m_w $mw"
+        elif $PY tests/linux/gui/pngcheck.py "$B/e19.png" 200x80 \
+                count:0,0,200,40,$T_MENUBAR,2000 \
+                ink:8,4,80,36,$T_MENUBAR,20 \
+                partial:8,4,80,36,$T_MENUBAR,$T_MENUTEXT,8; then
+            ok "e19: DAISY_LOOK=omarchy resolves $fam, keeps lfFaceName, and renders antialiased glyphs"
+        else bad "e19: the captured frame has no File glyphs or no antialiased edges"
+        fi
+    fi
+fi
+
+# ---- e20: overlay scroll bars, 8 px, theme colours (DAISY_LOOK=omarchy) ------------------------
+if sel e20; then
+    echo "== e20 overlay scroll bars"
+    out=$(gui_exe e20 tests/linux/gui/e20_scroll.c "400:close" 120 DAISY_LOOK=omarchy); rc=$?
+    printf '%s\n' "$out" | grep -E '^e20 ' | tail -6
+    if [ $rc -ne 0 ]; then bad "e20: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'e20 ok'; then bad "e20: the program reported failed checks"
+    elif ! printf '%s\n' "$out" | grep -qx 'e20 client 200 x 120'; then bad "e20: GetClientRect was inset by the bar"
+    elif ! printf '%s\n' "$out" | grep -qx 'e20 sb 8'; then bad "e20: the program did not report the 8 px overlay"
+    else
+        $PY tests/linux/gui/pngcheck.py "$B/e20.png" 200x120 \
+            sample:191,70,$T_WINDOW,0 \
+            sample:184,70,$T_WINDOW,0 \
+            sample:192,70,$T_BORDER,0 \
+            sample:199,70,$T_BORDER,0 \
+            sample:195,70,$T_BTNFACE,0 \
+            sample:195,15,$T_BORDER,0 \
+            && ok "e20: DAISY_LOOK=omarchy paints 8 px theme overlay scrollbar without insetting client" \
+            || bad "e20: the captured frame is not a thin theme-coloured overlay bar"
     fi
 fi
 

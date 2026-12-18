@@ -23,6 +23,9 @@ Assertions, one per argument after the size:
     sample:X,Y,RRGGBB,TOL        the pixel at X,Y is within TOL of that colour in every channel -
                                  for a point a rasteriser interpolated, where the exact value is
                                  the driver's arithmetic rather than the program's intent
+    partial:X0,Y0,X1,Y1,BG,FG,MIN at least MIN pixels are a blend of BG and FG: not within 8 of
+                                 either, but each channel sits between them.  Antialiased glyph
+                                 edges against a solid face produce these; a bilevel blit does not.
     changed:X0,Y0,X1,Y1,MIN[,TOL] at least MIN pixels in the box differ from the same box of the
                                  --against image by more than TOL (24) in some channel
     same:X0,Y0,X1,Y1,MAX[,TOL]   at most MAX pixels in the box differ from that image
@@ -163,6 +166,19 @@ def main(argv):
         elif kind == 'diff':
             ok = total - hits >= int(f[5])
             print('%s  %-42s %d pixels differ from %02x%02x%02x (need %s)' % ('ok  ' if ok else 'FAIL', spec, total - hits, *c, f[5]))
+        elif kind == 'partial':
+            bg, fg = arg_rgb(f[4]), arg_rgb(f[5])
+            need = int(f[6])
+            def between(p):
+                if max(abs(p[i] - bg[i]) for i in range(3)) <= 8: return False
+                if max(abs(p[i] - fg[i]) for i in range(3)) <= 8: return False
+                for i in range(3):
+                    lo, hi = (bg[i], fg[i]) if bg[i] <= fg[i] else (fg[i], bg[i])
+                    if p[i] < lo - 8 or p[i] > hi + 8: return False
+                return True
+            hits = sum(1 for y in range(y0, y1) for x in range(x0, x1) if between(px[y * W + x][:3]))
+            ok = hits >= need
+            print('%s  %-42s %d blended pixels (need %s)' % ('ok  ' if ok else 'FAIL', spec, hits, need))
         else:
             print('FAIL  unknown assertion %r' % kind); bad += 1; continue
         bad += 0 if ok else 1

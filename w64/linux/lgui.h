@@ -69,6 +69,7 @@ typedef struct lgwin {
      * scroll bars), but comctl32 reads it back for its own scrolling, and a program that
      * saves and restores a scroll position must get its own numbers back. */
     struct { int min, max, page, pos; } sb[2];
+    int sbon[2];                         /* 1 when that overlay bar is shown (omarchy mode) */
 } lgwin;
 
 /* ---- plat.c: the platform layer ---- */
@@ -118,6 +119,7 @@ void lg_menu_paint(lgwin *w);             /* draw the menu bar into the top of w
 int  lg_menu_hit(lgwin *w, int x, int y); /* the menu bar item under a surface point, or -1 */
 int  lg_menu_click(lgwin *w, int x, int y); /* a click at a surface point: 1 if the menu took it */
 void lg_menu_pop_paint(lgwin *w);        /* draw the open popup over the bar */
+void lg_sb_paint(lgwin *w);              /* overlay thin scroll bars in theme colours (omarchy mode) */
 int  lg_menu_pop_hit(lgwin *w, int x, int y); /* the open popup's item under a surface point, or -1 */
 int  lg_menu_pop_level(lgwin *w, int x, int y, int *item); /* deepest popup under a point: its level, or -1 */
 void lg_menu_hover_pop(lgwin *w, int x, int y);            /* hover update inside open popups */
@@ -170,6 +172,19 @@ int  lp_dpi_of(lgwin *w);                 /* 96, or the window's real DPI: what 
 int  lp_dpi(void);                        /* the same for the process: GetDpiForSystem */
 void lp_desktop(int *w, int *h);          /* the primary display, in the process's ruler */
 void lp_dpi_manifest(void);               /* the program's own RT_MANIFEST, read before its first window */
+
+/* ---- look and feel / Omarchy theme (theme.c) ----
+ * DAISY_LOOK=native (default) uses classic Win32 chrome; DAISY_LOOK=omarchy reads colors.toml
+ * (from DAISY_THEME or ~/.local/state/omarchy/current/theme/colors.toml) and enables flat borders,
+ * borderless Hyprland windows, fontconfig monospace AA fonts, overlay scrollbars, and 8px pad. */
+int  lg_look_omarchy(void);               /* 1 when Omarchy look and feel is active */
+int  lg_pad_ui(void);                     /* 8 in omarchy mode, 4 in native mode */
+uint32_t lg_syscolor(int i);              /* COLORREF (0x00BBGGRR) */
+uint32_t lg_syscolor_rgb(int i);          /* framebuffer RGB (0x00RRGGBB) */
+uint32_t lg_cref_rgb(uint32_t cref);      /* swap COLORREF <-> framebuffer RGB */
+int  lg_theme_loaded(void);               /* 1 when omarchy mode loaded a colors.toml */
+void lg_theme_poll(void);                 /* reload if colors.toml changed (omarchy mode) */
+void lg_glyph_contrast(uint32_t *px, int n, int has_alpha);
 
 /* shared helpers (u32.c) */
 int16_t lg_i16(int64_t v);
