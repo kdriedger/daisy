@@ -177,6 +177,7 @@ static int wcscmp_l(const uint16_t *a, const uint16_t *b) {
 static int reg_cls(const uint16_t *name, wndproc p, uint32_t style, int cextra, int wextra, void *inst, void *icon, void *cur, void *bk, void *menu, int sys) {
     if (!name || !name[0]) return 0;
     int i = cls_find(name);
+    if (i >= 0 && g_cls[i].sys && !sys) return 0xc000 + i;
     if (i < 0) { for (i = 0; i < 512 && g_cls[i].used; i++) ; if (i == 512) return 0; }
     lcls *c = &g_cls[i];
     u16copy(c->name, name, 128); c->proc = p; c->style = style; c->cextra = cextra; c->wextra = wextra;
@@ -536,11 +537,6 @@ static int64_t WINAPI64 tab_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp);
  * procedure at all - a 1x1 zombie that never answers TB_BUTTONSTRUCTSIZE or TB_AUTOSIZE, which
  * is what left 7zFM's toolbar empty. */
 static int lazy_reg(const uint16_t *c) {
-    void *m = w64_module("comctl32.dll");
-    if (m) {
-        int (WINAPI64 *rf)(const uint16_t *) = (int (WINAPI64 *)(const uint16_t *))w64_proc(m, "RegisterClassNameW");
-        if (rf) return rf(c) != 0;
-    }
     wndproc p = 0;
     if (wcsicmp_a(c, "ToolbarWindow32") == 0) p = tbar_proc;
     else if (wcsicmp_a(c, "ReBarWindow32") == 0) p = rebar_proc;
@@ -551,6 +547,11 @@ static int lazy_reg(const uint16_t *c) {
     if (p) {
         reg_cls(c, p, 8, 0, 0, 0, 0, 0, (void *)16, 0, 1); /* COLOR_BTNFACE+1 */
         return 1;
+    }
+    void *m = w64_module("comctl32.dll");
+    if (m) {
+        int (WINAPI64 *rf)(const uint16_t *) = (int (WINAPI64 *)(const uint16_t *))w64_proc(m, "RegisterClassNameW");
+        if (rf) return rf(c) != 0;
     }
     if (lg_trace()) fprintf(stderr, "lazy_reg: comctl32.dll is not loaded\n");
     return 0;
@@ -3219,7 +3220,7 @@ static int64_t dlg_def(lgwin *w, uint32_t m, uint64_t wp, int64_t lp) {
     case 0x14: lg_fill_rect((void *)(uintptr_t)wp, 0, 0, w->cw, w->ch, 0xf0f0f0); return 1;
     case 0xf: {
         uint8_t ps[72]; gdc *d = w_user32_BeginPaint(w, ps);
-        if (d) { lg_fill_rect(d, 0, 0, w->cw, w->ch, 0xf0f0f0); w_user32_EndPaint(w, ps); }
+        if (d) { lg_fill_rect(d, 0, 0, w->cw, w->ch, lg_look_omarchy() ? lg_syscolor_rgb(15) : 0xf0f0f0); w_user32_EndPaint(w, ps); }
         return 0; }
     case 0x400: return (s && s->defid) ? (0x534b0000 | (s->defid & 0xffff)) : 0;
     case 0x401: if (s) s->defid = (int)(wp & 0xffff); return 1;
@@ -5867,15 +5868,23 @@ static int64_t WINAPI64 tbar_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp)
         uint8_t ps[72]; gdc *d = w_user32_BeginPaint(w, ps);
         if (!d) return 0;
         lg_dc_font(d, ui_font());
-        lg_fill_rect(d, 0, 0, w->cw, w->ch, 0xf0f0f0);
+        int om = lg_look_omarchy();
+        uint32_t tbface = om ? lg_syscolor_rgb(15) : 0xf0f0f0;
+        uint32_t tbedge = om ? lg_syscolor_rgb(6) : 0xc8c8c8;
+        uint32_t tbtxt = om ? lg_syscolor_rgb(18) : 0;
+        uint32_t tbdim = om ? lg_syscolor_rgb(17) : 0x909090;
+        uint32_t tbhi = om ? lg_syscolor_rgb(13) : 0xf7e4cc;
+        uint32_t tbhit = om ? lg_syscolor_rgb(14) : 0;
+        lg_fill_rect(d, 0, 0, w->cw, w->ch, tbface);
         int list = (w->style & 0x1000) != 0, iw = dpi_px(t->iw), ih = dpi_px(t->ih);
         for (i = 0; i < t->n; i++) {
             ltbb *b = &t->b[i]; if (b->st & 8) continue;
             tb_rect(w, t, i, r);
-            if (b->sty & 1) { lg_fill_rect(d, (r[0] + r[2]) / 2, r[1] + 3, 1, r[3] - r[1] - 6, 0xc8c8c8); continue; }
+            if (b->sty & 1) { lg_fill_rect(d, (r[0] + r[2]) / 2, r[1] + 3, 1, r[3] - r[1] - 6, tbedge); continue; }
             int en = b->st & 4, on = (b->st & 3) || t->down == i;
-            uint32_t bg = (on || (t->hot == i && en)) ? (on ? 0xf7e4cc : 0xfbf1e5) : 0xf0f0f0;
-            if (on || (t->hot == i && en)) ctl_box(d, r[0], r[1], r[2], r[3], bg, on ? 0xe8b27a : 0xf0d5b8);
+            int lit = on || (t->hot == i && en);
+            uint32_t bg = lit ? (om ? (on ? tbhi : lg_syscolor_rgb(5)) : (on ? 0xf7e4cc : 0xfbf1e5)) : tbface;
+            if (lit) ctl_box(d, r[0], r[1], r[2], r[3], bg, om ? (on ? tbhi : tbedge) : (on ? 0xe8b27a : 0xf0d5b8));
             int has_txt = t->maxrows != 0 && b->s && b->s[0] && b->w;
             int under = has_txt && b->img >= 0 && !list;
             int x = under ? r[0] + (r[2] - r[0] - iw) / 2
@@ -5884,7 +5893,8 @@ static int64_t WINAPI64 tbar_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp)
             limg *l = (!en && t->dis) ? t->dis : t->il;
             if (l && b->img >= 0) limdraw(l, b->img & 0xffff, d, x, y);
             if (has_txt) {
-                lg_text_colors(d, en ? 0 : 0x909090, bg);
+                uint32_t fg = (om && on) ? tbhit : (en ? tbtxt : tbdim);
+                lg_text_colors(d, fg, bg);
                 if (under) {
                     int tw = tb_text_w(b->s);
                     lg_text(d, r[0] + imax_(2, (r[2] - r[0] - tw) / 2), y + ih + 2, b->s, -1);
@@ -5892,7 +5902,7 @@ static int64_t WINAPI64 tbar_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp)
                     lg_text(d, b->img >= 0 ? x + iw + dpi_px(4) : r[0] + dpi_px(4), r[1] + imax_(2, (r[3] - r[1] - dpi_px(12)) / 2), b->s, -1);
                 }
             }
-            if (b->sty & 8) ctl_arrow(d, r[2] - dpi_px(7), (r[1] + r[3]) / 2, 0x404040);
+            if (b->sty & 8) ctl_arrow(d, r[2] - dpi_px(7), (r[1] + r[3]) / 2, om ? (on ? tbhit : tbtxt) : 0x404040);
         }
         w_user32_EndPaint(w, ps); return 0; }
     }
@@ -6015,7 +6025,7 @@ static int64_t WINAPI64 rebar_proc(void *hw, uint32_t m, uint64_t wp, int64_t lp
     case 0xf: {
         uint8_t ps[72]; gdc *d = w_user32_BeginPaint(w, ps);
         if (!d) return 0;
-        lg_fill_rect(d, 0, 0, w->cw, w->ch, 0xf0f0f0);
+        lg_fill_rect(d, 0, 0, w->cw, w->ch, lg_look_omarchy() ? lg_syscolor_rgb(15) : 0xf0f0f0);
         w_user32_EndPaint(w, ps); return 0; }
     }
     return m >= 0x400 ? 0 : lg_defp(w, m, wp, lp);
@@ -6452,15 +6462,20 @@ static int64_t WINAPI64 comboex_proc(void *hw, uint32_t m, uint64_t wp, int64_t 
         if (!d) return 0;
         lg_dc_font(d, ui_font());
         int W = w->cw, H = w->ch, bh = H > CB_CLOSED_H ? CB_CLOSED_H : H, bw = dpi_px(16);
-        ctl_box(d, 0, 0, W, bh, 0xffffff, 0x808080);
+        int om = lg_look_omarchy();
+        uint32_t cwin = om ? lg_syscolor_rgb(5) : 0xffffff;
+        uint32_t ctxt = om ? lg_syscolor_rgb(8) : 0;
+        uint32_t cedge = om ? lg_syscolor_rgb(6) : 0x808080;
+        uint32_t cface = om ? lg_syscolor_rgb(15) : 0xd4d0c8;
+        ctl_box(d, 0, 0, W, bh, cwin, cedge);
         if (!c->ed) {
             const uint16_t *s = (c->cur >= 0 && c->cur < c->n) ? c->it[c->cur] : c->text;
-            lg_text_colors(d, 0, 0xffffff);
-            if (s) lg_text(d, dpi_px(4), dpi_px(2), s, -1);
+            lg_text_colors(d, ctxt, cwin);
+            if (s) lg_text(d, dpi_px(lg_pad_ui()), dpi_px(2), s, -1);
         }
-        lg_fill_rect(d, W - bw - 1, 1, bw, bh - 2, 0xd4d0c8);
-        lg_fill_rect(d, W - bw - 1, 1, 1, bh - 2, 0xffffff);
-        ctl_arrow(d, W - bw / 2 - 1, bh / 2, 0);
+        lg_fill_rect(d, W - bw - 1, 1, bw, bh - 2, cface);
+        lg_fill_rect(d, W - bw - 1, 1, 1, bh - 2, om ? cedge : 0xffffff);
+        ctl_arrow(d, W - bw / 2 - 1, bh / 2, ctxt);
         w_user32_EndPaint(w, ps); return 0; }
     }
     return m >= 0x400 ? 0 : lg_defp(w, m, wp, lp);
@@ -6533,8 +6548,12 @@ static int64_t WINAPI64 status_proc(void *hw, uint32_t m, uint64_t wp, int64_t l
         if (!d) return 0;
         lg_dc_font(d, ui_font());
         int W = w->cw, H = w->ch;
-        lg_fill_rect(d, 0, 0, W, H, 0xf0f0f0);
-        lg_fill_rect(d, 0, 0, W, 1, 0xd9d9d9);
+        int om = lg_look_omarchy();
+        uint32_t sface = om ? lg_syscolor_rgb(15) : 0xf0f0f0;
+        uint32_t sedge = om ? lg_syscolor_rgb(6) : 0xd9d9d9;
+        uint32_t stxt = om ? lg_syscolor_rgb(18) : 0;
+        lg_fill_rect(d, 0, 0, W, H, sface);
+        lg_fill_rect(d, 0, 0, W, 1, sedge);
         int x = 0;
         for (int i = 0; i < t->n; i++) {
             int x1 = t->p[i] < 0 ? W : t->p[i];
@@ -6549,10 +6568,10 @@ static int64_t WINAPI64 status_proc(void *hw, uint32_t m, uint64_t wp, int64_t l
             } else if (t->s[i]) {
                 const uint16_t *s = t->s[i];
                 while (*s == 9) s++;
-                lg_text_colors(d, 0, 0xf0f0f0);
-                lg_text(d, x + dpi_px(4), dpi_px(3), s, -1);
+                lg_text_colors(d, stxt, sface);
+                lg_text(d, x + dpi_px(lg_pad_ui()), dpi_px(3), s, -1);
             }
-            if (i < t->n - 1) lg_fill_rect(d, x1 - 1, 4, 1, H - 8, 0xd0d0d0);
+            if (i < t->n - 1) lg_fill_rect(d, x1 - 1, 4, 1, H - 8, om ? sedge : 0xd0d0d0);
             x = x1;
         }
         w_user32_EndPaint(w, ps); return 0; }
