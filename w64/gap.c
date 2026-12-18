@@ -126,12 +126,48 @@ void *w64_rezero(void *p, uint64_t n, int zero), *w64_zslack(void *q, uint64_t n
 K(GlobalReAlloc, void *, void *p, uint64_t n, uint32_t f) { if (f & 0x80) return p; return w64_rezero(p, n, f & 0x40); }   /* GMEM_MODIFY: flags only; GMEM_ZEROINIT clears the growth */
 K(lstrcpynW, uint16_t *, uint16_t *d, const uint16_t *s, int n) { int i = 0; for (; i < n - 1 && s[i]; i++) d[i] = s[i]; if (n > 0) d[i] = 0; return d; }
 /* ---- timer queues and thread-pool work */
-typedef struct { H void (*f)(void *, uint8_t); void *a; uint32_t due, per; volatile int dead; } tmr;
-static H uint32_t trunq(void *p) { tmr *t = p; usleep(t->due * 1000); do { if (t->dead) break; t->f(t->a, 1); if (t->per) usleep(t->per * 1000); } while (t->per); return 0; }
+/* A deleted timer's callback never starts again, and DeleteTimerQueueTimer with INVALID_HANDLE_VALUE waits for one
+   that is running, as on Windows: programs free the callback's data right after the call (it ran on freed data).
+   A delete from inside the callback itself does not wait (it would wait for itself).
+   Each firing is due at a time worked out from the first (start + due + k * period), not "sleep the period after
+   the callback": a 16 ms timer whose callback took 4 ms fired every 20 ms. ChangeTimerQueueTimer takes effect
+   at once, for a waiting timer too, and re-arms one that already ended. */
+typedef struct { H void (*f)(void *, uint8_t); void *a; uint32_t due, per; int dead, running, ended, gen; uint64_t next; pthread_t th; pthread_mutex_t m; pthread_cond_t c; } tmr;
+static uint64_t tnow(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec; }
+/* pthread_cond_timedwait takes the realtime clock here; the wait is relative to now */
+static void twait(pthread_cond_t *c, pthread_mutex_t *m, uint64_t ns) {
+    struct timespec ts; clock_gettime(CLOCK_REALTIME, &ts);
+    uint64_t a = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec + ns;
+    ts.tv_sec = (time_t)(a / 1000000000ull); ts.tv_nsec = (long)(a % 1000000000ull);
+    pthread_cond_timedwait(c, m, &ts); }
+static H uint32_t trunq(void *p) {
+    tmr *t = p; t->th = pthread_self();
+    pthread_mutex_lock(&t->m);
+    for (;;) {
+        while (!t->dead) { uint64_t now = tnow(); if (now >= t->next) break; twait(&t->c, &t->m, t->next - now); }
+        if (t->dead) break;
+        t->running = 1; int g = t->gen; pthread_mutex_unlock(&t->m);
+        t->f(t->a, 1);
+        pthread_mutex_lock(&t->m); t->running = 0; pthread_cond_broadcast(&t->c);
+        if (t->gen != g) continue;   /* changed while it ran: the new times stand */
+        if (!t->per) break;
+        t->next += (uint64_t)t->per * 1000000ull; uint64_t now = tnow(); if (t->next < now) t->next = now;   /* a late callback does not fire a burst to catch up */
+    }
+    t->ended = 1; pthread_mutex_unlock(&t->m);
+    return 0; }   /* the record stays allocated: a handle the program still holds must stay readable */
 K(CreateTimerQueue, void *, void) { return calloc(1, 8); }
-K(CreateTimerQueueTimer, int, void **o, void *q, void *f, void *a, uint32_t due, uint32_t per, uint32_t fl) { tmr *t = calloc(1, sizeof *t); t->f = f; t->a = a; t->due = due; t->per = per; *o = t; return w64_thread((void *)trunq, t, 0, 0) != 0; }
-K(ChangeTimerQueueTimer, int, void *q, tmr *t, uint32_t due, uint32_t per) { t->per = per; return 1; }
-K(DeleteTimerQueueTimer, int, void *q, tmr *t, void *e) { t->dead = 1; return 1; }
+K(CreateTimerQueueTimer, int, void **o, void *q, void *f, void *a, uint32_t due, uint32_t per, uint32_t fl) { tmr *t = calloc(1, sizeof *t); t->f = f; t->a = a; t->due = due; t->per = per; t->next = tnow() + (uint64_t)due * 1000000ull; pthread_mutex_init(&t->m, 0); pthread_cond_init(&t->c, 0); *o = t; return w64_thread((void *)trunq, t, 0, 0) != 0; }
+K(ChangeTimerQueueTimer, int, void *q, tmr *t, uint32_t due, uint32_t per) {
+    if (!t) { err(87); return 0; } pthread_mutex_lock(&t->m); if (t->dead) { pthread_mutex_unlock(&t->m); err(87); return 0; }
+    t->due = due; t->per = per; t->next = tnow() + (uint64_t)due * 1000000ull; t->gen++; int again = t->ended; t->ended = 0; pthread_cond_broadcast(&t->c); pthread_mutex_unlock(&t->m);
+    if (again && !w64_thread((void *)trunq, t, 0, 0)) { err(8); return 0; } return 1; }
+K(DeleteTimerQueueTimer, int, void *q, tmr *t, void *e) {
+    if (!t) { err(87); return 0; }
+    pthread_mutex_lock(&t->m); t->dead = 1; pthread_cond_broadcast(&t->c);
+    if (e == (void *)-1 && !pthread_equal(t->th, pthread_self())) while (t->running) pthread_cond_wait(&t->c, &t->m);
+    int busy = t->running; pthread_mutex_unlock(&t->m);
+    if (busy && !e) { err(997); return 0; }   /* ERROR_IO_PENDING: the callback is still running, as Windows reports */
+    return 1; }
 K(DeleteTimerQueueEx, int, void *q, void *e) { return 1; }
 typedef struct { H void (*f)(void *, void *, void *); void *a; } tpw;
 static H uint32_t tpr(void *p) { tpw *w = p; w->f(0, w->a, w); return 0; }

@@ -122,8 +122,33 @@ K(GetModuleHandleW, void *, const uint16_t *n) { if (!n) return (void *)(w64_mai
 K(LoadLibraryExW, void *, const uint16_t *n, void *f, uint32_t fl) { char b[1024]; nar(n, b, 1024); void *h = w64_module(b); if (!h) err(126); return h; }
 K(LoadLibraryExA, void *, const char *n, void *f, uint32_t fl) { void *h = w64_module(n); if (!h) err(126); return h; }
 K(FreeLibrary, int, void *h) { return 1; }
-K(GetModuleFileNameA, uint32_t, void *h, char *b, uint32_t n) { const char *nm = w64_main ? w64_main->name : "app.exe"; const w64_mod *w64_mod_at(uint64_t), *q = h ? w64_mod_at((uint64_t)h) : 0; if (q) nm = q->name; else if (h && (uint64_t)h > 0x10000) nm = h; char s[512]; int k = snprintf(s, 512, "%s\\%s", w64_exedir(), nm); for (int i = 0; i <= k && i < (int)n; i++) b[i] = s[i]; if (k >= (int)n) { if (n) b[n - 1] = 0; err(122); return n; } return k; }
-K(GetModuleFileNameW, uint32_t, void *h, uint16_t *b, uint32_t n) { const char *nm = w64_main ? w64_main->name : "app.exe"; const w64_mod *w64_mod_at(uint64_t), *q = h ? w64_mod_at((uint64_t)h) : 0; if (q) nm = q->name; else if (h && (uint64_t)h > 0x10000) nm = h; char s[512]; int k = snprintf(s, 512, "%s\\%s", w64_exedir(), nm); for (int i = 0; i <= k && i < (int)n; i++) b[i] = s[i]; if (k >= (int)n) { if (n) b[n - 1] = 0; err(122); return n; } return k; }
+/* A module's file name with the case it has on disk. Module names are kept in lower case (Windows finds a
+ * DLL whatever its case), but a program builds paths from its own file name: Unity takes "<exe>_Data" from
+ * it, and a lower-case name made Mono load the same assembly twice under two paths. The real path is read
+ * through /proc/self/fd on Linux (upstream asks F_GETPATH on the Mac); a file that is not there keeps the
+ * stored name. */
+static int hpath(const char *w, char *o, int n);
+static int mod_u16(const char *s, uint16_t *o, int n) {   /* UTF-8 to UTF-16 with its NUL; returns the units before it */
+    const uint8_t *p = (const uint8_t *)s; int k = 0;
+    while (*p && k < n - 2) { uint32_t c = *p++;
+        if (c >= 0xf0 && p[0] && p[1] && p[2]) { c = (c & 7) << 18 | (p[0] & 63) << 12 | (p[1] & 63) << 6 | (p[2] & 63); p += 3; }
+        else if (c >= 0xe0 && p[0] && p[1]) { c = (c & 15) << 12 | (p[0] & 63) << 6 | (p[1] & 63); p += 2; }
+        else if (c >= 0xc0 && p[0]) { c = (c & 31) << 6 | (p[0] & 63); p += 1; }
+        if (c > 0xffff) { c -= 0x10000; o[k++] = 0xd800 | c >> 10; o[k++] = 0xdc00 | (c & 0x3ff); } else o[k++] = c; }
+    o[k] = 0; return k; }
+static const char *mod_realcase(const char *nm) {
+    static struct { const char *k; char v[256]; } c[64]; static int nc; static pthread_mutex_t lk = PTHREAD_MUTEX_INITIALIZER;
+    const char *r = nm; pthread_mutex_lock(&lk);
+    for (int i = 0; i < nc; i++) if (c[i].k == nm) { r = c[i].v; goto out; }
+    { char w[600], h[1024], pth[4096]; snprintf(w, sizeof w, "%s\\%s", w64_exedir(), nm);
+      if (nc < 64 && hpath(w, h, sizeof h)) { int fd = open(h, O_RDONLY); if (fd >= 0) {
+          char lnk[64]; snprintf(lnk, sizeof lnk, "/proc/self/fd/%d", fd);
+          ssize_t rl = readlink(lnk, pth, sizeof pth - 1);
+          if (rl > 0) { pth[rl] = 0; const char *b = strrchr(pth, '/'); if (b && !strcasecmp(b + 1, nm)) { c[nc].k = nm; snprintf(c[nc].v, 256, "%s", b + 1); r = c[nc++].v; } }
+          close(fd); } } }
+out: pthread_mutex_unlock(&lk); return r; }
+K(GetModuleFileNameA, uint32_t, void *h, char *b, uint32_t n) { const char *nm = w64_main ? w64_main->name : "app.exe"; const w64_mod *w64_mod_at(uint64_t), *q = h ? w64_mod_at((uint64_t)h) : 0; if (q) nm = q->name; else if (h && (uint64_t)h > 0x10000) nm = h; nm = mod_realcase(nm); char s[512]; int k = snprintf(s, 512, "%s\\%s", w64_exedir(), nm); for (int i = 0; i <= k && i < (int)n; i++) b[i] = s[i]; if (k >= (int)n) { if (n) b[n - 1] = 0; err(122); return n; } return k; }
+K(GetModuleFileNameW, uint32_t, void *h, uint16_t *b, uint32_t n) { const char *nm = w64_main ? w64_main->name : "app.exe"; const w64_mod *w64_mod_at(uint64_t), *q = h ? w64_mod_at((uint64_t)h) : 0; if (q) nm = q->name; else if (h && (uint64_t)h > 0x10000) nm = h; nm = mod_realcase(nm); char s[512]; snprintf(s, 512, "%s\\%s", w64_exedir(), nm); uint16_t t[512]; int k = mod_u16(s, t, 512); for (int i = 0; i <= k && i < (int)n; i++) b[i] = t[i]; if (k >= (int)n) { if (n) b[n - 1] = 0; err(122); return n; } return k; }
 K(GetSystemInfo, void, uint32_t *s) { memset(s, 0, 48); s[0] = 9; s[1] = 4096; ((uint64_t *)s)[1] = 0x10000; ((uint64_t *)s)[2] = 0x7ffffffeffffull; int n = sysconf(_SC_NPROCESSORS_ONLN); ((uint64_t *)s)[3] = n >= 64 ? ~0ull : (1ull << n) - 1; s[8] = n; s[9] = 8664; s[10] = 0x10000; ((uint16_t *)s)[22] = 6; }
 K(GlobalMemoryStatusEx, int, uint32_t *s) { uint64_t m = sysconf(_SC_PAGESIZE) * sysconf(_SC_PHYS_PAGES); uint64_t *q = (uint64_t *)s; s[1] = 50; q[1] = m; q[2] = m / 2; q[3] = m * 2; q[4] = m; q[5] = 0x7ffffffe0000ull; q[6] = q[5] / 2; return 1; }
 K(GetCPInfo, int, uint32_t cp, uint32_t *i) { memset(i, 0, 20); i[0] = 1; ((uint8_t *)i)[4] = '?'; return 1; }
@@ -252,156 +277,6 @@ K(OutputDebugStringA, void, const char *s) { fprintf(stderr, "%s", s); }
 K(GetVersion, uint32_t, void) { return 0x4a61000a; }
 K(lstrcmpA, int, const char *a, const char *b) { return strcmp(a ? a : "", b ? b : ""); }
 K(lstrcmpiA, int, const char *a, const char *b) { return strcasecmp(a ? a : "", b ? b : ""); }
-/* There is no registry, except the values Steam sets on Windows, which the Steam bridge (steam64.m) gives when a
-   game has it; these weak definitions answer "missing" for every other program. */
-__attribute__((weak)) int w64_steam_regkey(const char *k) { return 0; }
-__attribute__((weak)) int w64_steam_regval(int key, const char *name, uint32_t *type, uint8_t *buf, uint32_t *len) { return 2; }
-#define ST_KEY0 0x5700   /* handles: ST_KEY0 + 1 = Software\Valve\Steam, + 2 = its ActiveProcess */
-static int reg_open(void *k, const char *s, void **h) {
-    char p[300]; uintptr_t kk = (uintptr_t)k;
-    if (kk == 0x80000000u && s && !strcasecmp(s, "CLSID\\{ADB880A6-D8FF-11CF-9377-00AA003B7A11}\\InprocServer32")) {
-        if (h) *h = (void *)(uintptr_t)(ST_KEY0 + 3);
-        return 0;
-    }
-    if (kk == ST_KEY0 + 1) snprintf(p, sizeof p, "software\\valve\\steam\\%s", s ? s : ""); else snprintf(p, sizeof p, "%s", s ? s : "");
-    size_t n = strlen(p); while (n && p[n - 1] == '\\') p[--n] = 0;
-    int r = (kk == ST_KEY0 + 1 && (!s || !*s)) ? 1 : w64_steam_regkey(p);
-    if (!r) return 2;
-    if (h) *h = (void *)(uintptr_t)(ST_KEY0 + r); return 0;
-}
-/* The registry a program writes is an in-memory overlay (7zFM saves its window layout and its
- * history under HKCU\Software\7-Zip): keys and named values, per process, so a key made by
- * RegCreateKeyExW is found by the next RegOpenKeyExW and read back by RegQueryValueExW.
- * Nothing is read from or written to the host - a fresh run starts empty, like a machine that
- * never ran the program - and the Steam bridge below still answers the few values a game asks
- * for. A handle is OV_KEY | slot, and every key keeps its full path (with its root's name), so
- * an open by name and an open by parent handle reach the same key. */
-typedef struct rgval { char *name; uint32_t type, len; uint8_t *data; struct rgval *next; } rgval;
-typedef struct rgkey { char *path; rgval *vals; } rgkey;
-#define OV_KEY 0x6b00u
-#define OV_MAX 4096
-static rgkey *g_rkeys[OV_MAX];
-static const char *rk_root(uintptr_t k) {
-    switch (k) { case 0x80000001: return "HKEY_CURRENT_USER"; case 0x80000002: return "HKEY_LOCAL_MACHINE";
-                 case 0x80000000: return "HKEY_CLASSES_ROOT"; case 0x80000003: return "HKEY_USERS"; }
-    return 0;
-}
-/* the full path a (root or open handle, subkey) pair names, or 0 if the handle is neither */
-static int rk_path(void *k, const char *sub, char *p, int n) {
-    uintptr_t kk = (uintptr_t)k; const char *base = 0;
-    if (kk >= OV_KEY && kk < OV_KEY + OV_MAX) { rgkey *r = g_rkeys[kk - OV_KEY]; if (r) base = r->path; }
-    else if (kk == ST_KEY0 + 1) base = "HKEY_CURRENT_USER\\Software\\Valve\\Steam";
-    else base = rk_root(kk);
-    if (!base) return 0;
-    int w = snprintf(p, n, "%s%s%s", base, sub && *sub ? "\\" : "", sub ? sub : "");
-    if (w < 0 || w >= n) return 0;
-    for (char *q = p; *q; q++) { if (*q == '/') *q = '\\'; if (*q >= 'a' && *q <= 'z' && q > p) *q -= 32; }   /* paths compare case-insensitively */
-    size_t m = strlen(p); while (m && p[m - 1] == '\\') p[--m] = 0;
-    return 1;
-}
-static rgkey *rk_find(const char *path) { for (int i = 0; i < OV_MAX; i++) if (g_rkeys[i] && !strcmp(g_rkeys[i]->path, path)) return g_rkeys[i]; return 0; }
-static int rk_slot(rgkey *r) { for (int i = 0; i < OV_MAX; i++) if (g_rkeys[i] == r) return i; return -1; }
-static rgkey *rk_make(const char *path) {
-    rgkey *r = rk_find(path); if (r) return r;
-    for (int i = 0; i < OV_MAX; i++) if (!g_rkeys[i]) { r = g_rkeys[i] = calloc(1, sizeof *r); r->path = strdup(path); return r; }
-    return 0;
-}
-/* RegCreateKeyEx makes every component of the path, as Windows does */
-static rgkey *rk_make_deep(const char *path) {
-    char b[512]; snprintf(b, sizeof b, "%s", path); rgkey *r = 0;
-    for (char *q = b;;) {
-        char *e = strchr(q, '\\'); char keep = 0;
-        if (e) { keep = *e; *e = 0; }
-        r = rk_make(b);
-        if (!e) break;
-        *e = keep; q = e + 1;
-    }
-    return r;
-}
-static int rk_create(void *k, const char *sub, void **h, uint32_t *disp) {
-    char p[512]; if (!rk_path(k, sub, p, sizeof p)) { if (h) *h = 0; return 6; }
-    int existed = rk_find(p) != 0; rgkey *r = rk_make_deep(p);
-    if (!r) { if (h) *h = 0; return 5; }
-    if (h) *h = (void *)(uintptr_t)(OV_KEY + rk_slot(r)); if (disp) *disp = existed ? 2 : 1; return 0;
-}
-static int rk_open(void *k, const char *sub, void **h) {
-    char p[512]; if (!rk_path(k, sub, p, sizeof p)) return 0;
-    rgkey *r = rk_find(p); if (!r) return 0;
-    if (h) *h = (void *)(uintptr_t)(OV_KEY + rk_slot(r)); return 1;
-}
-W64(advapi32, RegCreateKeyExA, int, void *k, const char *s, uint32_t res, char *cls, uint32_t opt, uint32_t sam, void *sa, void **h, uint32_t *disp) { return rk_create(k, s, h, disp); }
-W64(advapi32, RegSetValueExA, int, void *k, const char *n, uint32_t res, uint32_t t, const uint8_t *d, uint32_t len) {
-    uintptr_t kk = (uintptr_t)k; if (kk < OV_KEY || kk >= OV_KEY + OV_MAX || !g_rkeys[kk - OV_KEY]) return 6;
-    rgkey *r = g_rkeys[kk - OV_KEY]; rgval *v = r->vals;
-    for (; v; v = v->next) if (!strcasecmp(v->name, n ? n : "")) break;
-    if (!v) { v = calloc(1, sizeof *v); v->name = strdup(n ? n : ""); v->next = r->vals; r->vals = v; }
-    free(v->data); v->type = t; v->len = len; v->data = len ? malloc(len) : 0; if (len) memcpy(v->data, d, len);
-    return 0;
-}
-static int rk_query(void *k, const char *n, uint32_t *t, uint8_t *d, uint32_t *sz) {
-    uintptr_t kk = (uintptr_t)k; if (kk < OV_KEY || kk >= OV_KEY + OV_MAX || !g_rkeys[kk - OV_KEY]) return -1;
-    rgval *v = g_rkeys[kk - OV_KEY]->vals;
-    for (; v; v = v->next) if (!strcasecmp(v->name, n ? n : "")) break;
-    if (!v) return 2;
-    if (t) *t = v->type;
-    if (!sz) return 0;
-    if (d && *sz < v->len) { *sz = v->len; return 234; }
-    if (d) memcpy(d, v->data, v->len); *sz = v->len; return 0;
-}
-W64(advapi32, RegCreateKeyExW, int, void *k, const uint16_t *s, uint32_t res, uint16_t *cls, uint32_t opt, uint32_t sam, void *sa, void **h, uint32_t *disp) {
-    char b[512]; int i = 0; for (; s && s[i] && i < 511; i++) b[i] = (char)s[i]; b[i] = 0;
-    return rk_create(k, b, h, disp);
-}
-W64(advapi32, RegSetValueExW, int, void *k, const uint16_t *n, uint32_t res, uint32_t t, const uint8_t *d, uint32_t len) {
-    char nb[256]; int i = 0; for (; n && n[i] && i < 255; i++) nb[i] = (char)n[i]; nb[i] = 0;
-    return w_advapi32_RegSetValueExA(k, nb, res, t, d, len);
-}
-W64(advapi32, RegDeleteKeyA, int, void *k, const char *s) {
-    char p[512]; if (!rk_path(k, s, p, sizeof p)) return 6;
-    for (int i = 0; i < OV_MAX; i++) if (g_rkeys[i] && !strcmp(g_rkeys[i]->path, p)) {
-        rgkey *r = g_rkeys[i]; g_rkeys[i] = 0;
-        for (rgval *v = r->vals; v;) { rgval *x = v; v = v->next; free(x->name); free(x->data); free(x); }
-        free(r->path); free(r); return 0; }
-    return 2;
-}
-W64(advapi32, RegOpenKeyExA, int, void *k, const char *s, uint32_t o, uint32_t a, void **h) { if (rk_open(k, s, h)) return 0; return reg_open(k, s, h); }
-W64(advapi32, RegOpenKeyExW, int, void *k, const uint16_t *s, uint32_t o, uint32_t a, void **h) { char b[300]; int i = 0; for (; s && s[i] && i < 299; i++) b[i] = (char)s[i]; b[i] = 0; return w_advapi32_RegOpenKeyExA(k, b, o, a, h); }
-W64(advapi32, RegOpenKeyA, int, void *k, const char *s, void **h) { return reg_open(k, s, h); }
-W64(advapi32, RegCloseKey, int, void *k) { return 0; }
-W64(advapi32, RegQueryValueExA, int, void *k, const char *n, void *r, uint32_t *t, uint8_t *d, uint32_t *s) {
-    int q = rk_query(k, n, t, d, s); if (q >= 0) return q;
-    uintptr_t kk = (uintptr_t)k;
-    if (kk == ST_KEY0 + 3 && (!n || !*n)) {
-        const char *hh = "hhctrl.ocx"; uint32_t need = (uint32_t)strlen(hh) + 1;
-        if (t) *t = 1;
-        if (!s) return 0;
-        if (d && *s < need) { *s = need; return 234; }
-        if (d) memcpy(d, hh, need);
-        *s = need; return 0;
-    }
-    if (kk != ST_KEY0 + 1 && kk != ST_KEY0 + 2) return 2;
-    return w64_steam_regval((int)(kk - ST_KEY0), n, t, d, s);
-}
-W64(advapi32, RegQueryValueExW, int, void *k, const uint16_t *n, void *r, uint32_t *t, uint8_t *d, uint32_t *s) {
-    char nb[64]; int i = 0; for (; n && n[i] && i < 63; i++) nb[i] = (char)n[i]; nb[i] = 0;
-    int q = rk_query(k, nb, t, d, s); if (q >= 0) return q;
-    uintptr_t kk = (uintptr_t)k;
-    if (kk == ST_KEY0 + 3 && !nb[0]) {
-        const uint16_t hh[] = u"hhctrl.ocx"; uint32_t need = (uint32_t)sizeof hh;
-        if (t) *t = 1;
-        if (!s) return 0;
-        if (d && *s < need) { *s = need; return 234; }
-        if (d) memcpy(d, hh, need);
-        *s = need; return 0;
-    }
-    if (kk != ST_KEY0 + 1 && kk != ST_KEY0 + 2) return 2;
-    uint8_t v[600]; uint32_t ty = 0, len = sizeof v; int e = w64_steam_regval((int)(kk - ST_KEY0), nb, &ty, v, &len); if (e) return e;
-    uint32_t need = ty == 1 ? 2 * len : len;            /* REG_SZ is given back in UTF-16 */
-    if (t) *t = ty; if (!s) return 0;
-    if (d && *s < need) { *s = need; return 234; }
-    if (d) { if (ty == 1) for (uint32_t j = 0; j < len; j++) ((uint16_t *)d)[j] = v[j]; else memcpy(d, v, len); }
-    *s = need; return 0;
-}
 K(GetFullPathNameA, uint32_t, const char *n, uint32_t c, char *b, char **fp) { char t[1100]; int k = w64_fullpath(n, t, 1100); if (!b || c <= (uint32_t)k) return k + 1; strcpy(b, t); if (fp) { char *r = strrchr(b, '\\'); *fp = r ? r + 1 : b; } return k; }
 K(LCMapStringW, int, uint32_t l, uint32_t f, const uint16_t *s, int n, uint16_t *o, int c) { if (n < 0) { n = 0; while (s[n]) n++; n++; } if (!c) return n; if (c < n) { err(122); return 0; } for (int i = 0; i < n && i < c; i++) o[i] = s[i] < 128 ? (f & 0x100 ? tolower(s[i]) : f & 0x200 ? toupper(s[i]) : s[i]) : s[i]; return n; }
 /* files: C:\daisy is the program's folder (W64_ROOT, default the current directory); handles are 0x100 + descriptor */
@@ -1509,12 +1384,6 @@ K(CreateProcessW, int, void *a, void *b, void *c, void *d, int e, uint32_t f, vo
 #endif
 K(OpenProcess, void *, uint32_t a, int i, uint32_t p) { if (p == (uint32_t)getpid()) return (void *)-1; err(5); return 0; }   /* this process: steam_api.dll checks "Steam" is alive this way */
 K(ReadConsoleW, int, void *h, uint16_t *o, uint32_t n, uint32_t *r, void *c) { char b[512]; if (!fgets(b, n < 512 ? n : 512, stdin)) { *r = 0; return 1; } int k = 0; for (; b[k]; k++) o[k] = (uint8_t)b[k]; *r = k; return 1; }
-
-/* SHGetValue (SumatraPDF) = open the key, read the value, close */
-W64(SHLWAPI, SHGetValueW, int, void *k, const uint16_t *sub, const uint16_t *v, uint32_t *t, uint8_t *d, uint32_t *s) {
-    void *h = 0; int r = w_advapi32_RegOpenKeyExW(k, sub, 0, 0x20019, &h); if (r) return r;
-    r = w_advapi32_RegQueryValueExW(h, v, 0, t, d, s); w_advapi32_RegCloseKey(h); return r;
-}
 
 /* ---------------- version.dll: the RT_VERSION resource of a loaded module or of a PE file on disk. A system DLL the
    program names (luanti reads kernel32.dll's, and uses the answer without checking it) gets a plain one saying 10.0 */

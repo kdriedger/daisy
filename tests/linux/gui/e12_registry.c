@@ -13,6 +13,7 @@ DECL(advapi32, int, RegOpenKeyExW, void *, const wchar16 *, u32, u32, void **);
 DECL(advapi32, int, RegSetValueExW, void *, const wchar16 *, u32, u32, const u8 *, u32);
 DECL(advapi32, int, RegQueryValueExW, void *, const wchar16 *, u32 *, u32 *, u8 *, u32 *);
 DECL(advapi32, int, RegCloseKey, void *);
+DECL(advapi32, int, RegDeleteKeyW, void *, const wchar16 *);
 
 #define HKEY_CURRENT_USER ((void *)0x80000001)
 #define REG_SZ 1
@@ -33,6 +34,11 @@ static wchar16 *wa(const char *s) {
 
 int main(void) {
     void *h = 0, *h2 = 0; u32 disp = 0;
+    /* the registry is persistent now (it outlives the process, as on Windows), so a second run
+     * would find the key this test made and "create" would answer REG_OPENED_EXISTING_KEY:
+     * start from a clean slate, deepest key first. */
+    RegDeleteKeyW(HKEY_CURRENT_USER, wa("Software\\DaisyTest\\Panel"));
+    RegDeleteKeyW(HKEY_CURRENT_USER, wa("Software\\DaisyTest"));
     int r = RegCreateKeyExW(HKEY_CURRENT_USER, wa("Software\\DaisyTest\\Panel"), 0, 0, 0, 0x20006, 0, &h, &disp);
     chk("create", r == ERROR_SUCCESS && h, r);
     chk("create says it made it", disp == 1, (int)disp);
@@ -73,6 +79,9 @@ int main(void) {
     chk("parent created too", r == ERROR_SUCCESS && h, r); if (h) RegCloseKey(h);
     h2 = 0; r = RegOpenKeyExW(HKEY_CURRENT_USER, wa("Software\\NeverMade"), 0, 0x20019, &h2);
     chk("unknown key", r == ERROR_FILE_NOT_FOUND && !h2, r);
+    /* leave the store as it was found */
+    RegDeleteKeyW(HKEY_CURRENT_USER, wa("Software\\DaisyTest\\Panel"));
+    RegDeleteKeyW(HKEY_CURRENT_USER, wa("Software\\DaisyTest"));
     if (bad) return 1;
     printf("e12 ok\n");
     return 0;

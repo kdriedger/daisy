@@ -13,3 +13,7 @@ docs/*.bak-*
 *.db
 .beads-credential-key
 .beads/proxieddb/
+
+# the persistent w64 registry (w64/reg.c) when a program runs from the repo root
+.daisy-registry
+.daisy-registry.tmp
