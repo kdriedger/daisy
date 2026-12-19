@@ -10,7 +10,7 @@ set -u
 cd "$(dirname "$0")/../../.." || exit 1
 B=build/linux/gui; X=build/win; PY="python3 -I"
 mkdir -p $B $X
-IMPL="e1 e2 e3 e4 e5 e6 e7 e8 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 e20 7zfm"             # a milestone is only green when its section below exists
+IMPL="e1 e2 e3 e4 e5 e6 e7 e8 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 e20 e21 7zfm"             # a milestone is only green when its section below exists
 want="${*:-${IMPL% 7zfm}}"                                             # 7zfm needs a real 7zFM.exe, so it is opt-in
 sel() { case " $want " in *" $1 "*) return 0;; esac; return 1; }
 fails=0
@@ -606,6 +606,20 @@ if sel e20; then
             sample:195,15,$T_BORDER,0 \
             && ok "e20: DAISY_LOOK=omarchy paints 8 px theme overlay scrollbar without insetting client" \
             || bad "e20: the captured frame is not a thin theme-coloured overlay bar"
+    fi
+fi
+
+# ---- e21: Qt5/Qt6 Win32 compat (CoInitializeEx, ShellExecute*, GetMonitorInfoW, popups, dialogs) ----
+if sel e21; then
+    echo "== e21 Qt compat regressions"
+    rm -f "$B/e21_shell.log"
+    out=$(gui_exe e21 tests/linux/gui/e21_qt_compat.c "400:close" 120 DAISY_SHELL_LOG="$B/e21_shell.log"); rc=$?
+    printf '%s\n' "$out" | grep -E '^e21 ' | tail -10
+    if [ $rc -ne 0 ]; then bad "e21: exit $rc"
+    elif ! printf '%s\n' "$out" | grep -qx 'e21 ok'; then bad "e21: the program reported failed checks"
+    elif ! grep -qx 'https://example.com' "$B/e21_shell.log" 2>/dev/null; then bad "e21: ShellExecuteW did not open URL"
+    elif ! grep -qx 'https://example.com/ex' "$B/e21_shell.log" 2>/dev/null; then bad "e21: ShellExecuteExW did not open URL"
+    else ok "e21: CoInitializeEx(0x6), ShellExecuteW/ExW URLs, GetMonitorInfoW offsets, SW_SHOWNOACTIVATE, owned dialog, WM_CLOSE"
     fi
 fi
 

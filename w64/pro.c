@@ -167,9 +167,9 @@ W64(ole32, OleInitialize, uint32_t, void *reserved) { if (reserved) return 0x800
 W64(ole32, OleUninitialize, void, void) { if (t_ole > 0) t_ole--; }
 W64(ole32, CoInitialize, uint32_t, void *reserved) { if (reserved) return 0x80070057u; int was = t_co; t_co++; return was ? 1u : 0u; }
 W64(ole32, CoInitializeEx, uint32_t, void *reserved, uint32_t model) { if (reserved) return 0x80070057u;
-    /* COINIT_MULTITHREADED (0) and APARTMENTTHREADED (2) are both just "the thread is initialised"
-     * here; a model that is neither, or both at once, is RPC_E_CHANGED_MODE on Windows. */
-    if (model & ~3u) return 0x80010106u; int was = t_co; t_co++; return was ? 1u : 0u; }
+    /* COINIT_MULTITHREADED (0) and APARTMENTTHREADED (2) may be combined with
+     * COINIT_DISABLE_OLE1DDE (4) and COINIT_SPEED_OVER_MEMORY (8) - Qt passes 2|4 = 6. */
+    if (model & ~0xfu) return 0x80010106u; int was = t_co; t_co++; return was ? 1u : 0u; }
 W64(ole32, CoUninitialize, void, void) { if (t_co > 0) t_co--; }
 /* Drag and drop needs a real OLE target and an OS that delivers drops to it.  This layer has
  * neither, so the registration fails with E_NOTIMPL rather than pretending to have taken the
