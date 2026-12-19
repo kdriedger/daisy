@@ -14,6 +14,19 @@
 #include <stdarg.h>
 #include <stdlib.h>
 #include <time.h>
+#include <pthread.h>
+
+static pthread_mutex_t g_sdl_mu;
+static pthread_once_t g_sdl_once = PTHREAD_ONCE_INIT;
+static void sdl_mu_init(void) {
+    pthread_mutexattr_t a;
+    pthread_mutexattr_init(&a);
+    pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
+    pthread_mutex_init(&g_sdl_mu, &a);
+    pthread_mutexattr_destroy(&a);
+}
+static inline void sdl_lock(void) { pthread_once(&g_sdl_once, sdl_mu_init); pthread_mutex_lock(&g_sdl_mu); }
+static inline void sdl_unlock(void) { pthread_mutex_unlock(&g_sdl_mu); }
 
 int g_lp_quit, g_lp_down[512], g_lp_mx = 100, g_lp_my = 100, g_lp_running;
 static int g_inited;
@@ -334,13 +347,15 @@ static void make_texture(lgwin *w) {
 }
 
 void lp_resize(lgwin *w) {
-    if (!w->sw) return;
+    sdl_lock();
+    if (!w->sw) { sdl_unlock(); return; }
     if (w->cw < 1) w->cw = 1; if (w->ch < 1) w->ch = 1;
     free(w->px);
     w->px = calloc((size_t)w->cw * surf_h(w), 4);
     lg_dc_window_resized(w);
     make_texture(w);
     w->dirty = w->pxdirty = w->erase = 1;
+    sdl_unlock();
 }
 
 /* The desktop position of a window is the compositor's, not the program's. A tiling window manager
@@ -358,6 +373,9 @@ static void compositor_place(int *x, int *y) {
 
 static void refresh_origin(lgwin *w) {
     if (!w->sw) return;
+    /* Popup windows created via SDL_CreatePopupWindow use parent-relative SDL coordinates;
+     * keep their Win32 screen origin untouched so lp_sync never drifts across repeated calls. */
+    if (SDL_GetWindowParent(w->sw)) return;
     int x, y;
     if (SDL_GetWindowPosition(w->sw, &x, &y)) { w->x = x; w->y = y; }
     /* and DAISY_WIN_ORIGIN, if it is set, has the last word: a test that says "the compositor put it
@@ -377,17 +395,41 @@ static void utf8_title(const uint16_t *t, char *o, int n) {
     o[k] = 0;
 }
 
+static int is_popup_win(const lgwin *w) {
+    return w && (w->style & 0x80000000u) && !(w->style & 0x00c00000u); /* WS_POPUP && !WS_CAPTION */
+}
+
+static lgwin *popup_parent(const lgwin *w) {
+    if (w && w->owner && w->owner->sw && !is_popup_win(w->owner)) return w->owner;
+    for (lgwin *p = g_tops; p; p = p->next)
+        if (p != w && !p->dead && p->shown && p->sw && !is_popup_win(p)) return p;
+    return 0;
+}
+
 void lp_attach(lgwin *w) {
     if (w->client) return;
-    if (!lp_init()) return;
+    sdl_lock();
+    if (!lp_init()) { sdl_unlock(); return; }
     char title[1024]; utf8_title(w->title, title, sizeof title);
-    SDL_WindowFlags f = SDL_WINDOW_HIDDEN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-    if ((w->style & 0x00040000) || w->cls[0] != '#') f |= SDL_WINDOW_RESIZABLE;
-    if (lg_look_omarchy()) f |= SDL_WINDOW_BORDERLESS;
+    int pop = is_popup_win(w);
     int lw = w->ww > 0 ? w->ww : 640, lh = w->wh > 0 ? w->wh : 480;
-    w->sw = SDL_CreateWindow(*title ? title : "daisy", lw, lh, f);
-    if (!w->sw) { lg_warn("CreateWindow: %s", SDL_GetError()); return; }
-    if (lg_look_omarchy()) SDL_SetWindowBordered(w->sw, false);
+    if (pop) {
+        lgwin *par = popup_parent(w);
+        if (par && par->sw) {
+            w->sw = SDL_CreatePopupWindow(par->sw, w->x - par->x, w->y - par->y, lw, lh,
+                                          SDL_WINDOW_HIDDEN | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_POPUP_MENU);
+        }
+    }
+    if (!w->sw) {
+        SDL_WindowFlags f = SDL_WINDOW_HIDDEN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+        if (pop) f |= SDL_WINDOW_BORDERLESS | SDL_WINDOW_UTILITY | SDL_WINDOW_ALWAYS_ON_TOP;
+        else if ((w->style & 0x00040000) || w->cls[0] != '#') f |= SDL_WINDOW_RESIZABLE;
+        if (lg_look_omarchy()) f |= SDL_WINDOW_BORDERLESS;
+        w->sw = SDL_CreateWindow(*title ? title : "daisy", lw, lh, f);
+    }
+    if (!w->sw) { lg_warn("CreateWindow: %s", SDL_GetError()); sdl_unlock(); return; }
+    if (pop || lg_look_omarchy()) SDL_SetWindowBordered(w->sw, false);
+    if (pop && !SDL_GetWindowParent(w->sw)) SDL_SetWindowFocusable(w->sw, false);
     w->ren = SDL_CreateRenderer(w->sw, NULL);
     if (!w->ren) lg_warn("renderer: %s", SDL_GetError());
     /* Which ruler the size the program passed is in. A DPI-unaware program is measured in the
@@ -420,6 +462,7 @@ void lp_attach(lgwin *w) {
     lp_sync(w);                  /* where the program asked, and where the compositor actually put it */
     w->next = g_tops; g_tops = w;
     SDL_StartTextInput(w->sw);
+    sdl_unlock();
 }
 
 /* The menu bar is non-client and it can arrive after the window exists: SetMenu is called on a
@@ -443,35 +486,71 @@ void lp_menu_update(lgwin *w) {
 }
 
 void lp_title(lgwin *w) {
-    if (!w->sw) return;
+    sdl_lock();
+    if (!w->sw) { sdl_unlock(); return; }
     char t[1024]; utf8_title(w->title, t, sizeof t);
     SDL_SetWindowTitle(w->sw, t);
+    sdl_unlock();
 }
 
 void lp_show(lgwin *w, int show) {
-    if (!w->sw) return;
+    sdl_lock();
+    if (!w->sw) { sdl_unlock(); return; }
     if (show) SDL_ShowWindow(w->sw); else SDL_HideWindow(w->sw);
     if (show) SDL_RaiseWindow(w->sw);
+    sdl_unlock();
 }
 void lp_set_owner(lgwin *w, lgwin *owner, int modal) {
-    if (!w || !owner || !w->sw || !owner->sw || w == owner) return;
+    sdl_lock();
+    if (!w || !owner || !w->sw || !owner->sw || w == owner) { sdl_unlock(); return; }
     w->owner = owner;
     SDL_SetWindowParent(w->sw, owner->sw);
     if (modal) SDL_SetWindowModal(w->sw, true);
+    sdl_unlock();
+}
+
+static lgwin *win_of_sdl(SDL_Window *sw) {
+    if (!sw) return 0;
+    for (lgwin *w = g_tops; w; w = w->next) if (w->sw == sw) return w;
+    return 0;
 }
 
 void lp_sync(lgwin *w) {
     if (!w->sw) return;
+    sdl_lock();
     int x = w->x, y = w->y; compositor_place(&x, &y);
-    SDL_SetWindowPosition(w->sw, x, y);
-    if (w->ww != w->cw || w->wh != w->ch) {
-        if (g_dpi_aware) {               /* w->ww/wh are pixels: ask for pixels, not logical units */
-            float d = win_density(w);
-            int lw = (int)(w->ww / d + 0.5f), lh = (int)(w->wh / d + 0.5f);
-            SDL_SetWindowSize(w->sw, lw < 1 ? 1 : lw, lh < 1 ? 1 : lh);
-        } else SDL_SetWindowSize(w->sw, w->ww, w->wh);
+    SDL_Window *parsw = is_popup_win(w) ? SDL_GetWindowParent(w->sw) : 0;
+    if (parsw) {
+        lgwin *par = win_of_sdl(parsw);
+        int rx = x - (par ? par->x : 0);
+        int ry = y - (par ? par->y : 0);
+        if (par && par->cw > 0 && surf_h(par) > 0) {
+            int lw = 0, lh = 0;
+            if (SDL_GetWindowSize(parsw, &lw, &lh) && lw > 0 && lh > 0) {
+                int sh = surf_h(par);
+                float sx = (float)lw / (float)par->cw;
+                float sy = (float)lh / (float)sh;
+                float sc = sx < sy ? sx : sy;
+                float dw = (float)par->cw * sc, dh = (float)sh * sc;
+                float ox = ((float)lw - dw) * 0.5f, oy = ((float)lh - dh) * 0.5f;
+                x = (int)(ox + (float)rx * sc + 0.5f);
+                y = (int)(oy + (float)ry * sc + 0.5f);
+            } else { x = rx; y = ry; }
+        } else { x = rx; y = ry; }
     }
+    SDL_SetWindowPosition(w->sw, x, y);
+    int tw = w->ww > 0 ? w->ww : w->cw, th = w->wh > 0 ? w->wh : surf_h(w);
+    if (g_dpi_aware) {               /* w->ww/wh are pixels: ask for pixels, not logical units */
+        float d = win_density(w);
+        tw = (int)(tw / d + 0.5f); th = (int)(th / d + 0.5f);
+    }
+    if (tw < 1) tw = 1;
+    if (th < 1) th = 1;
+    int curw = 0, curh = 0;
+    SDL_GetWindowSize(w->sw, &curw, &curh);
+    if (curw != tw || curh != th) SDL_SetWindowSize(w->sw, tw, th);
     refresh_origin(w);
+    sdl_unlock();
 }
 
 /* Children paint into their own surfaces (each lgwin has a px buffer), and a desktop shows one
@@ -526,7 +605,7 @@ static void composite_kids(lgwin *w) {
  * presents the window it drew on - so the menu strip's paint would present the frame it is
  * being painted into, forever. A present already in progress owns the frame; a nested one is a
  * no-op, and the outer present uploads what the inner one painted. */
-static int g_in_present;
+static __thread int g_in_present;
 void lp_present(lgwin *w) {
     lg_theme_poll();
     /* w->dying: a window being torn down must not present. Its children are destroyed mid-frame,
@@ -545,13 +624,31 @@ void lp_present(lgwin *w) {
         lg_tpm_paint(w);
         lg_sb_paint(w);
     }
-    if (!SDL_UpdateTexture(w->tx, NULL, w->px, w->cw * 4)) { w->pxdirty = 0; return; }
+    sdl_lock();
+    if (!SDL_UpdateTexture(w->tx, NULL, w->px, w->cw * 4)) {
+        w->pxdirty = 0; g_in_present = 0; sdl_unlock(); return;
+    }
     if (w->ren) {
         SDL_SetRenderDrawColor(w->ren, 0, 0, 0, 255);
         SDL_RenderClear(w->ren);
-        SDL_RenderTexture(w->ren, w->tx, NULL, NULL);
+        int rw = 0, rh = 0;
+        SDL_FRect dst;
+        const SDL_FRect *pdst = NULL;
+        int sh = surf_h(w);
+        if (SDL_GetRenderOutputSize(w->ren, &rw, &rh) && rw > 0 && rh > 0 && w->cw > 0 && sh > 0) {
+            float sx = (float)rw / (float)w->cw;
+            float sy = (float)rh / (float)sh;
+            float sc = sx < sy ? sx : sy;
+            dst.w = (float)w->cw * sc;
+            dst.h = (float)sh * sc;
+            dst.x = ((float)rw - dst.w) * 0.5f;
+            dst.y = ((float)rh - dst.h) * 0.5f;
+            pdst = &dst;
+        }
+        SDL_RenderTexture(w->ren, w->tx, NULL, pdst);
         SDL_RenderPresent(w->ren);
     }
+    sdl_unlock();
     w->pxdirty = 0;
     g_in_present = 0;
     if (getenv("DAISY_SHOT") && !w->client && snap_keep()) {   /* keep the frame the desktop would have seen */
@@ -563,7 +660,11 @@ void lp_present(lgwin *w) {
     }
 }
 
-void lp_present_all(void) { for (lgwin *w = g_tops; w; w = w->next) lp_present(w); }
+void lp_present_all(void) {
+    uint64_t self = (uint64_t)(uintptr_t)pthread_self();
+    for (lgwin *w = g_tops; w; w = w->next)
+        if (!w->tid || w->tid == self) lp_present(w);
+}
 
 /* A Direct3D back buffer, scaled into the client area. Nearest-neighbour only: a D3D program sets its
  * own resolution, and a test that draws a 240x160 triangle wants those pixels, not a bilinear blur.
@@ -608,12 +709,14 @@ lgwin *lg_top(void) {
 }
 
 void lp_close(lgwin *w) {
+    sdl_lock();
     lgwin **p = &g_tops; while (*p && *p != w) p = &(*p)->next; if (*p) *p = w->next;
     if (w->tx) SDL_DestroyTexture(w->tx);
     if (w->ren) SDL_DestroyRenderer(w->ren);
     if (w->sw) { if (w->owner) SDL_SetWindowModal(w->sw, false); SDL_DestroyWindow(w->sw); }
     w->tx = 0; w->ren = 0; w->sw = 0;
     free(w->px); w->px = 0;
+    sdl_unlock();
 }
 
 /* ---- keys ---- */
@@ -826,7 +929,10 @@ static void btn_at(int btn, int down, lgwin *t, int x, int y) {
         msg += 2;
     uint64_t wp = btn_mask(btn) | (g_lp_down[0x10] ? 8 : 0) | (g_lp_down[0x11] ? 4 : 0) | (g_lp_down[0x12] ? 0x20 : 0);
     if (down) {
-        lg_focus_set(w);
+        /* Popup menus (WS_POPUP without WS_CAPTION) are shown SW_SHOWNOACTIVATE and must not steal
+         * focus from the owner window - sending WM_KILLFOCUS on mouse-down dismisses Qt menus before
+         * WM_LBUTTONUP can trigger the clicked action. */
+        if (!is_popup_win(w)) lg_focus_set(w);
         /* Windows captures the pointer for the window a button goes down on, so the release is
          * delivered even if the pointer has left the window by then. Without it a drag that ends
          * outside drops its WM_LBUTTONUP and every toolkit shows the widget still held down. */
@@ -898,6 +1004,20 @@ static void wheel_at(int notches, int sx, int sy) {
  * client area was: a click then lands where the widget is, and the g2 hit test lives or dies here.
  * Note what is *not* done: no window origin is subtracted. SDL already speaks the client's space. */
 static void ev_pt(lgwin *w, float fx, float fy, int *cx, int *cy) {
+    if (w && w->sw && w->cw > 0 && surf_h(w) > 0) {
+        int lw = 0, lh = 0;
+        if (SDL_GetWindowSize(w->sw, &lw, &lh) && lw > 0 && lh > 0) {
+            int sh = surf_h(w);
+            float sx = (float)lw / (float)w->cw;
+            float sy = (float)lh / (float)sh;
+            float sc = sx < sy ? sx : sy;
+            float dw = (float)w->cw * sc, dh = (float)sh * sc;
+            float ox = ((float)lw - dw) * 0.5f, oy = ((float)lh - dh) * 0.5f;
+            *cx = (int)((fx - ox) / sc + 0.5f);
+            *cy = (int)((fy - oy) / sc + 0.5f) - w->mh;
+            return;
+        }
+    }
     float d = g_dpi_aware && w ? win_density(w) : 1.0f;
     *cx = (int)(fx * d + 0.5f);
     *cy = (int)(fy * d + 0.5f) - (w ? w->mh : 0);   /* SDL measures the whole surface; the client is below the bar */
@@ -1144,10 +1264,18 @@ void lp_event_script(void) {
 }
 
 void lp_pump(int wait_ms) {
-    if (!g_inited) { if (!lp_init()) return; }
-    if (wait_ms > 0) { SDL_Event e; if (SDL_WaitEventTimeout(&e, wait_ms)) { do_event(&e); } }
-    SDL_Event e;
-    while (SDL_PollEvent(&e)) do_event(&e);
+    if (!g_inited) { sdl_lock(); if (!g_inited && !lp_init()) { sdl_unlock(); return; } sdl_unlock(); }
+    if (wait_ms > 0) {
+        SDL_Event e; int got;
+        sdl_lock(); got = SDL_WaitEventTimeout(&e, wait_ms); sdl_unlock();
+        if (got) do_event(&e);
+    }
+    for (;;) {
+        SDL_Event e; int got;
+        sdl_lock(); got = SDL_PollEvent(&e); sdl_unlock();
+        if (!got) break;
+        do_event(&e);
+    }
     lp_event_script();
     lp_present_all();
 }
@@ -1209,7 +1337,13 @@ void lp_dump(void) {
     if (!p || !*p || g_closing) return;
     g_closing = 1;
     lgwin *w = 0;
-    for (lgwin *q = g_tops; q; q = q->next) if (!q->client && q->px) { w = q; break; }
+    for (lgwin *q = g_tops; q; q = q->next) {
+        if (q->client || !q->px) continue;
+        if (!w) { w = q; continue; }
+        int qshow = q->shown != 0, wshow = w->shown != 0;
+        long qarea = (long)q->cw * surf_h(q), warea = (long)w->cw * surf_h(w);
+        if (qshow > wshow || (qshow == wshow && qarea > warea)) w = q;
+    }
     /* A pinned frame wins over the window: the window holds the last frame the program presented,
      * and "last" is not a frame a test can name. */
     if (pin_frame() >= 0 && g_snap && write_png(p, g_snap, g_snapw, g_snaph)) {

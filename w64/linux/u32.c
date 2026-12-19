@@ -66,7 +66,8 @@ int16_t lg_i16(int64_t v) { return (int16_t)v; }
 /* ---- the window registry ---- */
 static lgwin *g_all;                 /* every live window, parents and children */
 lgwin *lg_win(void *h) {
-    lgwin *w = h; if (!w || (uintptr_t)h < 0x10000) return 0;
+    lgwin *w = h;
+    if (!w || (uintptr_t)h < 0x10000 || (uintptr_t)h >= (uintptr_t)-0x10000) return 0;
     return w->magic == LGW_MAGIC && !w->dead ? w : 0;
 }
 /* The registry has its own link.  `next` is the parent's child list for a child window and the
@@ -74,15 +75,15 @@ lgwin *lg_win(void *h) {
  * registry holds every window, and sharing `next` with it used to graft each new child onto the
  * global chain: walking the tops reached children, and destroying a parent followed a link into
  * windows that were already freed. */
-static lgwin *reg(lgwin *w) { w->allnext = 0; w->magic = LGW_MAGIC; if (!g_all) { g_all = w; return w; }
+static lgwin *reg(lgwin *w) { w->allnext = 0; w->magic = LGW_MAGIC; w->tid = (uint64_t)(uintptr_t)pthread_self(); if (!g_all) { g_all = w; return w; }
     lgwin *p = g_all; while (p->allnext) p = p->allnext; p->allnext = w; return w; }
 static void unreg(lgwin *w) { lgwin **p = &g_all; while (*p && *p != w) p = &(*p)->allnext; if (*p) *p = w->allnext; w->magic = 0; }
 
 /* ---- the message queue: one process-wide ring, as Windows has one queue per thread ---- */
 #define QN 4096
 static msg64 g_q[QN]; static uint32_t g_qr, g_qw; static pthread_mutex_t g_qm = PTHREAD_MUTEX_INITIALIZER;
-static int g_quit;                   /* PostQuitMessage: the next GetMessage returns 0 */
-static int g_quit_code;              /* ...carrying the code, which GetMessage leaves in msg.wParam and
+static __thread int g_quit;          /* PostQuitMessage: per-thread, as on Windows */
+static __thread int g_quit_code;     /* ...carrying the code, which GetMessage leaves in msg.wParam and
                                       * a WinMain returns as the exit code. It cannot live in g_quit:
                                       * 0 means no quit is pending, so PostQuitMessage(0) - what almost
                                       * every program calls - used to hand WinMain a 1 and exit 1. */
@@ -95,10 +96,16 @@ void lg_post(uint64_t hwnd, uint32_t msg, uint64_t wp, int64_t lp) {
     pthread_mutex_unlock(&g_qm);
 }
 static int q_pop(msg64 *o, void *hwnd, uint32_t lo, uint32_t hi, int remove) {
-    int got = 0; pthread_mutex_lock(&g_qm);
+    int got = 0;
+    uint64_t self = (uint64_t)(uintptr_t)pthread_self();
+    pthread_mutex_lock(&g_qm);
     for (uint32_t i = g_qr; i != g_qw; i++) {
         msg64 *m = &g_q[i % QN];
         if (hwnd && m->h != hwnd) continue;
+        if (!hwnd && m->h) {
+            lgwin *mw = lg_win(m->h);
+            if (mw && mw->tid && mw->tid != self) continue;
+        }
         if ((lo || hi) && (m->m < lo || m->m > hi)) continue;
         *o = *m;
         if (remove) { for (uint32_t j = i; j + 1 != g_qw; j++) g_q[j % QN] = g_q[(j + 1) % QN]; g_qw--; }
@@ -311,10 +318,16 @@ static lgwin *mkwin(const uint16_t *cls, const uint16_t *title, uint32_t style, 
     u16copy(w->cls, cls, 128); u16copy(w->title, title, 512);
     w->style = style; w->ex = ex; w->x = x; w->y = y; w->ww = w->cw = cw > 0 ? cw : 1; w->wh = w->ch = ch > 0 ? ch : 1;
     w->sbon[0] = !!(style & 0x100000); w->sbon[1] = !!(style & 0x200000);   /* WS_HSCROLL / WS_VSCROLL */
-    w->parent = parent; w->menu = menu; w->inst = inst;
+    /* Win32: hWndParent is a child parent ONLY when WS_CHILD (0x40000000) is set.
+     * For dialogs/popups (e.g. Qt QDialog), it is the owner window: the window is still
+     * top-level (client = 0) and needs its own OS surface. */
+    int is_child = parent && (style & 0x40000000u);
+    w->parent = is_child ? parent : 0;
+    w->owner = (!is_child && parent) ? parent : 0;
+    w->menu = menu; w->inst = inst;
     int ci = cls_find(cls);
     if (ci >= 0) { w->proc = g_cls[ci].proc; w->bk = g_cls[ci].bk; if (!w->proc) w->proc = 0; }
-    if (parent) { w->client = 1; w->next = parent->kids; parent->kids = w;
+    if (is_child) { w->client = 1; w->next = parent->kids; parent->kids = w;
         w->px = calloc((size_t)w->cw * w->ch, 4);
         /* a child's coordinates are relative to the parent client area */
         w->x = x; w->y = y; }
@@ -592,7 +605,7 @@ static lgwin *create_win(uint32_t ex, const void *cls, const void *title, uint32
     if (combo_cls(cba)) { if (ch > CB_CLOSED_H) ch = CB_CLOSED_H; }
     lgwin *w = mkwin(c, t, style, ex, x, y, cw, ch, p, menu, inst);
     if (!w) return 0;
-    if (!p) lp_attach(w);
+    if (!w->client) { lp_attach(w); if (w->owner) lp_set_owner(w, w->owner, 0); }
     if (lg_trace()) { char ca[64], ta[64]; u16_to_a(ca, w->cls, 64); u16_to_a(ta, w->title, 64);
         fprintf(stderr, "u32: create %p cls '%s' title '%s' %dx%d style %x proc %p\n", (void *)w, ca, ta, w->cw, w->ch, style, (void *)w->proc); }
     /* WM_NCCREATE comes first, with the CREATESTRUCT: a C++ window class (MFC, WTL) makes its
@@ -767,7 +780,7 @@ static void inval_kids(lgwin *w) {
 U(ShowWindow, int, void *h, int cmd) {
     lgwin *w = lg_win(h); if (!w) return 0;
     int was = w->shown;
-    int show = !(cmd == 0 || cmd == 4);
+    int show = (cmd != 0);   /* only SW_HIDE (0) hides; SW_SHOWNOACTIVATE (4) and SW_SHOWNA (8) show popups/menus */
     /* SW_MAXIMIZE 3 and SW_SHOWMAXIMIZED 3 / SW_MINIMIZE 6 / SW_SHOWMINIMIZED 2 are the states
      * IsZoomed and IsIconic answer about; SW_RESTORE 9 and SW_SHOWNORMAL 1 clear both */
     if (cmd == 3) { w->zoomed = 1; w->iconic = 0; }
@@ -943,11 +956,13 @@ U(MonitorFromPoint, void *, int32_t x, int32_t y, uint32_t f) { (void)x; (void)y
 U(MonitorFromRect, void *, int32_t *r, uint32_t f) { (void)r; (void)f; return (void *)1; }
 U(MonitorFromWindow, void *, void *h, uint32_t f) { (void)h; (void)f; return (void *)1; }
 U(GetMonitorInfoW, int, void *m, int32_t *mi) {
+    (void)m;
     if (!mi) return 0;
     int dw = 0, dh = 0; lp_desktop(&dw, &dh);
-    mi[2] = 0; mi[3] = 0; mi[4] = dw; mi[5] = dh;      /* rcMonitor */
-    mi[6] = 0; mi[7] = 0; mi[8] = dw; mi[9] = dh;      /* rcWork: no taskbar to subtract */
-    mi[10] = 1;                                        /* MONITORINFOF_PRIMARY */
+    /* MONITORINFO (40 bytes): +0 cbSize, +4 rcMonitor[4], +20 rcWork[4], +36 dwFlags. */
+    mi[1] = 0; mi[2] = 0; mi[3] = dw; mi[4] = dh;      /* rcMonitor */
+    mi[5] = 0; mi[6] = 0; mi[7] = dw; mi[8] = dh;      /* rcWork: no taskbar to subtract */
+    mi[9] = 1;                                         /* MONITORINFOF_PRIMARY */
     return 1;
 }
 /* GetWindowRect is in SCREEN coordinates, and a child's (x, y) is relative to its parent's
@@ -1103,7 +1118,19 @@ U(GetClassNameA, int, void *h, char *o, int n) { uint16_t b[128]; int k = w_user
 
 U(SendMessageW, int64_t, void *h, uint32_t m, uint64_t wp, int64_t lp) { return lg_send(lg_win(h), m, wp, lp); }
 U(SendMessageA, int64_t, void *h, uint32_t m, uint64_t wp, int64_t lp) { return lg_send(lg_win(h), m, wp, lp); }
-U(PostMessageW, int, void *h, uint32_t m, uint64_t wp, int64_t lp) { if (h && (uintptr_t)h != 0xffff && !lg_win(h)) return 0; lg_post((uint64_t)(uintptr_t)h, m, wp, lp); return 1; }
+U(PostMessageW, int, void *h, uint32_t m, uint64_t wp, int64_t lp) {
+    if (h && (uintptr_t)h != 0xffff && !lg_win(h)) return 0;
+    lg_post((uint64_t)(uintptr_t)h, m, wp, lp);
+    return 1;
+}
+U(PostThreadMessageW, int, uint32_t tid, uint32_t m, uint64_t wp, int64_t lp) {
+    (void)tid;
+    lg_post(0, m, wp, lp);
+    return 1;
+}
+U(PostThreadMessageA, int, uint32_t tid, uint32_t m, uint64_t wp, int64_t lp) {
+    return w_user32_PostThreadMessageW(tid, m, wp, lp);
+}
 U(PostMessageA, int, void *h, uint32_t m, uint64_t wp, int64_t lp) { return w_user32_PostMessageW(h, m, wp, lp); }
 U(SendNotifyMessageW, int, void *h, uint32_t m, uint64_t a, int64_t b) { lg_send(lg_win(h), m, a, b); return 1; }
 U(PostQuitMessage, void, int code) { if (lg_trace()) fprintf(stderr, "u32: PostQuitMessage %d\n", code);
@@ -1128,9 +1155,11 @@ lgwin *u_all_windows(void) { return g_all; }
 /* the paint message Windows makes up when a window is invalid */
 static int paint_msg(msg64 *o, void *hwnd) {
     lgwin *list = g_all;
+    uint64_t self = (uint64_t)(uintptr_t)pthread_self();
     for (lgwin *w = list; w; w = w->allnext) {
         if (w->magic != LGW_MAGIC || w->dead || !w->dirty) continue;
         if (hwnd && (void *)w != hwnd) continue;
+        if (!hwnd && w->tid && w->tid != self) continue;
         if (!w->shown) { w->dirty = 0; continue; }
         memset(o, 0, sizeof *o); o->h = w; o->m = 0x000f; o->t = (uint32_t)lg_now();
         return 1;
@@ -3525,11 +3554,43 @@ U(IsRectEmpty, int, const int32_t *r) { return r[2] <= r[0] || r[3] <= r[1]; }
 U(PtInRect, int, const int32_t *r, int32_t p) { int x = (int16_t)p, y = (int16_t)(p >> 16); return x >= r[0] && y >= r[1] && x < r[2] && y < r[3]; }
 U(GetSysColor, uint32_t, int i) { return lg_syscolor(i); }
 U(GetSysColorBrush, void *, int i) { if (i < 0 || i > 30) return 0; return lg_brush(lg_syscolor(i)); }
+static void fill_ui_logfont(uint8_t *lf) {
+    memset(lf, 0, 92);
+    int32_t h = -12, wt = 400;
+    memcpy(lf + 0, &h, 4);
+    memcpy(lf + 16, &wt, 4);
+    lf[23] = 1;  /* DEFAULT_CHARSET */
+    lf[27] = 34; /* FF_SWISS | VARIABLE_PITCH */
+    static const uint16_t nm[] = u"Segoe UI";
+    memcpy(lf + 28, nm, sizeof nm);
+}
 U(SystemParametersInfoW, int, uint32_t a, uint32_t b, void *c, uint32_t d) {
     (void)b; (void)d;
     if (a == 48 && c) {                                             /* SPI_GETWORKAREA */
         int dw = 0, dh = 0; lp_desktop(&dw, &dh);
         int32_t *r = c; r[0] = 0; r[1] = 0; r[2] = dw; r[3] = dh;
+    } else if (a == 31 && c && b >= 92) {                           /* SPI_GETICONTITLELOGFONT */
+        fill_ui_logfont((uint8_t *)c);
+    } else if (a == 41 && c && b >= 500) {                          /* SPI_GETNONCLIENTMETRICS */
+        uint8_t *p = c;
+        uint32_t cb = b;
+        memset(p, 0, cb > 504 ? 504 : cb);
+        memcpy(p + 0, &cb, 4);
+        int32_t one = 1, scroll = 17, capw = 36, caph = 22, menuh = 20;
+        memcpy(p + 4, &one, 4);      /* iBorderWidth */
+        memcpy(p + 8, &scroll, 4);   /* iScrollWidth */
+        memcpy(p + 12, &scroll, 4);  /* iScrollHeight */
+        memcpy(p + 16, &capw, 4);    /* iCaptionWidth */
+        memcpy(p + 20, &caph, 4);    /* iCaptionHeight */
+        fill_ui_logfont(p + 24);     /* lfCaptionFont */
+        memcpy(p + 116, &capw, 4);   /* iSmCaptionWidth */
+        memcpy(p + 120, &caph, 4);   /* iSmCaptionHeight */
+        fill_ui_logfont(p + 124);    /* lfSmCaptionFont */
+        memcpy(p + 216, &menuh, 4);  /* iMenuWidth */
+        memcpy(p + 220, &menuh, 4);  /* iMenuHeight */
+        fill_ui_logfont(p + 224);    /* lfMenuFont */
+        fill_ui_logfont(p + 316);    /* lfStatusFont */
+        fill_ui_logfont(p + 408);    /* lfMessageFont */
     }
     return 1;
 }
@@ -7302,3 +7363,227 @@ static int ofn_pick_a(uint8_t *p, int save) {
 W64(comdlg32, GetOpenFileNameA, int, uint8_t *p) { return ofn_pick_a(p, 0); }
 W64(comdlg32, GetSaveFileNameA, int, uint8_t *p) { return ofn_pick_a(p, 1); }
 W64(comdlg32, CommDlgExtendedError, uint32_t, void) { return 0; }
+
+/* --- Minimal User32 / IMM32 / Shell32 / WinMM surface for statically linked Qt5 (VLC) --- */
+U(SetLayeredWindowAttributes, int, void *h, uint32_t crKey, uint8_t bAlpha, uint32_t flags) {
+    (void)h; (void)crKey; (void)bAlpha; (void)flags;
+    return 1;
+}
+U(UpdateLayeredWindow, int, void *h, void *hdcDst, int32_t *pptDst, int32_t *psize,
+  void *hdcSrc, int32_t *pptSrc, uint32_t crKey, void *pblend, uint32_t flags) {
+    (void)h; (void)hdcDst; (void)pptDst; (void)psize; (void)hdcSrc;
+    (void)pptSrc; (void)crKey; (void)pblend; (void)flags;
+    return 1;
+}
+U(GetAncestor, void *, void *h, uint32_t flags) {
+    lgwin *w = lg_win(h);
+    if (!w) return 0;
+    if (flags == 1) return w->parent ? w->parent : 0;            /* GA_PARENT */
+    if (flags == 2) { while (w->parent) w = w->parent; return w; } /* GA_ROOT */
+    if (flags == 3) {                                             /* GA_ROOTOWNER */
+        while (w->parent || w->owner) w = w->parent ? w->parent : w->owner;
+        return w;
+    }
+    return h;
+}
+U(GetSystemMenu, void *, void *h, int bRevert) { (void)h; (void)bRevert; return 0; }
+U(RealGetWindowClassW, uint32_t, void *h, uint16_t *o, uint32_t n) {
+    if (!o || !n) return 0;
+    return (uint32_t)w_user32_GetClassNameW(h, o, (int)n);
+}
+U(ChildWindowFromPointEx, void *, void *h, int64_t pt, uint32_t flags) {
+    (void)pt; (void)flags;
+    return h;
+}
+U(EnumDisplayMonitors, int, void *hdc, const int32_t *lprcClip,
+  int (*__attribute__((ms_abi)) lpfnEnum)(void *, void *, int32_t *, int64_t), int64_t dwData) {
+    if (!lpfnEnum) return 0;
+    int dw = 0, dh = 0; lp_desktop(&dw, &dh);
+    int32_t rc[4] = {0, 0, dw > 0 ? dw : 1280, dh > 0 ? dh : 720};
+    if (lprcClip) {
+        if (lprcClip[0] > rc[0]) rc[0] = lprcClip[0];
+        if (lprcClip[1] > rc[1]) rc[1] = lprcClip[1];
+        if (lprcClip[2] < rc[2]) rc[2] = lprcClip[2];
+        if (lprcClip[3] < rc[3]) rc[3] = lprcClip[3];
+    }
+    return lpfnEnum((void *)1, hdc, rc, dwData);
+}
+U(EnumWindows, int, int (*__attribute__((ms_abi)) lpfn)(void *, int64_t), int64_t lParam) {
+    (void)lpfn; (void)lParam;
+    return 1;
+}
+U(FindWindowW, void *, const uint16_t *cls, const uint16_t *title) {
+    (void)cls; (void)title;
+    return 0;
+}
+U(FindWindowExW, void *, void *parent, void *after, const uint16_t *cls, const uint16_t *title) {
+    (void)parent; (void)after; (void)cls; (void)title;
+    return 0;
+}
+U(WindowFromPoint, void *, int64_t pt) {
+    int32_t px = (int32_t)(uint32_t)pt;
+    int32_t py = (int32_t)(uint32_t)((uint64_t)pt >> 32);
+    for (lgwin *w = g_all; w; w = w->allnext) {
+        if (w->magic != LGW_MAGIC || w->dead || !w->shown || w->client) continue;
+        if (px >= w->x && px < w->x + w->ww && py >= w->y && py < w->y + w->wh)
+            return w;
+    }
+    return 0;
+}
+U(GetQueueStatus, uint32_t, uint32_t flags) {
+    lp_pump(0);
+    msg64 tmp;
+    int has = take_msg(&tmp, 0, 0, 0, 0);
+    if (!has) return 0;
+    uint32_t m = flags & 0x04ffu; /* QS_ALLINPUT */
+    return (m << 16) | m;
+}
+U(MsgWaitForMultipleObjectsEx, uint32_t, uint32_t count, void *const *handles,
+  uint32_t ms, uint32_t wakeMask, uint32_t flags) {
+    (void)wakeMask; (void)flags;
+    extern void *w64_native_fn(const char *, const char *);
+    uint32_t (*__attribute__((ms_abi)) wfmo)(uint32_t, void *const *, int, uint32_t) =
+        count && handles ? w64_native_fn("KERNEL32.dll", "WaitForMultipleObjects") : 0;
+    uint32_t cap = ms == 0xffffffffu ? 10u : (ms > 10u ? 10u : ms);
+    lp_pump(0);
+    msg64 tmp;
+    if (take_msg(&tmp, 0, 0, 0, 0)) return count; /* WAIT_OBJECT_0 + count */
+    if (wfmo) {
+        uint32_t r = wfmo(count, handles, 0, 0);
+        if (r != 0x102u) return r;
+    }
+    if (cap) {
+        lp_pump((int)cap);
+        if (take_msg(&tmp, 0, 0, 0, 0)) return count;
+        if (wfmo) {
+            uint32_t r = wfmo(count, handles, 0, 0);
+            if (r != 0x102u) return r;
+        }
+    }
+    return 0x102u; /* WAIT_TIMEOUT */
+}
+static struct { uint32_t id; uint16_t name[128]; } g_clip_fmts[64];
+static int g_nclip_fmts = 0;
+U(RegisterClipboardFormatW, uint32_t, const uint16_t *name) {
+    if (!name || !name[0]) return 0;
+    for (int i = 0; i < g_nclip_fmts; i++) {
+        int j = 0;
+        while (g_clip_fmts[i].name[j] && name[j] && g_clip_fmts[i].name[j] == name[j]) j++;
+        if (g_clip_fmts[i].name[j] == name[j]) return g_clip_fmts[i].id;
+    }
+    if (g_nclip_fmts >= 64) return 0;
+    int idx = g_nclip_fmts++;
+    g_clip_fmts[idx].id = 0xC000u + (uint32_t)idx;
+    int j = 0;
+    while (j < 127 && name[j]) { g_clip_fmts[idx].name[j] = name[j]; j++; }
+    g_clip_fmts[idx].name[j] = 0;
+    return g_clip_fmts[idx].id;
+}
+U(GetClipboardFormatNameW, int, uint32_t fmt, uint16_t *out, int maxc) {
+    if (!out || maxc <= 0) return 0;
+    for (int i = 0; i < g_nclip_fmts; i++) {
+        if (g_clip_fmts[i].id == fmt) {
+            int j = 0;
+            while (j < maxc - 1 && g_clip_fmts[i].name[j]) { out[j] = g_clip_fmts[i].name[j]; j++; }
+            out[j] = 0;
+            return j;
+        }
+    }
+    out[0] = 0;
+    return 0;
+}
+U(GetCaretBlinkTime, uint32_t, void) { return 530; }
+U(CreateCaret, int, void *h, void *bmp, int w, int ht) { (void)h; (void)bmp; (void)w; (void)ht; return 1; }
+U(DestroyCaret, int, void) { return 1; }
+U(HideCaret, int, void *h) { (void)h; return 1; }
+U(SetCaretPos, int, int x, int y) { (void)x; (void)y; return 1; }
+U(CreateCursor, void *, void *inst, int xh, int yh, int w, int h, const void *andp, const void *xorp) {
+    (void)inst; (void)xh; (void)yh; (void)w; (void)h; (void)andp; (void)xorp;
+    return (void *)0x10001;
+}
+U(DestroyCursor, int, void *cur) { (void)cur; return 1; }
+U(SetWindowRgn, int, void *h, void *rgn, int redraw) { (void)h; (void)rgn; (void)redraw; return 1; }
+U(FlashWindowEx, int, void *pfwi) { (void)pfwi; return 0; }
+U(GetKeyboardLayoutList, int, int nBuff, void **lpList) {
+    if (nBuff > 0 && lpList) lpList[0] = (void *)0x04090409;
+    return 1;
+}
+U(ToUnicode, int, uint32_t vk, uint32_t sc, const uint8_t *ks, uint16_t *buf, int cch, uint32_t flags) {
+    (void)sc; (void)ks; (void)flags;
+    if (!buf || cch <= 0) return 0;
+    if (vk >= 'A' && vk <= 'Z') {
+        int shift = ks && (ks[0x10] & 0x80);
+        buf[0] = (uint16_t)(shift ? vk : (vk + 32));
+        return 1;
+    }
+    if (vk >= '0' && vk <= '9') { buf[0] = (uint16_t)vk; return 1; }
+    if (vk == 0x20 || vk == 0x0d || vk == 0x09 || vk == 0x08) { buf[0] = (uint16_t)vk; return 1; }
+    return 0;
+}
+U(GetIconInfo, int, void *hicon, uint8_t *pinfo) {
+    (void)hicon;
+    if (!pinfo) return 0;
+    memset(pinfo, 0, 32);
+    return 0;
+}
+U(DrawIconEx, int, void *hdc, int x, int y, void *hicon, int cx, int cy, uint32_t step, void *hbr, uint32_t flags) {
+    (void)hdc; (void)x; (void)y; (void)hicon; (void)cx; (void)cy; (void)step; (void)hbr; (void)flags;
+    return 1;
+}
+W64(imm32, ImmAssociateContext, void *, void *h, void *imc) { (void)h; (void)imc; return 0; }
+W64(imm32, ImmGetContext, void *, void *h) { (void)h; return 0; }
+W64(imm32, ImmReleaseContext, int, void *h, void *imc) { (void)h; (void)imc; return 1; }
+W64(imm32, ImmGetCompositionStringW, int32_t, void *imc, uint32_t idx, void *buf, uint32_t len) {
+    (void)imc; (void)idx; (void)buf; (void)len; return 0;
+}
+W64(imm32, ImmNotifyIME, int, void *imc, uint32_t act, uint32_t idx, uint32_t val) {
+    (void)imc; (void)act; (void)idx; (void)val; return 1;
+}
+W64(imm32, ImmSetCandidateWindow, int, void *imc, void *cw) { (void)imc; (void)cw; return 1; }
+W64(imm32, ImmSetCompositionWindow, int, void *imc, void *cw) { (void)imc; (void)cw; return 1; }
+U(AddClipboardFormatListener, int, void *h) { (void)h; return 1; }
+U(RemoveClipboardFormatListener, int, void *h) { (void)h; return 1; }
+U(RegisterPowerSettingNotification, void *, void *h, const void *guid, uint32_t f) {
+    (void)h; (void)guid; (void)f; return (void *)0x50001;
+}
+U(UnregisterPowerSettingNotification, int, void *h) { (void)h; return 1; }
+U(SetCoalescableTimer, uintptr_t, void *h, uintptr_t id, uint32_t ms, void *fn, uint32_t tol) {
+    (void)tol;
+    extern uintptr_t w_user32_SetTimer(void *, uintptr_t, uint32_t, void *);
+    return w_user32_SetTimer(h, id, ms, fn);
+}
+U(ChangeWindowMessageFilterEx, int, void *h, uint32_t msg, uint32_t action, void *cs) {
+    (void)h; (void)msg; (void)action; (void)cs; return 1;
+}
+U(IsHungAppWindow, int, void *h) { (void)h; return 0; }
+U(SendMessageTimeoutW, int64_t, void *h, uint32_t msg, uint64_t wp, int64_t lp,
+  uint32_t flags, uint32_t timeout, uint64_t *res) {
+    (void)flags; (void)timeout;
+    extern int64_t w_user32_SendMessageW(void *, uint32_t, uint64_t, int64_t);
+    int64_t r = w_user32_SendMessageW(h, msg, wp, lp);
+    if (res) *res = (uint64_t)r;
+    return 1;
+}
+W64(shell32, SHAddToRecentDocs, void, uint32_t f, const void *pv) { (void)f; (void)pv; }
+W64(shell32, Shell_NotifyIconW, int, uint32_t msg, void *nid) { (void)msg; (void)nid; return 0; }
+W64(shell32, SHGetKnownFolderPath, int32_t, const void *rfid, uint32_t flags, void *tok, uint16_t **out) {
+    (void)rfid; (void)flags; (void)tok;
+    if (!out) return (int32_t)0x80070057u; /* E_INVALIDARG */
+    static const uint16_t def[] = u"C:\\daisy";
+    uint16_t *p = malloc(sizeof def);
+    if (!p) { *out = 0; return (int32_t)0x8007000eu; }
+    memcpy(p, def, sizeof def);
+    *out = p;
+    return 0; /* S_OK */
+}
+W64(advapi32, SystemFunction036, uint8_t, void *buf, uint32_t len) {
+    if (!buf || !len) return 1;
+    FILE *f = fopen("/dev/urandom", "rb");
+    if (!f) { memset(buf, 0x42, len); return 1; }
+    size_t got = fread(buf, 1, len, f);
+    fclose(f);
+    return got == len ? 1 : 0;
+}
+W64(winmm, mciSendCommandW, uint32_t, uint32_t id, uint32_t msg, uintptr_t f, uintptr_t p) {
+    (void)id; (void)msg; (void)f; (void)p; return 0;
+}

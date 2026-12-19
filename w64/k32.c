@@ -60,7 +60,10 @@ static int pipe_rw(int fd, void *b, uint32_t n, uint32_t *got, uint64_t *ov, int
 static int proc_close(uint64_t h);
 static int proc_term(void *p);
 #endif
-K(CloseHandle, int, uint64_t h) { if (h > 0x10000) w64_unname(h); w64_timer_close((void *)h);
+K(CloseHandle, int, uint64_t h) {
+    if (h >= (uint64_t)-0x10000) return 1; /* pseudo-handles (-1 process, -2 thread, etc.) */
+    if (h > 0x10000) w64_unname(h);
+    w64_timer_close((void *)h);
 #ifdef __linux__
     if (proc_close(h)) return 1;
 #endif
@@ -436,7 +439,7 @@ static pthread_mutex_t g_sm = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g
 #define EV_PROC (EV + 3)
 typedef struct { sobj base; pid_t pid; uint32_t exit_code; int closed, reaped; } pobj;
 static int proc_close(uint64_t h) {
-    if (h <= 0x10000) return 0;
+    if (h <= 0x10000 || h >= (uint64_t)-0x10000) return 0;
     sobj *s = (sobj *)(uintptr_t)h;
     if (s->kind != EV_PROC) return 0;
     pobj *p = (pobj *)s;

@@ -63,6 +63,7 @@ typedef struct lgwin {
     void *ctl;                           /* a standard control's own state (list view, ...) */
     int dying;                           /* WM_DESTROY is being delivered: no re-entry */
     int zoomed, iconic;                  /* the last ShowWindow's request, for IsZoomed/IsIconic */
+    uint64_t tid;                        /* owning thread (pthread_self()) for message/paint routing */
     struct lgprop *props;                 /* SetPropW list: a window's named values, freed with it */
     /* Per-window scroll bar state, SB_HORZ 0 / SB_VERT 1: what SetScrollInfo and the
      * SetScrollRange/SetScrollPos family keep. Nothing draws it (this layer has no non-client

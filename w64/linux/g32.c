@@ -9,8 +9,10 @@
 #include "linux/lgui.h"
 #include <ft2build.h>
 #include FT_FREETYPE_H
+#include FT_TRUETYPE_TABLES_H
 #include <fontconfig/fontconfig.h>
 #include <math.h>
+#include <pthread.h>
 
 void *w64_native_fn(const char *, const char *);   /* another DLL's export by name, bridged by the loader */
 
@@ -74,6 +76,7 @@ static void blend(uint32_t *p, uint32_t c, int a) {
     *p = (r << 16) | (g << 8) | b;
 }
 static void setp(gdc *d, int x, int y, uint32_t c) { if (in_box(d, x, y)) d->px[(size_t)y * d->W + x] = c; }
+static void mark_win_dirty(gdc *d);
 static void blendp(gdc *d, int x, int y, uint32_t c, int a) { if (in_box(d, x, y)) blend(&d->px[(size_t)y * d->W + x], c, a); }
 
 int lg_fill_rect(void *dc, int x, int y, int w, int h, uint32_t color) {
@@ -379,7 +382,16 @@ int lg_text_size(void *dc, const uint16_t *s, int n, int32_t *o) {
 
 /* ---- DCs ---- */
 static gdc *g_dcs;
-static gdc *dc_new(void) { gdc *d = calloc(1, sizeof *d); d->magic = DCM; d->text = 0; d->bk = 0xffffff; d->bkmode = 2; d->br = lg_brush(0xffffff); d->pen = lg_pen(0, 1); d->align = 0; d->next = g_dcs; g_dcs = d; return d; }
+static pthread_mutex_t g_dcs_mu = PTHREAD_MUTEX_INITIALIZER;
+static gdc *dc_new(void) {
+    gdc *d = calloc(1, sizeof *d);
+    d->magic = DCM; d->text = 0; d->bk = 0xffffff; d->bkmode = 2;
+    d->br = lg_brush(0xffffff); d->pen = lg_pen(0, 1); d->align = 0;
+    pthread_mutex_lock(&g_dcs_mu);
+    d->next = g_dcs; g_dcs = d;
+    pthread_mutex_unlock(&g_dcs_mu);
+    return d;
+}
 
 gdc *lg_dc(lgwin *w, int ox, int oy) {
     gdc *d = dc_new();
@@ -419,8 +431,10 @@ void lg_dc_free(gdc *d) {
         { lgwin *t = d->w; while (t->parent) t = t->parent; if (t != d->w) t->pxdirty = 1; }
         lp_present(d->w);
     }
+    pthread_mutex_lock(&g_dcs_mu);
     for (gdc **q = &g_dcs; *q; q = &(*q)->next)
         if (*q == d) { *q = d->next; break; }
+    pthread_mutex_unlock(&g_dcs_mu);
     d->magic = 0; free(d);
 }
 /* A window DC caches the surface it draws on. lp_resize replaces that surface, so every live DC
@@ -428,11 +442,13 @@ void lg_dc_free(gdc *d) {
 void lg_dc_window_resized(lgwin *w) {
     if (!w) return;
     int mh = w->mh > 0 ? w->mh : 0;
+    pthread_mutex_lock(&g_dcs_mu);
     for (gdc *d = g_dcs; d; d = d->next) {
         if (d->w != w || d->bmp) continue;
         if (d->full) { d->px = w->px; d->W = w->cw; d->H = w->ch + mh; }
         else { d->px = w->px + (size_t)mh * w->cw; d->W = w->cw; d->H = w->ch; }
     }
+    pthread_mutex_unlock(&g_dcs_mu);
 }
 void lg_flush_dc(gdc *d) { if (d && d->magic == DCM && d->w) { d->w->pxdirty = 1; lp_present(d->w); } }
 
@@ -522,7 +538,18 @@ G(CreateCompatibleDC, void *, gdc *s) { gdc *d = dc_new(); if (s && s->font) d->
 G(CreateDCW, void *, void *a, void *b, void *c, void *e) { return dc_new(); }
 G(CreateDCA, void *, void *a, void *b, void *c, void *e) { return dc_new(); }
 G(CreateICW, void *, void *a, void *b, void *c, void *e) { return dc_new(); }
-G(DeleteDC, int, gdc *d) { if (d && d->magic == DCM) { dc_release_objs(d); d->magic = 0; free(d); } return 1; }
+G(DeleteDC, int, gdc *d) {
+    if (d && d->magic == DCM) {
+        dc_release_objs(d);
+        pthread_mutex_lock(&g_dcs_mu);
+        for (gdc **q = &g_dcs; *q; q = &(*q)->next)
+            if (*q == d) { *q = d->next; break; }
+        pthread_mutex_unlock(&g_dcs_mu);
+        d->magic = 0;
+        free(d);
+    }
+    return 1;
+}
 G(SaveDC, int, gdc *d) { return 1; }
 G(RestoreDC, int, gdc *d, int n) { return 1; }
 G(GetDeviceCaps, int, gdc *d, int i) {
@@ -859,7 +886,8 @@ G(BitBlt, int, gdc *d, int x, int y, int w, int h, gdc *s, int sx, int sy, uint3
         uint32_t dv = d->px[(size_t)dy * d->W + dx];
         setp(d, dx, dy, rop3(rop, sv, dv) & 0xffffff);
     }
-    d->dirty = 1; return 1;
+    mark_win_dirty(d);
+    return 1;
 }
 G(StretchBlt, int, gdc *d, int x, int y, int w, int h, gdc *s, int sx, int sy, int sw, int sh, uint32_t rop) {
     if (!d || !s || !s->px || !d->px || sw <= 0 || sh <= 0) return 0;
@@ -868,7 +896,8 @@ G(StretchBlt, int, gdc *d, int x, int y, int w, int h, gdc *s, int sx, int sy, i
         if (px < 0 || py < 0 || px >= s->W || py >= s->H) continue;
         setp(d, x + i, y + j, s->px[(size_t)py * s->W + px] & 0xffffff);
     }
-    d->dirty = 1; return 1;
+    mark_win_dirty(d);
+    return 1;
 }
 G(SetStretchBltMode, int, gdc *d, int m) { return 1; }
 G(CreateCompatibleBitmap, void *, gdc *d, int w, int h) {
@@ -949,17 +978,26 @@ G(SetDIBColorTable, uint32_t, gdc *d, uint32_t start, uint32_t n, const void *rg
         o->pal[start + k] = (uint32_t)p[k * 4 + 2] << 16 | (uint32_t)p[k * 4 + 1] << 8 | p[k * 4 + 0];
     return (int)n;
 }
+static void mark_win_dirty(gdc *d) {
+    d->dirty = 1;
+    if (d->w && !d->bmp) {
+        d->w->pxdirty = 1;
+        lgwin *t = d->w;
+        while (t->parent) t = t->parent;
+        t->pxdirty = 1;
+    }
+}
 G(SetDIBitsToDevice, int, gdc *d, int x, int y, uint32_t w, uint32_t h, int sx, int sy, uint32_t start, uint32_t lines, const void *bits, const uint8_t *bi, uint32_t usage) {
     if (!d || !bits) return 0;
     const uint32_t *s = bits;
     for (uint32_t j = 0; j < h; j++) for (uint32_t i = 0; i < w; i++) setp(d, x + (int)i, y + (int)j, s[(size_t)j * w + i] & 0xffffff);
-    d->dirty = 1; return (int)h;
+    mark_win_dirty(d); return (int)h;
 }
 G(StretchDIBits, int, gdc *d, int x, int y, int w, int h, int sx, int sy, int sw, int sh, const void *bits, const uint8_t *bi, uint32_t usage, uint32_t rop) {
     if (!d || !bits || sw <= 0 || sh <= 0) return 0;
     const uint32_t *s = bits;
     for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) setp(d, x + i, y + j, s[(size_t)(sy + j * sh / h) * sw + sx + i * sw / w] & 0xffffff);
-    d->dirty = 1; return h;
+    mark_win_dirty(d); return h;
 }
 /* GetObject fills the caller's structure for the object it was handed: a bitmap answers a BITMAP
  * (x64: type,width,height,stride, then the two WORDs in one slot, then the bits pointer at +24), and
@@ -1094,3 +1132,98 @@ G(SetDIBits, int, gdc *d, void *bmp, uint32_t start, uint32_t lines, const void 
 }
 G(AlphaBlend, int, gdc *d, int x, int y, int w, int h, gdc *s, int sx, int sy, int sw, int sh, uint8_t *f) { return w_gdi32_StretchBlt(d, x, y, w, h, s, sx, sy, sw, sh, 0xcc0020); }
 W64ALIAS(gdi32, msimg32, AlphaBlend)
+
+/* --- Minimal GDI32 font/region surface for statically linked Qt5 (VLC) --- */
+G(AddFontResourceExW, int, const uint16_t *name, uint32_t fl, void *res) {
+    (void)name; (void)fl; (void)res; return 0;
+}
+G(EnumFontFamiliesExW, int, gdc *d, void *lf,
+  int (*__attribute__((ms_abi)) proc)(const void *, const void *, uint32_t, intptr_t),
+  intptr_t lParam, uint32_t flags) {
+    (void)d; (void)lf; (void)flags;
+    if (!proc) return 1;
+    /* Report a basic fallback sans-serif font so Qt always finds at least one family. */
+    uint8_t elf[512]; memset(elf, 0, sizeof elf);
+    uint8_t ntm[512]; memset(ntm, 0, sizeof ntm);
+    int32_t h = -13, wt = 400; uint8_t ch = 1, pf = 34; /* DEFAULT_CHARSET, FF_SWISS|VARIABLE_PITCH */
+    memcpy(elf + 0, &h, 4); memcpy(elf + 16, &wt, 4); elf[23] = ch; elf[27] = pf;
+    const char *nm = "Segoe UI";
+    for (int i = 0; nm[i]; i++) { uint16_t c = (uint16_t)nm[i]; memcpy(elf + 28 + i * 2, &c, 2); }
+    /* NEWTEXTMETRICW offsets: +28 tmWeight, +44 tmFirstChar, +46 tmLastChar,
+     * +48 tmDefaultChar, +50 tmBreakChar, +55 tmPitchAndFamily, +56 tmCharSet. */
+    int32_t tmh = 16, tma = 12, tmd = 4, tmaw = 7, tmmw = 14, tmwt = 400;
+    uint16_t fc = 0x20, lc = 0xffff, dc = '?', bc = ' ';
+    uint8_t ntm_pf = 0x20 | 0x04 | 0x02 | 0x01; /* FF_SWISS | TMPF_TRUETYPE | TMPF_VECTOR | TMPF_FIXED_PITCH? no, variable */
+    ntm_pf = 0x20 | 0x04 | 0x02; /* FF_SWISS | TMPF_TRUETYPE | TMPF_VECTOR */
+    memcpy(ntm + 0, &tmh, 4); memcpy(ntm + 4, &tma, 4); memcpy(ntm + 8, &tmd, 4);
+    memcpy(ntm + 20, &tmaw, 4); memcpy(ntm + 24, &tmmw, 4); memcpy(ntm + 28, &tmwt, 4);
+    memcpy(ntm + 44, &fc, 2); memcpy(ntm + 46, &lc, 2);
+    memcpy(ntm + 48, &dc, 2); memcpy(ntm + 50, &bc, 2);
+    ntm[55] = ntm_pf; ntm[56] = 0 /* ANSI_CHARSET */;
+    return proc(elf, ntm, 4 /* TRUETYPE_FONTTYPE */, lParam);
+}
+G(GetCharABCWidthsW, int, gdc *d, uint32_t first, uint32_t last, int32_t *abc) {
+    (void)d;
+    if (!abc || last < first) return 0;
+    for (uint32_t c = first; c <= last; c++) {
+        uint32_t i = c - first;
+        abc[i * 3 + 0] = 0;
+        abc[i * 3 + 1] = 7;
+        abc[i * 3 + 2] = 0;
+    }
+    return 1;
+}
+G(GetCharABCWidthsFloatW, int, gdc *d, uint32_t first, uint32_t last, float *abc) {
+    (void)d;
+    if (!abc || last < first) return 0;
+    for (uint32_t c = first; c <= last; c++) {
+        uint32_t i = c - first;
+        abc[i * 3 + 0] = 0.0f;
+        abc[i * 3 + 1] = 7.0f;
+        abc[i * 3 + 2] = 0.0f;
+    }
+    return 1;
+}
+G(GetFontData, uint32_t, gdc *d, uint32_t table, uint32_t offset, void *buf, uint32_t len) {
+    FT_Face ft = font_face(d);
+    if (!ft) return 0xffffffffu;
+    /* Win32 dwTable is little-endian (e.g. 'cmap' = 0x70616d63); FreeType tag is big-endian. */
+    FT_ULong tag = table ? (((table & 0xffu) << 24) | ((table & 0xff00u) << 8) |
+                            ((table >> 8) & 0xff00u) | ((table >> 24) & 0xffu)) : 0;
+    FT_ULong sz = 0;
+    if (FT_Load_Sfnt_Table(ft, tag, offset, 0, &sz)) return 0xffffffffu;
+    if (!buf || !len) return (uint32_t)sz;
+    FT_ULong want = len < sz ? len : sz;
+    if (FT_Load_Sfnt_Table(ft, tag, offset, (FT_Byte *)buf, &want)) return 0xffffffffu;
+    return (uint32_t)want;
+}
+G(GetGlyphOutlineW, uint32_t, gdc *d, uint32_t uChar, uint32_t format,
+  uint8_t *lpgm, uint32_t cjBuffer, void *pvBuffer, const void *lpmat2) {
+    (void)d; (void)uChar; (void)format; (void)lpgm; (void)cjBuffer; (void)pvBuffer; (void)lpmat2;
+    return 0xffffffffu; /* GDI_ERROR */
+}
+G(GetOutlineTextMetricsW, uint32_t, gdc *d, uint32_t cbData, uint8_t *otm) {
+    (void)d;
+    uint32_t need = 232;
+    if (!otm || cbData < need) return need;
+    memset(otm, 0, cbData < 256 ? cbData : 256);
+    memcpy(otm, &need, 4);
+    int32_t tmh = 16, tma = 12, tmd = 4, tmaw = 7, tmmw = 14;
+    memcpy(otm + 4, &tmh, 4); memcpy(otm + 8, &tma, 4); memcpy(otm + 12, &tmd, 4);
+    memcpy(otm + 24, &tmaw, 4); memcpy(otm + 28, &tmmw, 4);
+    uint32_t em = 2048;
+    int32_t asc = 1536, desc = -512;
+    memcpy(otm + 120, &em, 4);
+    memcpy(otm + 124, &asc, 4);
+    memcpy(otm + 128, &desc, 4);
+    return need;
+}
+G(GetRegionData, uint32_t, void *rgn, uint32_t nCount, uint8_t *lpRgnData) {
+    (void)rgn;
+    if (!lpRgnData || nCount < 32) return 32;
+    memset(lpRgnData, 0, 32);
+    uint32_t hdr = 32, type = 1; /* RDH_RECTANGLES */
+    memcpy(lpRgnData + 0, &hdr, 4);
+    memcpy(lpRgnData + 4, &type, 4);
+    return 32;
+}
